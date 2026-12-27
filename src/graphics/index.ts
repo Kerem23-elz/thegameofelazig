@@ -43,7 +43,6 @@ interface Host {
 /** every per-frame graphics update in one place, called once from the game loop right before drawing */
 export class Graphics {
   private contact = new ContactShadows()
-  private n = 0
   private lastHour = -1
   constructor(private h: Host) {
     h.scene.add(this.contact.mesh)
@@ -51,7 +50,7 @@ export class Graphics {
 
   updateGraphics(delta: number, _elapsedTime: number, s: GraphicsState) {
     const { sky, camera, scene, post, overhaul, streamer } = this.h
-    sky.update(s.paused ? 0 : delta, camera, s.focus, { shadows: s.quality !== 'low' })
+    sky.update(s.paused ? 0 : delta, camera, s.focus)
     updateWetness(s.paused ? 0 : delta, sky.rain)
     if (s.indoors) sky.sun.intensity = sky.moon.intensity = sky.hemi.intensity = 0
     post.setNight(sky.night, s.quality)
@@ -67,10 +66,10 @@ export class Graphics {
       const c = s.cars[i]
       if (c.occupants) c.occupants.visible = c.group.position.distanceToSquared(camera.position) < 40 * 40
     }
-    // the shadow map is redrawn every other frame: one frame of lag is invisible and it halves the cost
+    // near cascade every other frame, the wide ones less often: the lag is invisible and it halves the cost
     const sm = this.h.renderer.shadowMap
     sm.autoUpdate = false
-    if (++this.n % 2 === 0 || Math.abs(sky.hour - this.lastHour) > 0.05) sm.needsUpdate = true
+    if (sky.updateShadows(camera.position, s.focus, Math.abs(sky.hour - this.lastHour) > 0.05)) sm.needsUpdate = true
     this.lastHour = sky.hour
     shared.uSkyCap.value = 0.85 * sky.exposureK * (1 - 0.85 * sky.night)
     shared.uCloud.value = Math.min(1, sky.rain * 1.3) * (1 - 0.8 * sky.night)

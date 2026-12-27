@@ -91,6 +91,5 @@ export const CHAINS: Chain[] = [
   { n: 'Komşufırın', bg: '#f3e6c8', fg: '#8c3b12', font: 'serif', kind: 'bakery', role: 'Fırıncı', greet: ['Günaydın komşu, ne verelim?'], items: [...CATALOG.bakery.slice(0, 3), food('kf6', 'Su böreği', 110, 120, 20), food('kf7', 'Açma', 25, 45, 6), REGIONAL.peynirliekmek] },
   bank('DenizBank', '#0099d8', '#ffffff'),
   { n: 'Tavuk Dünyası', bg: '#e6a200', fg: '#4a1c0a', kind: 'restaurant', role: 'Garson', greet: ['Kekikli tavuk günün menüsü.'], items: [food('td1', 'Kekikli tavuk', 270, 240, 45), food('td2', 'Barbekü tavuk', 280, 240, 45), food('td3', 'Sezar salata', 190, 120, 25), REGIONAL.ayran] },
-  { n: 'Elazığspor Store', sign: 'ELAZIĞSPOR STORE', bg: '#6d1429', fg: '#ffffff', kind: 'fan', role: 'Mağaza görevlisi', greet: ['Hoş geldin gakgoş, formalar geldi!'], items: mall('elazigspor') },
   { n: 'Harput Sofrası', sub: 'yöresel lezzetler', bg: '#7a3d1c', fg: '#ffe9b0', font: 'serif', kind: 'restaurant', role: 'Aşçı', greet: ['Bugün kelecoş var, buyurun.'], items: mall('sofra') },
 ]

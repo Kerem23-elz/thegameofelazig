@@ -1,0 +1,27 @@
+<!doctype html><meta charset="utf8"><title>Model denemesi</title><style>body{margin:0;overflow:hidden}</style>
+<script type="module">
+import * as THREE from 'three'
+import { Pedestrians } from '/src/game/pedestrians.ts'
+import * as CM from '/src/game/carmodel.ts'
+import { Sky } from 'three/examples/jsm/objects/Sky.js'
+// people and cars without the city: loads in seconds
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(innerWidth, innerHeight); r.shadowMap.enabled = true; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.42; document.body.append(r.domElement)
+const s = new THREE.Scene(), c = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.05, 500)
+const sky = new Sky(); sky.scale.setScalar(400); const sun = new THREE.Vector3(0.5, 0.75, 0.8).normalize(); sky.material.uniforms.sunPosition.value.copy(sun); sky.material.uniforms.turbidity.value = 4
+const es = new THREE.Scene(); es.add(sky); s.environment = new THREE.PMREMGenerator(r).fromScene(es).texture; s.environmentIntensity = 0.5; s.background = new THREE.Color('#9fb2c4')
+const l = new THREE.DirectionalLight('#fff3e0', 3.4); l.position.copy(sun).multiplyScalar(12); l.castShadow = true; l.shadow.mapSize.setScalar(2048); Object.assign(l.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5 }); l.shadow.bias = -0.0004; l.shadow.normalBias = 0.01; s.add(l)
+const f = new THREE.Mesh(new THREE.PlaneGeometry(40, 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#77756f', roughness: 0.9 })); f.receiveShadow = true; s.add(f)
+const hf = { at: () => -0.18 }
+const P = new Pedestrians(hf, { adj: [], nearest: () => -1 }, [], [])
+P.lift = () => 0; s.add(P.group)
+window.S = { THREE, P, s, c, r, l, f, sun }
+window.CM = CM; let shown = []
+window.cars = (ids, gap = 2.6, yaw = 0.6) => { shown.forEach((g) => s.remove(g)); shown = []; window.models = ids.map((id, i) => { const m = CM.buildCarModel(CM.SPECS[id], undefined, true); m.group.position.set((i - (ids.length - 1) / 2) * gap, 0, 0); m.group.rotation.y = yaw; s.add(m.group); shown.push(m.group); return m }) }
+window.cockpit = (id, dy = 0) => { cars([id], 0, 0); const m = models[0]; m.group.updateMatrixWorld(true); const e = m.cockpit.eye.clone(); m.body.localToWorld(e); m.cockpit.arms.visible = true; m.cockpit.updateArms(); c.near = 0.05; look(e.x, e.y + dy, e.z, e.x, e.y + dy - 0.12, e.z + 1, 70) }
+window.look = (x, y, z, tx, ty, tz, fov = 30) => { c.position.set(x, y, z); c.fov = fov; c.updateProjectionMatrix(); c.lookAt(tx, ty, tz) }
+window.people = (list) => { P.count = 0; P.guests = list.map((o, i) => Object.assign(P.blank(), { active: true, x: (i - (list.length - 1) / 2) * 0.72, z: 0, y: 0, yaw: 0, skin: i % 6, hair: i % 5, shirt: i * 3 % 16, pants: i % 9, girth: 1 }, o)) }
+look(0, 1.35, 6.2, 0, 0.92, 0, 30)
+let t = performance.now()
+const loop = () => { const n = performance.now(), dt = Math.min(0.05, (n - t) / 1000); t = n; P.eye.copy(c.position); for (const g of P.guests) if (g.move) g.phase += dt * (1.2 + g.move * 1.75); P.clock += dt; P.draw(); window.tick?.(dt); r.render(s, c); requestAnimationFrame(loop) }
+loop(); window.ready = 1
+</script>

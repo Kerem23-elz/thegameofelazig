@@ -118,7 +118,7 @@ export function buildMallInterior(): ShopInterior & { counters: MallCounter[] } 
       const fan = b.id === 'elazigspor'
       if (fan) {
         cols.splice(0, cols.length, '#6d1429', '#f4f1ea', '#6d1429', '#1b1c20')
-        for (const [j, k2] of [0, 1, 2, 0].entries()) c.add(new THREE.PlaneGeometry(1.1, 1.3), kitPoster(k2, j === 3), c.place(xb - side * 0.5, 2.0, zc - 2.7 + j * 1.8, side > 0 ? -Math.PI / 2 : Math.PI / 2))
+        for (const [j, k2] of [0, 1, 0, 1].entries()) c.add(new THREE.PlaneGeometry(1.1, 1.3), kitPoster(k2, j > 1), c.place(xb - side * 0.5, 2.0, zc - 2.7 + j * 1.8, side > 0 ? -Math.PI / 2 : Math.PI / 2))
       }
       for (const dz of [-2.8, 2.8]) {
         const mx = side * (cw + 1.2)

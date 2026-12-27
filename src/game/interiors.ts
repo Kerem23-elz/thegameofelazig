@@ -284,7 +284,7 @@ export function room(kind: ShopKind, o?: RoomLook): ShopInterior {
       for (let i = 0; i < 9; i++) c.box(0.05, 0.7, 0.4, rx - 0.8 + i * 0.2, 0.65, 0.4, plain((kind === 'fan' ? ['#6d1429', '#f4f1ea', '#6d1429', '#f4f1ea', '#1b1c20'] : ['#c0392b', '#2c5f8a', '#e6d9b8', '#222', '#6b8e5a'])[(i + r) % 5], 0.9), plain('#999'))
     }
     if (kind === 'fan') {
-      for (const [j, k] of [0, 1, 2].entries()) {
+      for (const [j, k] of [0, 1, 0].entries()) {
         c.add(new THREE.PlaneGeometry(1.15, 1.35), kitPoster(k, false), c.place(-hw + 0.06, 2.05, -1.7 + j * 1.5, Math.PI / 2))
         c.add(new THREE.PlaneGeometry(1.15, 1.35), kitPoster(k, true), c.place(hw - 0.06, 2.05, 0.2 + j * 1.2, -Math.PI / 2))
       }

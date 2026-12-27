@@ -340,7 +340,7 @@ export function buildProps(world: WorldData, hf: Heightfield, graph: NavGraph, r
   const crownPopl = crownGeometry('popl', lite)
   const leaf = leafMaterial(leafTexture('leaf'))
   const leafPine = leafMaterial(leafTexture('needle'))
-  const trunkMat = new THREE.MeshStandardMaterial({ color: '#5c4630', roughness: 1 })
+  const trunkMat = new THREE.MeshStandardMaterial({ color: '#5c4630', roughness: 0.95 })
   trunkMat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = shared.uTime
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace(
@@ -657,7 +657,7 @@ export function buildProps(world: WorldData, hf: Heightfield, graph: NavGraph, r
   }
 
   // ---------- landmarks ----------
-  const stone = new THREE.MeshStandardMaterial({ color: '#9b8c6e', roughness: 1, map: noiseTexture(256, 21) })
+  const stone = new THREE.MeshStandardMaterial({ color: '#9b8c6e', roughness: 0.95, map: noiseTexture(256, 21) })
   stone.map!.repeat.set(4, 2)
   const castle = world.pois.find((p) => /harput kale/i.test(p.n)) ?? world.pois.find((p) => /kale\b/i.test(p.n) && /harput/i.test(p.n))
   if (castle) {

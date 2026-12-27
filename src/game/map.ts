@@ -239,8 +239,8 @@ export class MapRenderer {
         ctx.lineWidth = 3 * u
         ctx.strokeStyle = 'rgba(10,16,22,0.9)'
         ctx.fillStyle = '#9fd4ff'
-        ctx.strokeText('Evim', m.home.x, m.home.z + 17 * u)
-        ctx.fillText('Evim', m.home.x, m.home.z + 17 * u)
+        ctx.strokeText('Kaya Apartmanı', m.home.x, m.home.z + 17 * u)
+        ctx.fillText('Kaya Apartmanı', m.home.x, m.home.z + 17 * u)
       }
     }
     if (m.mission) pin(m.mission.x, m.mission.z, '#ffd23f')

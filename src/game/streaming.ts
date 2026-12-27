@@ -15,6 +15,7 @@ const CAPS: Record<string, number> = {
   'st:props': 2000,
   'st:plazas': 1800,
   'st:landmarks': 4200,
+  'st:keban': 7000,
 }
 
 interface Unit {

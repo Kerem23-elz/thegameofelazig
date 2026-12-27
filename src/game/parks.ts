@@ -177,7 +177,7 @@ export function buildParks(data: WorldData, hf: Heightfield, roads: RoadIndex, b
       const R = 1.6 + rnd() * 1.4
       const edge = new THREE.Mesh(new THREE.CylinderGeometry(R, R + 0.1, 0.3, 14), stoneMat)
       edge.position.set(x, y + 0.15, z)
-      const soil = new THREE.Mesh(new THREE.CylinderGeometry(R - 0.15, R - 0.15, 0.34, 14), new THREE.MeshStandardMaterial({ color: '#5a3d2a', roughness: 1 }))
+      const soil = new THREE.Mesh(new THREE.CylinderGeometry(R - 0.15, R - 0.15, 0.34, 14), new THREE.MeshStandardMaterial({ color: '#5a3d2a', roughness: 0.95 }))
       soil.position.set(x, y + 0.17, z)
       group.add(edge, soil)
       const fm = new THREE.MeshStandardMaterial({ color: flowerCols[Math.floor(rnd() * flowerCols.length)], roughness: 0.7 })
@@ -209,7 +209,7 @@ export function buildParks(data: WorldData, hf: Heightfield, roads: RoadIndex, b
         const [x, z] = s
         circles.push([x, z, 9])
         const y = hf.at(x, z)
-        const base = new THREE.Mesh(new THREE.CylinderGeometry(8, 8, 0.08, 20), new THREE.MeshStandardMaterial({ color: '#b7573f', roughness: 1 }))
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(8, 8, 0.08, 20), new THREE.MeshStandardMaterial({ color: '#b7573f', roughness: 0.95 }))
         base.position.set(x, y + 0.06, z)
         group.add(base)
         // swing set

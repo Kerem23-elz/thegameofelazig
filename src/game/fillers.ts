@@ -27,7 +27,7 @@ const LOCAL: [string, string][] = [
   ['Tarihi Çarşı Lokantası', 'restaurant'],
 ]
 
-export function fillLots(data: WorldData, hf: Heightfield, roadIndex: RoadIndex, cap = 8500): { buildings: BuildingData[]; shops: PoiData[] } {
+export function fillLots(data: WorldData, hf: Heightfield, roadIndex: RoadIndex, cap = 8500, avoid: { x: number; z: number; r: number }[] = []): { buildings: BuildingData[]; shops: PoiData[] } {
   const existing = new BuildingIndex(data.buildings)
   const rnd = mulberry(777)
   // coarse density grid of the real buildings, so we only densify already urban land
@@ -91,10 +91,19 @@ export function fillLots(data: WorldData, hf: Heightfield, roadIndex: RoadIndex,
     ;[roads[i], roads[j]] = [roads[j], roads[i]]
   }
   roads.sort((x, y) => Number(main(y)) - Number(main(x)))
-  for (const r of roads) {
-    if (out.length >= cap) break
+  interface Row {
+    cap: number
+    step: number
+    w: [number, number]
+    d: [number, number]
+    gap: number
+    ok: (x: number, z: number) => boolean
+    levels: (x: number, z: number) => number
+  }
+  const line = (r: WorldData['roads'][number], row?: Row) => {
+    if (out.length >= (row?.cap ?? cap)) return
     const p = r.p
-    const isMain = main(r)
+    const isMain = !row && main(r)
     for (let i = 0; i + 3 < p.length; i += 2) {
       const ax = p[i],
         az = p[i + 1],
@@ -104,19 +113,19 @@ export function fillLots(data: WorldData, hf: Heightfield, roadIndex: RoadIndex,
       if (len < 1) continue
       const tx = (bx - ax) / len,
         tz = (bz - az) / len
-      for (let s = 0; s < len; s += isMain ? 15 : 16) {
+      for (let s = 0; s < len; s += row?.step ?? (isMain ? 15 : 16)) {
         const px = ax + tx * s,
           pz = az + tz * s
         if (isMain) bump('mainPts')
-        if (isMain ? !urban2(px, pz) : !urban(px, pz)) continue
+        if (row ? !row.ok(px, pz) : isMain ? !urban2(px, pz) : !urban(px, pz)) continue
         if (isMain) bump('mainUrban')
         for (const side of [-1, 1]) {
-          if (out.length >= cap) break
+          if (out.length >= (row?.cap ?? cap)) break
           const nx = -tz * side,
             nz = tx * side
-          const w = isMain ? 10.5 + rnd() * 3 : 13 + rnd() * 5
-          const d = 11 + rnd() * 5
-          const off = r.w / 2 + (isMain ? 4.6 : 5.5) + d / 2
+          const w = row ? row.w[0] + rnd() * row.w[1] : isMain ? 10.5 + rnd() * 3 : 13 + rnd() * 5
+          const d = row ? row.d[0] + rnd() * row.d[1] : 11 + rnd() * 5
+          const off = r.w / 2 + (row ? row.gap + rnd() * 2.5 : isMain ? 4.6 : 5.5) + d / 2
           const cx = px + nx * off,
             cz = pz + nz * off
           const CK = isMain ? 9 : 14
@@ -134,7 +143,7 @@ export function fillLots(data: WorldData, hf: Heightfield, roadIndex: RoadIndex,
             [-w / 2, d / 2],
           ])
             pts.push(cx + tx * u + nx * v, cz + tz * u + nz * v)
-          let ok = true
+          let ok = !avoid.some((a) => Math.hypot(cx - a.x, cz - a.z) < a.r)
           const test: [number, number][] = [[cx, cz]]
           for (let q = 0; q < 4; q++) {
             test.push([pts[q * 2], pts[q * 2 + 1]])
@@ -162,7 +171,7 @@ export function fillLots(data: WorldData, hf: Heightfield, roadIndex: RoadIndex,
           if (!ok || hMax - hMin > 2.6) continue
           if (isMain) bump('ok')
           for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) placed.set(Math.floor(cx / CK) + dx + ',' + (Math.floor(cz / CK) + dz), 1)
-          const lv = isMain ? 4 + Math.floor(rnd() * 4) : rnd() < 0.2 ? 2 + Math.floor(rnd() * 2) : 3 + Math.floor(rnd() * 4)
+          const lv = row ? row.levels(cx, cz) : isMain ? 4 + Math.floor(rnd() * 4) : rnd() < 0.2 ? 2 + Math.floor(rnd() * 2) : 3 + Math.floor(rnd() * 4)
           out.push({ p: pts, l: lv })
           if (isMain && shops.length < 520 && rnd() < 0.85) {
             const [nm, kd] = LOCAL[Math.floor(rnd() * LOCAL.length)]
@@ -172,6 +181,35 @@ export function fillLots(data: WorldData, hf: Heightfield, roadIndex: RoadIndex,
         }
       }
     }
+  }
+  for (const r of roads) line(r)
+
+  // neighbourhoods at the edge of the city that OpenStreetMap shows as streets without houses
+  const streets = data.roads.filter((r) => r.c >= 2 && r.c <= 5 && !r.b && !r.u && r.p.length >= 4)
+  const suburbs = data.places.filter((p) => p.k === 'suburb')
+  const reach = (r: { p: number[] }, x: number, z: number, d: number) => Math.min(Math.hypot(r.p[0] - x, r.p[1] - z), Math.hypot(r.p[r.p.length - 2] - x, r.p[r.p.length - 1] - z)) < d
+  for (const p of suburbs) {
+    const near = (x: number, z: number) => Math.hypot(x - p.x, z - p.z)
+    const row: Row = { cap: out.length + 110, step: 19, w: [12, 5], d: [10.5, 4], gap: 5, ok: (x, z) => near(x, z) < 620, levels: () => (rnd() < 0.35 ? 2 + Math.floor(rnd() * 2) : 3 + Math.floor(rnd() * 3)) }
+    for (const r of streets) if (reach(r, p.x, p.z, 700)) line(r, row)
+  }
+  // district towns: blocks of flats round the square, then houses with gardens
+  for (const d of data.districts ?? []) {
+    const near = (x: number, z: number) => Math.hypot(x - d.x, z - d.z)
+    const inTown = streets.filter((r) => reach(r, d.x, d.z, 1150)).sort((a, b) => near(a.p[0], a.p[1]) - near(b.p[0], b.p[1]))
+    const row: Row = {
+      cap: out.length + 380,
+      step: 20,
+      w: [9.5, 5],
+      d: [8.5, 4],
+      gap: 5.5,
+      ok: (x, z) => near(x, z) < 1100,
+      levels: (x, z) => {
+        const k = near(x, z)
+        return k < 260 ? 3 + Math.floor(rnd() * 3) : k < 560 ? 2 + Math.floor(rnd() * 2) : 1 + Math.floor(rnd() * 2)
+      },
+    }
+    for (const r of inTown) line(r, row)
   }
   return { buildings: out, shops }
 }

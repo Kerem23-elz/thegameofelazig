@@ -3,9 +3,9 @@ import { shared } from '../game/shared'
 
 /**
  * Wet asphalt. Rain fills the hollows of a painted mask first (puddles), then darkens and polishes the whole road; when it
- * stops the road dries back to matt. Dry -> wet: roughness 0.85 -> 0.15, metalness 0 -> 0.15, reflections up to the real sky.
+ * stops the road dries back to matt. Dry -> wet: roughness 0.75 -> 0.18, metalness 0 -> 0.15, reflections up to the real sky.
  */
-export const WET = { dryRoughness: 0.85, wetRoughness: 0.15, wetMetalness: 0.15 }
+export const WET = { dryRoughness: 0.75, wetRoughness: 0.18, wetMetalness: 0.15 }
 
 let mask: THREE.CanvasTexture | null = null
 /** white = hollow that fills with water; one tile covers 17 m of road */

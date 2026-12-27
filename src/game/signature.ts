@@ -981,7 +981,7 @@ const stoneCache = new Map<string, THREE.MeshStandardMaterial>()
 /** faceted natural stone: no brick courses, just lumpy boulders */
 function stoneM(hex: string) {
   let m = stoneCache.get(hex)
-  if (!m) stoneCache.set(hex, (m = new THREE.MeshStandardMaterial({ color: hex, roughness: 1, metalness: 0, flatShading: true })))
+  if (!m) stoneCache.set(hex, (m = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.88, metalness: 0, flatShading: true })))
   return m
 }
 const ROCKS = () => [stoneM('#8a8068'), stoneM('#756c58'), stoneM('#9b9078'), stoneM('#69604f')]
@@ -1397,6 +1397,127 @@ function saatKulesi(k: Ctx) {
   c.sign(k.name, 8, 1.2, 0, 2.6, 5.6, 0)
 }
 
+/** Government square of a district town: the hükümet konağı, bust of Atatürk, tea garden and an emblem of what the town is known for. */
+function ilceMeydani(k: Ctx) {
+  const { c, rnd } = k
+  const town = k.name.replace(' Cumhuriyet Meydanı', '')
+  const pave = facadeMat('stone', '#c9c2b2')
+  const trim = plain('#d8d2c4', 0.7)
+  c.box(46, 0.18, 36, 0, 0, 0, pave, plain('#b9b2a2', 0.85))
+  for (const x of [-15, -5, 5, 15]) c.box(0.5, 0.03, 36, x, 0.18, 0, plain('#8f5a48', 0.85), plain('#8f5a48', 0.85))
+  // hükümet konağı
+  const walls = ['#e9dcc0', '#dfe3e2', '#e6cfb4', '#d9dfd4', '#ead8c6']
+  const wall = facadeMat('plaster', walls[town.length % walls.length])
+  const F = 3,
+    H = F * CELL,
+    z = -11.5
+  c.box(30, H, 11, 0, 0.18, z, wall, concrete())
+  c.box(31, 0.6, 12, 0, H + 0.18, z, trim, trim)
+  c.hip(31.6, 12.6, 3.2, 0, H + 0.78, z, redTile())
+  c.box(30.3, 0.9, 11.3, 0, 0.18, z, facadeMat('stone', '#8d8370'), trim)
+  c.columns(4, 8, 0, 0.7, z + 7.4, 6.2, 0.32, plain('#f0ece0', 0.6))
+  c.box(10, 0.8, 4.4, 0, 6.8, z + 7.2, trim, trim)
+  c.box(11, 0.5, 5.4, 0, 0.18, z + 7.6, plain('#b3ac9c', 0.8), plain('#b3ac9c', 0.8))
+  c.box(2.6, 3.2, 0.2, 0, 0.68, z + 5.6, dark(), dark())
+  c.sign(town + ' Hükümet Konağı', 9, 0.75, 0, 7.2, z + 9.5, 0)
+  c.flag(0, H + 3.6, z, 6)
+  for (const s of [-1, 1]) c.flag(s * 6.6, 0.18, z + 10.4, 9)
+  // bust on a marble plinth
+  const marble = plain('#e7e3da', 0.45)
+  const bronze = plain('#4b4637', 0.4, 0.7)
+  for (let i = 0; i < 3; i++) c.box(4.4 - i, 0.22, 4.4 - i, 0, 0.18 + i * 0.22, 3.5, marble, marble)
+  c.box(1.3, 2.4, 1.1, 0, 0.84, 3.5, marble, marble)
+  c.sphere(0.62, 0, 3.55, 3.5, bronze)
+  c.cyl(0.17, 0.22, 0.4, 0, 3.95, 3.5, bronze, 12)
+  c.sphere(0.31, 0, 4.55, 3.52, bronze)
+  // tea garden on one side
+  for (const [x, q] of [[-18, 0], [-13.5, 3], [-18.5, 6], [-13, 9]] as [number, number][]) {
+    const col = plain(q % 2 ? '#8e1f33' : '#f0e9d8', 0.8)
+    c.cyl(0.04, 0.04, 2.6, x, 0.18, q, plain('#8a8d90', 0.4, 0.7), 8)
+    c.cone(1.9, 0.7, x, 2.5, q, col, 8)
+    c.cyl(0.5, 0.5, 0.05, x, 0.9, q, wood(), 16)
+    for (let i = 0; i < 3; i++) {
+      const a = i * 2.1 + q
+      c.box(0.4, 0.45, 0.4, x + Math.cos(a) * 1.05, 0.18, q + Math.sin(a) * 1.05, wood(), wood(), a)
+    }
+  }
+  // emblem on the other side, on its own plinth
+  const ex = 15,
+    ez = 5
+  tcyl(c, 3, 3.3, 0.7, ex, 0.18, ez, facadeMat('stone', '#b9ad94'), 28)
+  const y = 0.88
+  const M = ROCKS()
+  if (town === 'Baskil') {
+    for (const [dx, dy, dz, r] of [[-0.8, 1, 0, 1], [0.85, 0.95, 0.35, 0.95], [0.05, 2.35, 0.1, 0.9]]) c.sphere(r, ex + dx, y + dy, ez + dz, plain('#e8963a', 0.6))
+    for (const a of [0.5, 2.6]) c.add(new THREE.SphereGeometry(0.7, 14, 8).scale(1, 0.1, 0.5), plain('#4f7a34', 0.7), c.place(ex + Math.cos(a) * 0.8, y + 3.3, ez, a, 0, 0.4))
+  } else if (town === 'Keban') {
+    // runner of a Francis turbine
+    c.cyl(1.9, 1.9, 0.25, ex, y + 0.2, ez, plain('#8d989e', 0.35, 0.85), 32)
+    c.cyl(1.2, 1.5, 0.3, ex, y + 2, ez, plain('#8d989e', 0.35, 0.85), 32)
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * 6.283
+      c.add(new THREE.BoxGeometry(0.9, 1.8, 0.07), plain('#a7b1b6', 0.3, 0.9), c.place(ex + Math.cos(a) * 1.25, y + 1.2, ez + Math.sin(a) * 1.25, -a + 0.5, 0.25))
+    }
+  } else if (town === 'Ağın') {
+    // copper pan heaped with leblebi
+    tcyl(c, 2, 1.5, 0.9, ex, y, ez, plain('#a8623c', 0.35, 0.8), 28)
+    for (let i = 0; i < 90; i++) {
+      const a = rnd() * 6.283,
+        r = Math.sqrt(rnd()) * 1.75
+      c.sphere(0.17 + rnd() * 0.05, ex + Math.cos(a) * r, y + 0.95 + (1 - r / 1.8) * 0.75, ez + Math.sin(a) * r, plain('#d9ae62', 0.75))
+    }
+  } else if (town === 'Sivrice') {
+    // rowing boat from Hazar
+    c.add(new THREE.SphereGeometry(1, 20, 12, 0, 6.283, Math.PI / 2, Math.PI / 2).scale(1.1, 1, 2.9), plain('#2f6d9a', 0.5), c.place(ex, y + 1.05, ez, 0.4))
+    for (const q of [-1, 0.6]) c.add(new THREE.BoxGeometry(1.9, 0.08, 0.35), wood(), c.place(ex + Math.sin(0.4) * q, y + 0.95, ez + Math.cos(0.4) * q, 0.4))
+  } else if (town === 'Maden') {
+    // ore wagon on a piece of track
+    for (const s of [-0.7, 0.7]) c.box(0.1, 0.12, 4.6, ex + s, y, ez, plain('#5a4a3e', 0.6, 0.6), plain('#5a4a3e', 0.6, 0.6))
+    c.box(1.9, 1.3, 2.8, ex, y + 0.75, ez, plain('#5f5148', 0.6, 0.5), plain('#5f5148', 0.6, 0.5))
+    for (const a of [-0.7, 0.7]) for (const b of [-0.9, 0.9]) c.cyl(0.36, 0.36, 0.14, ex + a, y + 0.36, ez + b, dark(), 16, false, 0, Math.PI / 2)
+    for (let i = 0; i < 14; i++) rock(c, i % 3 ? stoneM('#8c5a3c') : stoneM('#4d8a6a'), 0.6, 0.5, 0.6, ex + (rnd() - 0.5) * 1.3, y + 1.95, ez + (rnd() - 0.5) * 2.1, 700 + i)
+  } else if (town === 'Kovancılar') {
+    // straw skep, the hive the town is named after
+    for (let i = 0; i < 11; i++) {
+      const r = 1.55 * Math.sqrt(Math.max(0.03, 1 - (i / 11.5) ** 2.4))
+      c.add(new THREE.TorusGeometry(r, 0.17, 8, 30), plain('#c79a4b', 0.85), c.place(ex, y + 0.17 + i * 0.27, ez, 0, Math.PI / 2))
+    }
+    c.box(0.6, 0.5, 0.25, ex, y + 0.05, ez + 1.62, dark(), dark())
+  } else if (town === 'Palu') {
+    // the old bridge over the Murat, in small
+    const st = facadeMat('stone', '#b09f80')
+    for (let i = -2; i <= 2; i++) {
+      const top = 1.9 - Math.abs(i) * 0.28
+      c.box(0.34, top, 1.1, ex + i * 1.05, y, ez, st, st)
+      if (i < 2) c.add(new THREE.TorusGeometry(0.4, 0.13, 8, 14, Math.PI).scale(1, 1, 4), st, c.place(ex + i * 1.05 + 0.52, y + 0.95, ez))
+      if (i < 2) c.add(new THREE.BoxGeometry(1.12, 0.3, 1.15), st, c.place(ex + i * 1.05 + 0.52, y + 1.95 - Math.abs(i + 0.5) * 0.28, ez, 0, 0, i < 0 ? 0.26 : -0.26))
+    }
+  } else if (town === 'Alacakaya') {
+    // block of the red "Elazığ vişne" marble, veins and all
+    const red = plain('#6b2026', 0.28)
+    c.add(new THREE.BoxGeometry(2.3, 2.6, 2.1), red, c.place(ex, y + 1.3, ez, 0.35))
+    for (let i = 0; i < 9; i++) c.add(new THREE.BoxGeometry(2.32, 0.025 + rnd() * 0.04, 2.12), plain('#d9c9c0', 0.3), c.place(ex, y + 0.25 + i * 0.27, ez, 0.35, 0, 0))
+  } else if (town === 'Arıcak') {
+    for (let i = 0; i < 7; i++) rock(c, M[i % 4], 2.2 - i * 0.2, 1.5, 2 - i * 0.2, ex + (rnd() - 0.5) * 0.8, y + i * 0.55, ez + (rnd() - 0.5) * 0.8, 760 + i)
+    for (const [dx, dz] of [[-1.7, 0.9], [1.6, 1.1]]) pine(c, ex + dx, ez + dz, 0.35, y)
+  } else {
+    // village fountain
+    const st = facadeMat('stone', '#bda888')
+    c.box(3, 2.8, 0.9, ex, y, ez - 0.7, st, st)
+    c.box(3.4, 0.35, 1.2, ex, y + 2.8, ez - 0.7, trim, trim)
+    archOpen(c, 1.5, 1.9, ex, y + 0.4, ez - 0.22)
+    c.box(3, 0.6, 1.2, ex, y, ez + 0.4, st, waterMat())
+    c.cyl(0.05, 0.05, 0.4, ex, y + 1.4, ez, plain('#8a8d90', 0.3, 0.8), 8, false, Math.PI / 2)
+  }
+  for (const [x, q] of [[-21, -14], [21, -14], [-21, 14], [21, 14], [-8, 14], [8, 14]] as [number, number][]) {
+    tcyl(c, 1.1, 1.2, 0.45, x, 0.18, q, trim, 14)
+    leafTree(c, x, q, 1 + rnd() * 0.35)
+  }
+  for (const x of [-10, 10]) for (const q of [-1, 11]) lampPost(c, x, q)
+  for (const x of [-5, 5]) for (const q of [7, 12]) c.box(2, 0.45, 0.55, x, 0.18, q, wood(), wood())
+  c.sign(k.name, 9, 1.1, 0, 1.6, 17.6, 0)
+}
+
 interface SigDef {
   re: RegExp
   fn: (k: Ctx) => void
@@ -1422,6 +1543,16 @@ const SIGS: SigDef[] = [
   { re: /^Hazar Gölü$/, fn: hazarGolu, w: 180, l: 100, pad: { r: 36, b: 40 }, extra: { n: 'Hazar Gölü', a: 'nature', x: 4950, z: 3420 } },
   { re: /^Maden Bakır Ocağı$/, fn: bakirMadeni, w: 80, l: 90, pad: { r: 50, b: 50 }, extra: { n: 'Maden Bakır Ocağı', a: 'nature', x: 7443, z: 7043 } },
   { re: /^Kovancılar Saat Kulesi$/, fn: saatKulesi, w: 24, l: 24, extra: { n: 'Kovancılar Saat Kulesi', a: 'monument', x: 10206, z: -1530 } },
+  { re: /^Baskil Cumhuriyet Meydanı$/, fn: ilceMeydani, w: 46, l: 36, extra: { n: 'Baskil Cumhuriyet Meydanı', a: 'monument', x: -9886, z: 2289 } },
+  { re: /^Keban Cumhuriyet Meydanı$/, fn: ilceMeydani, w: 46, l: 36, extra: { n: 'Keban Cumhuriyet Meydanı', a: 'monument', x: -9310, z: -2184 } },
+  { re: /^Ağın Cumhuriyet Meydanı$/, fn: ilceMeydani, w: 46, l: 36, extra: { n: 'Ağın Cumhuriyet Meydanı', a: 'monument', x: -9867, z: -8293 } },
+  { re: /^Sivrice Cumhuriyet Meydanı$/, fn: ilceMeydani, w: 46, l: 36, extra: { n: 'Sivrice Cumhuriyet Meydanı', a: 'monument', x: 1528, z: 7722 } },
+  { re: /^Maden Cumhuriyet Meydanı$/, fn: ilceMeydani, w: 46, l: 36, extra: { n: 'Maden Cumhuriyet Meydanı', a: 'monument', x: 8266, z: 7348 } },
+  { re: /^Kovancılar Cumhuriyet Meydanı$/, fn: ilceMeydani, w: 46, l: 36, extra: { n: 'Kovancılar Cumhuriyet Meydanı', a: 'monument', x: 10326, z: -1500 } },
+  { re: /^Palu Cumhuriyet Meydanı$/, fn: ilceMeydani, w: 46, l: 36, extra: { n: 'Palu Cumhuriyet Meydanı', a: 'monument', x: 15154, z: -1238 } },
+  { re: /^Alacakaya Cumhuriyet Meydanı$/, fn: ilceMeydani, w: 46, l: 36, extra: { n: 'Alacakaya Cumhuriyet Meydanı', a: 'monument', x: 10438, z: 4248 } },
+  { re: /^Arıcak Cumhuriyet Meydanı$/, fn: ilceMeydani, w: 46, l: 36, extra: { n: 'Arıcak Cumhuriyet Meydanı', a: 'monument', x: 15727, z: 3737 } },
+  { re: /^Karakoçan Cumhuriyet Meydanı$/, fn: ilceMeydani, w: 46, l: 36, extra: { n: 'Karakoçan Cumhuriyet Meydanı', a: 'monument', x: 13083, z: -6514 } },
   // --- Harput ---
   { re: /^Harput Kalesi$/, fn: harputKalesi },
   { re: /^Harput Ulu Camii$/, fn: harputUlu },
@@ -1531,8 +1662,8 @@ const SIGS: SigDef[] = [
   { re: /^Hacı Osman Camii$/i, fn: (k) => MM(k, { wall: '#d6c49b', dome: 'lead', minarets: 1, minH: 26, stone: true }) },
   { re: /^Karşıyaka Camii$/i, fn: (k) => MM(k, { wall: '#e3d3ae', dome: 'grey', minarets: 2, minH: 32, semis: true, stripe: '#8a949b' }) },
   // --- apartment blocks modelled by hand from street photos ---
-  // ponytail: the street is not named on OpenStreetMap, so this footprint is a stand-in; change x/z once the real spot is known
-  { re: /^Kaya Apartmanı$/, fn: huzurlu7, extra: { n: 'Kaya Apartmanı', a: 'apartment', x: -4088, z: 1141 } },
+  // footprint and street name come from corrections.ts
+  { re: /^Kaya Apartmanı$/, fn: huzurlu7, extra: { n: 'Kaya Apartmanı', a: 'apartment', x: -4034.9, z: 741.8 } },
   // --- fun ---
   { re: /^Lunapark Dönme Dolap$/, fn: ferris, w: 22, l: 16, extra: { n: 'Lunapark Dönme Dolap', a: 'monument', x: 487, z: -590 } },
 ]

@@ -7,7 +7,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { shared } from '../game/shared'
 
 /** night values; by day the threshold rises so sunlit walls never glow */
-export const BLOOM = { threshold: 0.88, strength: 0.45, radius: 0.65, dayThreshold: 2.6, dayStrength: 0.18 }
+export const BLOOM = { threshold: 0.92, strength: 0.35, radius: 0.5, dayThreshold: 2.6, dayStrength: 0.18 }
 
 const GradeShader = {
   uniforms: {
@@ -86,7 +86,7 @@ export class PostFX {
     this.composer.addPass(this.grade)
     this.composer.addPass(new OutputPass())
   }
-  /** MSAA level of the HDR buffers (4 normally, 8 on ultra when the GPU allows it) */
+  /** MSAA level of the HDR buffers (2 at 4K and on phones, 4 otherwise) */
   setSamples(n: number) {
     const max = this.renderer.capabilities.maxSamples
     const s = Math.min(n, max)

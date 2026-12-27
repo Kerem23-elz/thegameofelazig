@@ -58,9 +58,8 @@ export const REGIONAL: Record<string, Item> = {
 }
 
 export const FAN_ITEMS: Item[] = [
-  { id: 'kit0', n: 'Elazığspor iç saha forması', d: 'Bordo-beyaz çubuklu · 23 numara', p: 850, fx: { t: 'kit', k: 0 } },
-  { id: 'kit1', n: 'Elazığspor deplasman forması', d: 'Beyaz, göğsü bordo bantlı', p: 850, fx: { t: 'kit', k: 1 } },
-  { id: 'kit2', n: 'Elazığspor üçüncü forma', d: 'Siyah, bordo şeritli', p: 900, fx: { t: 'kit', k: 2 } },
+  { id: 'kit0', n: 'Vişne Mermeri forması', d: 'İç saha · bordo-beyaz mermer desenli', p: 850, fx: { t: 'kit', k: 0 } },
+  { id: 'kit1', n: 'Harput Kilim forması', d: 'Deplasman · bordo, kilim desenli, sarı biyeli', p: 850, fx: { t: 'kit', k: 1 } },
   { id: 'atki', n: 'Bordo-beyaz atkı', d: 'Tribün ateşi · 3 dk hızlı koşu', p: 220, fx: { t: 'boost', s: 180 } },
   { id: 'esofman', n: 'Bordo eşofman üstü', d: 'Yeni görünüm', p: 640, fx: { t: 'shirt', c: '#6d1429' } },
   { id: 'top', n: 'İmzalı futbol topu', d: 'Vitrinin en güzel köşesine', p: 480, fx: { t: 'none', msg: 'İmzalı topu aldın · haydi Elazığspor!' } },

@@ -396,7 +396,8 @@ export function ataturkStadyumu(k: Ctx) {
     c.add(geo, mat, c.place(x, 4.1 * s, z, rnd() * 6, 0, 0, 2.6 * s, 2.3 * s, 2.6 * s))
   }
   for (let i = 0; i < 12; i++) leaf(-71.5, -60 + i * 11, 1 + rnd() * 0.3)
-  for (let i = 0; i < 6; i++) leaf(-30 + i * 12, 80, 1 + rnd() * 0.3)
+  // the club shop looks out on Stadyum Meydanı: no trees before its windows
+  for (let i = 0; i < 3; i++) leaf(-38 + i * 14, 80, 1 + rnd() * 0.3)
   for (let i = 0; i < 6; i++) leaf(-30 + i * 12, -80, 1 + rnd() * 0.3)
   for (let i = 0; i < 8; i++) for (const sx of [73.8]) c.cyl(0.07, 0.09, 4.2, sx + 1, 0, -56 + i * 16, steelD, 6)
 }

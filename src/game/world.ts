@@ -1,3 +1,5 @@
+import { applyCorrections } from './corrections'
+import { buildClubStores } from './clubstore'
 import { buildGunShops } from './gunshops'
 import { Balconies } from './balconies'
 import { buildBillboards, type Billboard } from './billboards'
@@ -20,6 +22,8 @@ import { buildLandmarks, mallBuilding } from './landmarks'
 import { buildPlazas, type Plaza } from './plazas'
 import { buildParks } from './parks'
 import { fillLots } from './fillers'
+import { buildKeban, buildWelcome, kebanReservoir } from './districts'
+import { EXTRA_LANDMARKS } from './signature'
 import { buildGarages, planGarages } from './garages'
 import { buildHome, type HomeInfo } from './home'
 import { buildShops, type Shop, type NpcDef } from './shops'
@@ -76,12 +80,16 @@ export class World {
     w.hf.lake = { cx: 4950, cz: 5000, a: 1000, b: 1500, W: 1072, D: 14, sIn: 170, sOut: 130 }
     data.areas.push({ t: 'water', p: lakeOutline(w.hf) } as (typeof data.areas)[number])
 
+    const keban = kebanReservoir(w.hf)
+    data.areas.push({ t: 'water', p: keban.outline, n: 'Keban Baraj Gölü' })
+    data.pois.push({ n: 'Keban Barajı', k: 'attraction', x: -9540, z: -3800 })
+    applyCorrections(data)
     await step(0.12, 'Yol ağı kuruluyor · ' + data.roads.length.toLocaleString('tr-TR') + ' gerçek yol')
     w.graph = new NavGraph(data.roads)
     w.roadIndex = new RoadIndex(data.roads)
 
     await step(0.2, 'Bina izleri indeksleniyor · ' + data.buildings.length.toLocaleString('tr-TR') + ' bina')
-    const extra = fillLots(data, w.hf, w.roadIndex)
+    const extra = fillLots(data, w.hf, w.roadIndex, 8500, EXTRA_LANDMARKS.filter((e) => e.w).map((e) => ({ x: e.x, z: e.z, r: e.a === 'nature' ? 68 : Math.max(e.w!, e.l ?? 0) / 2 + 12 })))
     data.buildings = data.buildings.concat(extra.buildings)
     data.pois = data.pois.concat(extra.shops)
     const gp = planGarages(data, w.hf, w.roadIndex, data.buildings)
@@ -102,6 +110,10 @@ export class World {
     terrainG.name = 'st:terrain'
     w.group.add(terrainG)
     w.group.add(buildLake(w.hf))
+    const dam = buildKeban(w.hf, keban)
+    dam.group.name = 'st:keban'
+    w.group.add(dam.group)
+    w.group.add(buildWelcome(data, w.hf, w.roadIndex))
 
     await step(0.5, 'Asfalt seriliyor · caddeler, kaldırımlar')
     const roadsG = buildRoads(data.roads, w.hf, w.graph).group
@@ -126,7 +138,7 @@ export class World {
     if (w.home) w.group.add(w.home.interior)
     const skipB = replacedBuildings(lmTargets)
     data.buildings.forEach((bd, i) => {
-      if (w.hf.inLake(bd.p[0], bd.p[1], 40)) skipB.add(i)
+      if (w.hf.inLake(bd.p[0], bd.p[1], 40) || keban.has(bd.p[0], bd.p[1])) skipB.add(i)
     })
     for (const i of sh.skipBuildings) skipB.add(i)
     for (const p of gp.plans) skipB.add(p.building)
@@ -183,7 +195,7 @@ export class World {
     w.group.add(vd.group)
     w.shops.push(...vd.shops)
     w.shopNpcs.push(...vd.npcs)
-    w.solids = vd.solids
+    w.solids = vd.solids.concat(dam.solids)
 
     const lmm = buildLandmarkModels(lmTargets, w.hf)
     lmm.group.name = 'st:landmarks'
@@ -195,6 +207,10 @@ export class World {
     lm.mallDoors.forEach((d, i) => {
       w.shops.push({ id: 200000 + i, n: d.n, kind: 'mall', x: d.x, z: d.z, poly: d.poly, fuel: false, npc: { x: d.x, z: d.z, yaw: 0, name: 'Güvenlik', role: 'Güvenlik görevlisi', shopId: 200000 + i, shirt: '#1b3a6b', coat: false, female: false, scarf: false, skin: 0, hair: 0 } })
     })
+    const cs = buildClubStores([...lm.stores, { n: 'Elazığspor Store · Stadyum', x: -2396, z: 456.6, nx: 0, nz: 1, w: 24, h: 3.95, y: w.hf.at(-2414, 382) }], w.hf)
+    cs.group.name = 'st:clubstores'
+    w.group.add(cs.group)
+    w.shops.push(...cs.shops)
     for (const d of lm.mallDoors) w.kerbCars.clear(d.x, d.z, 9)
     for (const d of w.shops) if (d.kind === 'fan' || d.kind === 'vendor' || d.kind === 'fence') w.kerbCars.clear(d.x, d.z, 5)
     lm.group.name = 'st:landmarks'

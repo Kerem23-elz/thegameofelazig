@@ -455,7 +455,7 @@ export class Game {
     ;(window as unknown as { __stream?: WorldStreamer }).__stream = this.streamer
     this.sky = new SkySystem(this.scene, this.renderer)
     this.sky.onThunder = () => this.audio.thunder()
-    this.sky.update(0.016, this.camera, this.camera.position, { shadows: false })
+    this.sky.update(0.016, this.camera, this.camera.position)
     this.sky.refreshEnv()
     this.splashes = new Splashes(this.world.hf, this.audio)
     this.multi = new Multi(this)
@@ -678,7 +678,10 @@ export class Game {
     const min = q === 'ultra' ? 0.4 : touch ? 0.55 : 0.7
     if (this.stuck > 0) this.stuck--
     let next = this.resScale
-    if (this.before && this.perfLow >= 3 && fps < this.before * 1.08) {
+    if (fps < want * 0.4 && this.perfLow >= 2 && !this.before && !this.stuck && this.resScale > min) {
+      // far too slow: go straight to the size this graphics card can fill, instead of stepping down through a slide show
+      next = Math.max(min, this.resScale * Math.max(0.45, Math.sqrt(fps / want)))
+    } else if (this.before && this.perfLow >= 3 && fps < this.before * 1.08) {
       // the processor is the bottleneck, not the picture size: give the sharpness back and leave it
       next = Math.min(1, this.resScale + (this.before < want * 0.6 ? 0.2 : 0.1))
       this.before = 0
@@ -693,8 +696,16 @@ export class Game {
     this.resScale = next
     // only the drawing size changes: shadows, traffic and materials are left alone so the switch itself is not felt
     this.renderer.setPixelRatio(pixelRatioFor(q, next))
+    this.post.setSamples(this.samples())
     this.streamer?.setQuality(q, this.reach())
     this.onResize()
+  }
+
+  /** edge samples per pixel: a 4K picture has fine edges already (and SMAA after it), and more samples there fill the video memory */
+  private samples() {
+    if (isTouch()) return 2
+    const r = this.renderer.getPixelRatio()
+    return innerWidth * innerHeight * r * r > 4.5e6 ? 2 : 4
   }
 
   applyQuality() {
@@ -702,13 +713,8 @@ export class Game {
     this.renderer.setPixelRatio(pixelRatioFor(q, this.resScale))
     this.renderer.shadowMap.enabled = q !== 'low'
     const touch = isTouch()
-    const sm = touch ? 1024 : q === 'high' || q === 'ultra' ? 4096 : 2048
-    if (this.sky.sun.shadow.mapSize.x !== sm) {
-      this.sky.sun.shadow.mapSize.set(sm, sm)
-      this.sky.sun.shadow.map?.dispose()
-      this.sky.sun.shadow.map = null
-    }
-    this.post.setSamples(touch ? 2 : q === 'ultra' ? 8 : 4)
+    this.sky.shadows.setQuality(q, touch)
+    this.post.setSamples(this.samples())
     this.overhaul?.applyQuality()
     this.streamer?.setQuality(q, this.reach())
     this.post.bloom.enabled = q !== 'low'
@@ -1961,6 +1967,8 @@ export class Game {
     for (const p of D.districts ?? []) add(p.n + ' (ilçe)', 'town', p.x, p.z, 0)
     for (const p of D.places) add(p.n, 'place', p.x, p.z)
     for (const p of D.pois) add(p.n, p.k, p.x, p.z)
+    for (const p of this.world.shops) if (p.kind === 'fan') add(p.n, 'shop', p.x, p.z, 0)
+    if (this.world.home) add('Huzurlu Sokak No: 7 · Kaya Apartmanı', 'place', this.world.home.exitX, this.world.home.exitZ, 0)
     return out
   }
 
@@ -2913,6 +2921,12 @@ export class Game {
   private updateCamera(dt: number, mode: Hud['mode']) {
     const v = this.player
     const cam = this.camera
+    // from the driver's seat the wheel is an arm's length away; depth is reversed, so a close near plane costs no precision far off
+    const near = this.camMode === 1 && !this.onFoot && !this.drone && mode === 'play' ? 0.05 : 0.6
+    if (cam.near !== near) {
+      cam.near = near
+      cam.updateProjectionMatrix()
+    }
     if (this.drone) {
       const d = this.drone
       cam.position.set(d.x, d.y, d.z)
@@ -2952,9 +2966,8 @@ export class Game {
     {
       const inside = this.camMode === 1 && !this.onFoot
       const pm = this.player.model.paintMat
-      for (const sd of this.player.model.body.children) if (sd.name === 'mirror') sd.visible = !inside
-      pm.envMapIntensity = inside ? 0.12 : 1
-      pm.clearcoat = inside ? 0.1 : 1
+      pm.envMapIntensity = inside ? 0.7 : 1
+      pm.clearcoat = inside ? 0.6 : 1
     }
     // direction the camera wants to sit behind: blend heading with travel direction
     const vdx = v.vx,
@@ -2980,9 +2993,9 @@ export class Game {
       // interior view from the driver's eyes; follows body pitch and roll
       v.group.updateMatrixWorld(true)
       const eye = v.model.cockpit.eye.clone()
-      v.group.localToWorld(eye)
+      v.model.body.localToWorld(eye)
       cam.position.copy(eye)
-      const q = v.group.getWorldQuaternion(new THREE.Quaternion())
+      const q = v.model.body.getWorldQuaternion(new THREE.Quaternion())
       const yawL = this.orbit + back
       const dir = new THREE.Vector3(Math.sin(yawL), -0.05 - this.orbitPitch * 0.5, Math.cos(yawL)).normalize().applyQuaternion(q)
       cam.up.set(0, 1, 0).applyQuaternion(q)

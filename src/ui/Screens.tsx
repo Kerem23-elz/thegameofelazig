@@ -55,7 +55,7 @@ export function SettingsPanel({ game, compact }: { game: Game; compact?: boolean
       <div className="seg">
         {(['low', 'medium', 'high', 'ultra'] as const).map((q) => (
           <button key={q} className={s.quality === q ? 'on' : ''} onClick={() => set({ quality: q })}>
-            {q === 'low' ? 'Düşük' : q === 'medium' ? 'Orta' : q === 'high' ? 'Yüksek' : 'Ultra 4K'}
+            {q === 'low' ? 'Performans' : q === 'medium' ? 'Orta' : q === 'high' ? 'Yüksek' : 'Ultra (Fotogerçekçi)'}
           </button>
         ))}
       </div>
