@@ -572,7 +572,17 @@ export function buildBuildings(buildings: BuildingData[], hf: Heightfield, mosqu
   // instanced rooftop details
   const dummy = new THREE.Object3D()
   const inst = (geo: THREE.BufferGeometry, mat: THREE.Material, items: { x: number; y: number; z: number; ry?: number; c?: THREE.Color }[], cast = true) => {
-    if (!items.length) return
+    // one batch per district block, so what is far away or behind the camera is not drawn
+    const cells = new Map<string, typeof items>()
+    for (const it of items) {
+      const k = Math.floor(it.x / 400) + ',' + Math.floor(it.z / 400)
+      const l = cells.get(k)
+      if (l) l.push(it)
+      else cells.set(k, [it])
+    }
+    for (const l of cells.values()) block(geo, mat, l, cast)
+  }
+  const block = (geo: THREE.BufferGeometry, mat: THREE.Material, items: { x: number; y: number; z: number; ry?: number; c?: THREE.Color }[], cast: boolean) => {
     const im = new THREE.InstancedMesh(geo, mat, items.length)
     items.forEach((it, i) => {
       dummy.position.set(it.x, it.y, it.z)
@@ -585,7 +595,8 @@ export function buildBuildings(buildings: BuildingData[], hf: Heightfield, mosqu
     })
     im.castShadow = cast
     im.receiveShadow = true
-    im.frustumCulled = false
+    im.computeBoundingSphere()
+    im.userData.cap = 900 // a few pixels tall at most beyond this
     group.add(im)
   }
   inst(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ roughness: 0.9 }), roofBoxes)

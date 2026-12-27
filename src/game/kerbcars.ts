@@ -3,6 +3,7 @@ import { buildCarProxy, SPECS } from './carmodel'
 import { mulberry, type Heightfield, type RoadData } from './data'
 import type { BuildingIndex, NavGraph, RoadIndex } from './roadnet'
 import type { Vehicle } from './vehicle'
+import { simplify } from '../graphics/simplify'
 
 export interface KerbCar {
   x: number
@@ -19,6 +20,8 @@ const KINDS = ['egea', 'clio', 'corolla', 'sahin', 'doblo', 'passat']
 const COLORS = ['#e8e8e6', '#e8e8e6', '#dfe0de', '#a9adb1', '#8b9095', '#54585d', '#2a2c30', '#17181b', '#17181b', '#7a1a1c', '#1f3354', '#5b6b52', '#6d5a48', '#24405e']
 const CELL = 160
 const MAX = 70
+/** metres within which a parked car is drawn in full; beyond it a copy with a tenth of the triangles is enough */
+const FULL = 26
 
 /** Rows of cars parked along the kerbs of residential streets: instanced, solid, and each one can be stolen. */
 export class KerbCars {
@@ -109,8 +112,9 @@ export class KerbCars {
     glass.userData.noOv = true
     const rest = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.3 })
     rest.userData.noOv = true
-    for (const id of KINDS) {
-      const g = buildCarProxy(SPECS[id])
+    const full = KINDS.map((id) => buildCarProxy(SPECS[id]))
+    const far = full.map((g) => ({ paint: simplify(g.paint, 0.15), glass: simplify(g.glass, 0.15), rest: simplify(g.rest, 0.16) }))
+    for (const g of [...full, ...far]) {
       this.meshes.push(
         [g.paint, g.glass, g.rest].map((geo, i) => {
           const im = new THREE.InstancedMesh(geo, [paint, glass, rest][i], MAX)
@@ -142,12 +146,12 @@ export class KerbCars {
         }
     list.sort((a, b) => a[0] - b[0])
     this.near = list.filter((q) => q[0] < 45).map((q) => q[1])
-    const count = KINDS.map(() => 0)
+    const count = this.meshes.map(() => 0)
     const m = new THREE.Matrix4(),
       e = new THREE.Euler(),
       col = new THREE.Color()
-    for (const [, c] of list) {
-      const k = KINDS.indexOf(c.spec)
+    for (const [d, c] of list) {
+      const k = KINDS.indexOf(c.spec) + (d > FULL ? KINDS.length : 0)
       if (count[k] >= MAX) continue
       m.makeRotationFromEuler(e.set(c.pitch, c.psi, c.roll, 'YXZ')).setPosition(c.x, c.y, c.z)
       for (const im of this.meshes[k]) im.setMatrixAt(count[k], m)

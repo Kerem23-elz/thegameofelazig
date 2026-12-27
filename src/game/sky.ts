@@ -7,6 +7,14 @@ import { shared } from './shared'
 const LAT = (38.67 * Math.PI) / 180
 const DECL = (14 * Math.PI) / 180
 
+export const EXPOSURE = 1.05
+const HAZE = {
+  morning: { c: new THREE.Color('#b8c6d4'), d: 0.0018 },
+  noon: { c: new THREE.Color('#cce0f5'), d: 0.001 },
+  sunset: { c: new THREE.Color('#e08a5e'), d: 0.0015 },
+  night: { c: new THREE.Color('#080d1a'), d: 0.0022 },
+}
+
 export class SkySystem {
   hour = 17.6
   paused = false
@@ -34,6 +42,10 @@ export class SkySystem {
   private nextLightning = 8
   private goldC = new THREE.Color('#ffb060')
   private fog: THREE.FogExp2
+  private fogC = new THREE.Color()
+  private expU = { value: 1 }
+  /** light level of the hour relative to the fixed exposure */
+  exposureK = 1
   private cloudU: Record<string, THREE.IUniform>
   private tmpC = new THREE.Color()
   readonly group = new THREE.Group()
@@ -68,8 +80,11 @@ export class SkySystem {
 			float skG = dot( skC, vec3( 0.2126, 0.7152, 0.0722 ) );
 			skC = mix( vec3( skG ), skC, 0.6 );
 			skC = mix( skC, vec3( skG ) * vec3( 1.02, 1.0, 0.98 ), 0.55 * pow( 1.0 - clamp( direction.y, 0.0, 1.0 ), 7.0 ) );
-			gl_FragColor = vec4( skC + uNightK * mix( vec3( 0.016, 0.022, 0.045 ), vec3( 0.1, 0.075, 0.06 ), pow( 1.0 - clamp( direction.y, 0.0, 1.0 ), 6.0 ) ) + float( ${disc} ) * vec3( 1.0, 0.9, 0.72 ) * 7.0 * smoothstep( 150.0, 900.0, skL ), 1.0 );`,
+			gl_FragColor = vec4( skC + uNightK * mix( vec3( 0.016, 0.022, 0.045 ), vec3( 0.1, 0.075, 0.06 ), pow( 1.0 - clamp( direction.y, 0.0, 1.0 ), 6.0 ) ) + float( ${disc} ) * vec3( 1.0, 0.9, 0.72 ) * 7.0 * smoothstep( 150.0, 900.0, skL ), 1.0 );${disc ? '\n\t\t\tgl_FragColor.rgb *= uExpK;' : ''}`,
     )
+    const sm = this.sky.material as THREE.ShaderMaterial
+    sm.uniforms.uExpK = this.expU
+    sm.fragmentShader = 'uniform float uExpK;\n' + sm.fragmentShader
 
     for (const q of [this.sky, this.envSky]) {
       // city glow: the night sky is never pure black above a town
@@ -87,6 +102,8 @@ export class SkySystem {
     sc.bottom = -130
     sc.near = 1
     sc.far = 900
+    this.sun.shadow.radius = 2.6 // soft edge
+    this.moon.shadow.radius = 4
     this.sun.shadow.bias = -0.0003
     this.sun.shadow.normalBias = 0.35
     this.group.add(this.sun, this.sun.target, this.moon, this.hemi)
@@ -225,8 +242,6 @@ export class SkySystem {
 
     this.rain += (this.rainTarget - this.rain) * Math.min(1, dt * 0.35)
     const rainK = this.rain
-    const wet = rainK > 0.15 ? 1 : 0
-    shared.uWet.value += (wet - shared.uWet.value) * Math.min(1, dt * (wet ? 0.5 : 0.08))
     shared.uNight.value = this.night
 
     // lightning
@@ -285,18 +300,25 @@ export class SkySystem {
     }
     light.target.updateMatrixWorld()
 
-    // fog colour follows the horizon
-    const fogDay = new THREE.Color('#b3c3d2'),
-      fogDusk = new THREE.Color('#e8a577'),
-      fogNight = new THREE.Color('#1a2033'),
-      fogRain = new THREE.Color('#7d8791')
-    const fc = fogDay.clone().lerp(fogDusk, Math.max(dusk * 0.8, gold * 0.42) * day).lerp(fogNight, this.night).lerp(fogRain.multiplyScalar(lerp(0.2, 1, day)), rainK * 0.8)
+    // haze by hour: cool morning, clear noon, amber sunset, navy night; every step blends
+    const high = smoothstep(0.12, 0.5, e)
+    const low = this.hour < 12 ? HAZE.morning : HAZE.sunset
+    const fc = this.fogC.copy(low.c).lerp(HAZE.noon.c, high).lerp(HAZE.night.c, this.night)
+    let den = lerp(lerp(low.d, HAZE.noon.d, high), HAZE.night.d, this.night)
+    fc.lerp(this.tmpC.set('#7d8791').multiplyScalar(lerp(0.12, 1, day)), rainK * 0.8)
+    den += rainK * 0.0009
     fc.addScalar(this.flash * 0.35)
     this.fog.color.copy(fc)
-    this.fog.density = lerp(0.00017 + Math.max(dusk, gold * 0.7) * 0.00014, 0.00011, this.night) + rainK * 0.0006
+    this.fog.density = den
     this.scene.background = fc
 
-    this.renderer.toneMappingExposure = lerp(1.45, 0.5, day) + dusk * 0.14
+    // fixed film exposure; the light itself is balanced to it, so noon is not burnt out and dusk is not black
+    const k = (this.exposureK = (lerp(1.45, 0.36, day) + dusk * 0.14) / EXPOSURE)
+    this.renderer.toneMappingExposure = EXPOSURE
+    this.sun.intensity *= k
+    this.moon.intensity *= k
+    this.hemi.intensity *= k * (1 + this.night) // street glow: shaded walls and asphalt stay readable after dark
+    this.expU.value = k
 
     // clouds
     this.cloudU.uTime.value = shared.uTime.value
@@ -304,6 +326,8 @@ export class SkySystem {
     ;(this.cloudU.uSun.value as THREE.Vector3).copy(this.sunDir)
     ;(this.cloudU.uLight.value as THREE.Color).set('#ffffff').lerp(new THREE.Color('#ffb27a'), Math.max(dusk * 0.7, golden * 0.6)).multiplyScalar(lerp(0.05, 1.05, day)).lerp(new THREE.Color('#5d6573'), rainK * 0.6)
     ;(this.cloudU.uDark.value as THREE.Color).set('#7f8da3').multiplyScalar(lerp(0.03, 0.9, day)).lerp(new THREE.Color('#444b55'), rainK * 0.7)
+    ;(this.cloudU.uLight.value as THREE.Color).multiplyScalar(k)
+    ;(this.cloudU.uDark.value as THREE.Color).multiplyScalar(k)
 
     // celestial bodies follow the camera
     this.group.position.copy(cam.position)
@@ -322,7 +346,7 @@ export class SkySystem {
 
     // refresh reflections now and then
     if (Math.abs(this.hour - this.lastEnvHour) > 0.12 || (Math.abs(this.hour - this.lastEnvHour) > 23 && this.lastEnvHour > 0)) this.refreshEnv()
-    this.scene.environmentIntensity = lerp(0.15, 0.3, day) * (1 - rainK * 0.3) + this.flash
+    this.scene.environmentIntensity = lerp(0.15, 0.3, day) * (1 - rainK * 0.3) * k + this.flash
   }
 
   refreshEnv() {

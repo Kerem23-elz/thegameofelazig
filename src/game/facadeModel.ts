@@ -301,7 +301,7 @@ class Builder {
 const solidMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 })
 const glassMat = new THREE.MeshStandardMaterial({ color: '#26323b', roughness: 0.12, metalness: 0.35 })
 const litMat = new THREE.MeshStandardMaterial({ color: '#26323b', roughness: 0.2, metalness: 0.2, emissive: '#ffc983', emissiveIntensity: 0 })
-for (const m of [solidMat, glassMat, litMat]) m.userData.noOv = true
+for (const m of [glassMat, litMat]) m.userData.noOv = true
 /** rooms light up with the rest of the town */
 export function lightFacades() {
   litMat.emissiveIntensity = shared.uNight.value * 0.8

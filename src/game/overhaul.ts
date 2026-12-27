@@ -22,7 +22,10 @@ import * as THREE from 'three'
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js'
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js'
-import type { PostFX } from './effects'
+import type { PostFX } from '../graphics/postProcessing'
+import { reliefTexture } from '../graphics/surfaces'
+import { puddleRoughnessMap, SKY_REFLECTION } from '../graphics/weatherMaterials'
+import { shared } from './shared'
 import type { SkySystem } from './sky'
 import type { Vehicle } from './vehicle'
 import type { Heightfield } from './data'
@@ -69,7 +72,7 @@ export interface OverhaulSettings {
 }
 
 const DEFAULTS: OverhaulSettings = { micro: 1, dust: 1, wet: 0, fog: 1, bloom: 1, flare: 0, rays: 1, blur: 1, lens: 1, cones: 1, shadow: 120, grade: 1, grain: 1, sharp: 1, haze: 1, skid: true, smaa: false, ao: true, aoPower: 1, panel: false }
-const STORE = 'ov:settings:v1'
+const STORE = 'ov:settings:v2'
 
 // ---------------------------------------------------------------------------------------------
 // shared uniforms (one object -> every patched material reads the same live values)
@@ -83,6 +86,12 @@ const OVU = {
   uOvGT: { value: null as THREE.Texture | null },
   uOvSunDir: { value: new THREE.Vector3(0, 1, 0) },
   uOvSunCol: { value: new THREE.Color(0, 0, 0) },
+  uOvBounce: { value: new THREE.Color(0, 0, 0) }, // sunlight thrown back up by the street
+  uOvRel: { value: null as THREE.Texture | null },
+  uOvPudT: { value: null as THREE.Texture | null },
+  uRefl: shared.uRefl,
+  uCloud: shared.uCloud,
+  uSkyCap: shared.uSkyCap,
 }
 
 const GLSL_COMMON = /* glsl */ `
@@ -93,7 +102,12 @@ varying vec3 vOvW;
 uniform float uOvWet, uOvMicro, uOvDust;
 uniform vec3 uOvSky;
 uniform vec4 uOvG;
-uniform sampler2D uOvGT;
+uniform sampler2D uOvGT, uOvRel, uOvPudT;
+uniform vec3 uOvBounce;
+#ifndef REFL_DECL
+#define REFL_DECL
+uniform float uRefl, uCloud, uSkyCap;
+#endif
 // lattice is wrapped first: world coordinates reach tens of thousands and would exhaust float precision (visible as a woven pattern)
 float ovHash(vec2 p){ p = mod(p, 289.0); vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float ovVN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
@@ -112,6 +126,38 @@ float ovN1 = ovTri(vOvW * 1.3, ovW3);
 float ovN2 = mix(0.5, ovTri(vOvW * 5.7, ovW3), 1.0 - smoothstep(45.0, 160.0, ovD));
 float ovN3 = mix(0.5, ovTri(vOvW * 21.0, ovW3), 1.0 - smoothstep(10.0, 45.0, ovD));
 float ovMicro = (ovN1 - 0.5) * 0.16 + (ovN2 - 0.5) * 0.14 + (ovN3 - 0.5) * 0.16 * ovLod;
+vec3 ovRel = vec3(0.0);
+#if OV_KIND == 0
+{
+  // plaster relief from three sides, 2 m per tile, plus rain streaks running down the walls
+  float ovRk = 1.0 - smoothstep(30.0, 110.0, ovD);
+  if (ovRk > 0.0) {
+    vec3 rp = vOvW - floor(cameraPosition / 64.0) * 64.0;
+    vec4 ra = texture2D(uOvRel, rp.zy * 0.5), rb = texture2D(uOvRel, rp.xz * 0.5), rc = texture2D(uOvRel, rp.xy * 0.5);
+    vec2 ga = ra.rg - 0.502, gb = rb.rg - 0.502, gc = rc.rg - 0.502;
+    ovRel = (vec3(0.0, ga.y, ga.x) * ovW3.x + vec3(gb.x, 0.0, gb.y) * ovW3.y + vec3(gc.x, gc.y, 0.0) * ovW3.z) * ovRk * uOvMicro;
+    float rh = dot(vec3(ra.b, rb.b, rc.b), ovW3);
+    diffuseColor.rgb *= 1.0 + (rh - 0.5) * 0.34 * ovRk * uOvMicro;
+  }
+  // clay tiles on every pitched warm-coloured roof: courses along the slope, barrel rows down it
+  float ovTile = smoothstep(0.5, 0.6, ovUp) * (1.0 - smoothstep(0.972, 0.985, ovUp)) * smoothstep(1.35, 1.6, diffuseColor.r / max(diffuseColor.b, 0.001));
+  float ovTk = ovTile * (1.0 - smoothstep(25.0, 90.0, ovD));
+  if (ovTile > 0.01) {
+    vec3 on = ovFn.y < 0.0 ? -ovFn : ovFn;
+    vec2 dn = normalize(on.xz + 1e-5);
+    vec2 tp = vOvW.xz - floor(cameraPosition.xz / 64.0) * 64.0;
+    float tu = dot(tp, vec2(-dn.y, dn.x)) / 0.26, tv = dot(tp, dn) / max(on.y, 0.3) / 0.36;
+    float cu = fract(tu), cv = fract(tv);
+    float id = ovHash(floor(vec2(tu, tv)) + 91.0);
+    diffuseColor.rgb *= mix(1.0, (0.74 + 0.5 * id) * mix(0.55, 1.05, smoothstep(0.0, 0.16, cv)) * (0.72 + 0.4 * sin(cu * 3.14159)), ovTk);
+    diffuseColor.rgb *= mix(1.0, 0.86, ovTile * (1.0 - ovTk));
+    ovRel = mix(ovRel, vec3(-dn.y, 0.0, dn.x) * -cos(cu * 3.14159) * 0.5 - vec3(dn.x, 0.0, dn.y) * 0.18, ovTk);
+  }
+  vec2 sq = vec2(vOvW.x + vOvW.z - floor((cameraPosition.x + cameraPosition.z) / 64.0) * 64.0, vOvW.y);
+  float st = texture2D(uOvRel, vec2(sq.x * 0.125, sq.y * 0.0625)).a;
+  diffuseColor.rgb *= 1.0 - smoothstep(0.5, 0.85, st) * 0.12 * (1.0 - ovUp) * uOvDust * (1.0 - smoothstep(120.0, 320.0, ovD));
+}
+#endif
 #if OV_KIND == 3
   // car paint: orange peel in roughness only, no colour speckle
 #else
@@ -135,8 +181,11 @@ float ovH = 50.0, ovGm = 0.0;
 float ovWet = uOvWet;
 float ovPud = 0.0;
 #if OV_KIND < 2
-  float ovBlob = ovTri(vOvW * 0.22, ovW3) * 0.65 + ovTri(vOvW * 0.7, ovW3) * 0.35;
-  ovPud = smoothstep(0.56, 0.64, ovBlob + (ovN3 - 0.5) * 0.1) * smoothstep(0.75, 0.95, ovUp) * smoothstep(0.05, 0.5, ovWet) * (1.0 - smoothstep(60.0, 160.0, ovD));
+  float ovBlob = 0.42 + 0.3 * texture2D(uOvPudT, vOvW.xz / 17.0).r;
+  ovPud = smoothstep(0.65, 0.7, ovBlob + (ovN3 - 0.5) * 0.02) * smoothstep(0.75, 0.95, ovUp) * smoothstep(0.05, 0.5, ovWet) * (1.0 - smoothstep(60.0, 160.0, ovD));
+#ifdef WET_ROAD
+  ovPud = wrPud; // the road fills its own hollows (weatherMaterials)
+#endif
 #endif
 
 #if OV_KIND == 1 && defined(USE_MAP)
@@ -213,12 +262,17 @@ function patchMaterial(m: THREE.MeshStandardMaterial) {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#define OV_KIND ${kind}\n#define OV_SUN\n#include <common>\n` + GLSL_FRAG_COMMON)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + GLSL_SURFACE)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n  normal = normalize(normal + (viewMatrix * vec4((vec3(ovN2, ovN3, ovN1) - 0.5) * 0.05 * uOvMicro * ovLod, 0.0)).xyz);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n  normal = normalize(normal + (viewMatrix * vec4((vec3(ovN2, ovN3, ovN1) - 0.5) * 0.05 * uOvMicro * ovLod, 0.0)).xyz - (viewMatrix * vec4(ovRel, 0.0)).xyz * 0.9 * smoothstep(0.3, 0.6, roughnessFactor));`)
+      .replace('#include <lights_fragment_maps>', '#ifndef WET_ROAD\n' + SKY_REFLECTION('ovPud * 0.55') + '\n#else\n#include <lights_fragment_maps>\n#endif')
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
         { float ovF = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 3.0);
-          totalEmissiveRadiance += uOvSky * ovPud * (0.06 + 0.4 * ovF); }`,
+          totalEmissiveRadiance += uOvSky * ovPud * (0.03 + 0.1 * ovF);
+        #if OV_KIND == 0 || OV_KIND == 3
+          totalEmissiveRadiance += diffuseColor.rgb * uOvBounce * (1.0 - 0.75 * ovUp) * exp(-max(ovH, 0.0) / 8.0) * ovGm;
+        #endif
+        }`,
       )
   }
   m.customProgramCacheKey = () => baseKey + '|ov' + kind
@@ -247,9 +301,11 @@ function installFogChunks(): boolean {
 			float ovB = 0.00085;
 			float ovBy = ovB * ovDy;
 			float ovInt = abs(ovBy) < 1e-4 ? 1.0 : (1.0 - exp(-ovBy)) / ovBy;
-			float ovTau = vFogDepth * (0.000052 + fogDensity * 0.9) * exp(-ovB * (cameraPosition.y - 1080.0)) * ovInt;
+			float ovTau = vFogDepth * 0.000052 * exp(-ovB * (cameraPosition.y - 1080.0)) * ovInt;
 			float ovF = 1.0 - exp(-ovTau);
 			fogFactor = 1.0 - (1.0 - fogFactor) * (1.0 - ovF);
+			// mountains on the horizon keep their shape and shading instead of turning into flat paper cut-outs
+			fogFactor *= 1.0 - 0.45 * smoothstep(1100.0, 4500.0, vFogDepth);
 			vec3 ovFc = mix(fogColor, fogColor * vec3(0.9, 0.97, 1.1), ovF);
 #ifdef OV_SUN
 			float ovS = max(dot(normalize(vOvFogP), uOvSunDir), 0.0);
@@ -284,6 +340,7 @@ const LensShader = {
     uLens: { value: 1 },
     uFlare: { value: 1 },
     uRays: { value: 1 },
+    uRayLo: { value: 1 },
     uSun: { value: new THREE.Vector2(0.5, 0.5) },
     uSunTint: { value: new THREE.Color(1.0, 0.86, 0.62) },
     uRayTaps: { value: 20 },
@@ -294,7 +351,7 @@ const LensShader = {
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform float uSpeed, uBlur, uLens, uFlare, uThr, uAspect, uRays; uniform int uTaps, uRayTaps; uniform vec2 uSun; uniform vec3 uSunTint; uniform vec2 uTexel;
+    uniform sampler2D tDiffuse; uniform float uSpeed, uBlur, uLens, uFlare, uThr, uAspect, uRays, uRayLo; uniform int uTaps, uRayTaps; uniform vec2 uSun; uniform vec3 uSunTint; uniform vec2 uTexel;
     varying vec2 vUv;
     float lum(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
     // HDR buffers can hold Inf/NaN (overflowed highlights): one bad texel must not smear black across the frame
@@ -339,11 +396,17 @@ const LensShader = {
           p += stp;
           vec3 sm = safe(texture2D(tDiffuse, p).rgb);
           float l = lum(sm);
-          acc += min(sm, vec3(3.0)) * smoothstep(1.6, 4.0, l) * dec;
+          acc += min(sm, vec3(3.0)) * smoothstep(uRayLo, uRayLo * 2.5, l) * dec;
           dec *= 0.94;
         }
         float fall = exp(-dl * 1.6);
         col += min(acc / float(uRayTaps) * uSunTint * uRays * fall * 0.15, vec3(0.13));
+      }
+      // the lens is sharpest in the middle and goes a touch soft towards the corners
+      float soft = smoothstep(0.42, 1.0, r) * 1.7 * uLens;
+      if (soft > 0.05) {
+        vec2 q = uTexel * soft;
+        col = col * 0.4 + (texture2D(tDiffuse, vUv + q).rgb + texture2D(tDiffuse, vUv - q).rgb + texture2D(tDiffuse, vUv + vec2(q.x, -q.y)).rgb + texture2D(tDiffuse, vUv + vec2(-q.x, q.y)).rgb) * 0.15;
       }
       col *= 1.0 - sp * 0.20 * uLens * smoothstep(0.35, 0.95, r);
       gl_FragColor = vec4(col, 1.0);
@@ -473,6 +536,20 @@ class AOPass extends Pass {
         void main(){
           vec4 c = texture2D(tDiffuse, vUv);
           if (!ovSky(vUv)) {
+            // distance softens: far streets lose their hard pixels
+            float fz = -ovVP(vUv).z;
+            float cr = smoothstep(120.0, 700.0, fz) * 1.5;
+            if (cr > 0.05) {
+              vec2 px = cr / vec2(textureSize(tDiffuse, 0));
+              vec3 b = c.rgb; float bw = 1.0;
+              for (int i = 0; i < 6; i++) {
+                float a = float(i) * 1.0472;
+                vec2 uv = vUv + vec2(cos(a), sin(a)) * px;
+                float w = step(100.0, -ovVP(uv).z); // never pull a near edge into the blur
+                b += min(texture2D(tDiffuse, uv).rgb, vec3(4.0)) * w; bw += w;
+              }
+              c.rgb = b / bw;
+            }
             float ao = texture2D(tAO, vUv).r;
             float dist = -ovVP(vUv).z;
             float lum = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
@@ -671,6 +748,7 @@ export class WorldVisualOverhaul {
   private tmpV2 = new THREE.Vector3()
   private lampSel: number[] = []
   private rayK = 0
+  private bounceC = new THREE.Color('#d8c9b0')
 
   // skid marks
   private skid: THREE.Mesh
@@ -699,6 +777,8 @@ export class WorldVisualOverhaul {
     const floatLinear = !!gl.getExtension('OES_texture_float_linear')
     this.ground = new GroundField(h.hf, floatLinear)
     OVU.uOvGT.value = this.ground.texture
+    OVU.uOvRel.value = reliefTexture()
+    OVU.uOvPudT.value = puddleRoughnessMap()
     const cp = h.camera.position
     this.ground.update(cp.x, cp.z)
 
@@ -935,6 +1015,9 @@ export class WorldVisualOverhaul {
     const sunUp = Math.max(0, OVU.uOvSunDir.value.y * 3)
     OVU.uOvSunCol.value.copy(sun.color).multiplyScalar(Math.min(1, sunUp) * Math.min(1, sun.intensity / 3) * 0.28 * s.haze * (1 - h.sky.rain * 0.6))
 
+    // bounced light: the sunlit street warms the lower storeys and the car sides
+    OVU.uOvBounce.value.copy(sun.color).multiply(this.bounceC).multiplyScalar(sun.intensity * Math.min(1, sunUp) * 0.075)
+
     // lens uniforms
     const kmh = p ? p.speed * 3.6 : 0
     const sp = Math.max(0, Math.min(1, (kmh - 70) / 170))
@@ -956,6 +1039,7 @@ export class WorldVisualOverhaul {
       const goal = active ? s.rays * inView * day * (1 - h.sky.rain * 0.85) : 0
       this.rayK += (goal - this.rayK) * Math.min(1, dt * 4)
       lu.uRays.value = this.rayK
+      lu.uRayLo.value = 1.6 * h.sky.exposureK
       lu.uSun.value.set(this.tmpV.x * 0.5 + 0.5, this.tmpV.y * 0.5 + 0.5)
       lu.uRayTaps.value = h.quality() === 'low' ? 0 : h.quality() === 'medium' ? 12 : 22
       lu.uSunTint.value.setRGB(1.0, 0.86 + 0.1 * (1 - day), 0.62 + 0.2 * (1 - day))
@@ -982,12 +1066,7 @@ export class WorldVisualOverhaul {
   }
 
   private applyBloom() {
-    const b = this.h.post.bloom
-    if (!b.enabled) return
-    // engine writes strength only on quality changes; remember it so the multiplier is not compounded
-    const q = this.h.quality()
-    const base = q === 'low' ? 0.1 : 0.16
-    b.strength = base * this.settings.bloom
+    this.h.post.bloomScale = this.settings.bloom
   }
 
   // ---- headlight cones ------------------------------------------------------------------------

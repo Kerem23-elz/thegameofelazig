@@ -189,7 +189,7 @@ export function replacedBuildings(t: LMTarget[]): Set<number> {
 
 // ---------- textures / materials ----------
 const matCache = new Map<string, THREE.MeshStandardMaterial>()
-const nightMats: THREE.MeshStandardMaterial[] = []
+export const nightMats: THREE.MeshStandardMaterial[] = []
 export const CELL = 3.2
 
 export function facadeMat(kind: 'plaster' | 'stone' | 'glass' | 'rubble' | 'brick' | 'rock', hex: string): THREE.MeshStandardMaterial {

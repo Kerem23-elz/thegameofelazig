@@ -48,6 +48,7 @@ export class WorldStreamer {
   }
 
   private add(o: THREE.Object3D, cap: number, depth: number) {
+    if (o.userData.cap) cap = Math.min(cap, o.userData.cap)
     if (!o.visible) return // intentionally hidden (collision footprints, shop interiors…)
     this.box.makeEmpty()
     this.box.expandByObject(o)
@@ -66,6 +67,12 @@ export class WorldStreamer {
       if (!this.visible) return
       proto.call(this, force)
     }
+  }
+
+  private haze = 1e9
+  /** metres after which the fog hides everything; terrain stays, its outline is still seen against the sky */
+  setHaze(d: number) {
+    this.haze = d
   }
 
   /** quality scales every cap: phones stream a smaller world, ultra a bigger one */
@@ -90,7 +97,7 @@ export class WorldStreamer {
       let hid = 0
       for (const u of this.units) {
         const d = Math.hypot(u.x - cam.x, u.z - cam.z) - u.r
-        const cap = u.cap * this.k
+        const cap = u.cap === CAPS['st:terrain'] ? u.cap * this.k : Math.min(u.cap * this.k, this.haze)
         if (u.hidden) {
           if (d < cap * 0.94) this.pending.push(u)
         } else if (d > cap) {

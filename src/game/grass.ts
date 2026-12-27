@@ -104,12 +104,13 @@ export class Grass {
           float gH = iCol.w * gGrow;
           float gWide = 1.0 + gd * 0.13;
           vec2 gOff = gRot * (position.xz * (0.4 + 0.6 * gGrow) + aSide * gWide * gGrow);
-          float gust = sin(uTime * 1.3 + gRoot.x * 0.21 + gRoot.z * 0.17) * 0.5 + 0.5;
-          float gw = (sin(uTime * 2.6 + gRoot.x * 0.9 + gRoot.z * 0.6 + iPos.w) * 0.05 + gust * 0.1) * aT * aT * gH * 3.0;
+          float gWv = gRoot.x * 0.16 + gRoot.z * 0.11;
+          float gust = pow(sin(uTime * 1.15 - gWv + sin(gRoot.z * 0.07 + uTime * 0.3) * 1.4) * 0.5 + 0.5, 2.0);
+          float gw = (sin(uTime * 2.6 + gRoot.x * 0.9 + gRoot.z * 0.6 + iPos.w) * (0.04 + gust * 0.05) + gust * 0.2) * aT * aT * gH * 3.0;
           vec3 transformed = iPos.xyz + vec3(gOff.x + gw, position.y * gH - 0.01, gOff.y + gw * 0.5);
           // small and distant tufts take the colour of the turf, otherwise they read as dark spots
           float gFar = max(1.0 - gGrow, smoothstep(6.0, 26.0, gd));
-          vG = iCol.rgb * mix(mix(0.7, 1.15, gFar), mix(1.8, 1.45, gFar), aT);`,
+          vG = iCol.rgb * mix(mix(0.7, 1.15, gFar), mix(1.8, 1.45, gFar), aT) * (0.92 + 0.2 * gust * aT); // bent blades catch the light`,
         )
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vG;')

@@ -1,9 +1,9 @@
 import * as THREE from 'three'
+import { WET, wetRoad } from '../graphics/weatherMaterials'
 import type { Heightfield, RoadData } from './data'
 import type { NavGraph } from './roadnet'
 import { mulberry } from './data'
 import { makeCanvas } from './util'
-import { shared } from './shared'
 
 const TILE = 500
 interface Part {
@@ -89,14 +89,11 @@ function asphaltTexture(kind: 'dual' | 'dash' | 'plain' | 'dirt'): THREE.CanvasT
 }
 
 function roadMaterial(kind: 'dual' | 'dash' | 'plain' | 'dirt'): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, map: asphaltTexture(kind), normalMap: getAsphaltNormal(), normalScale: new THREE.Vector2(0.55, 0.55), roughness: 0.9, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
+  const m = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, map: asphaltTexture(kind), normalMap: getAsphaltNormal(), normalScale: new THREE.Vector2(0.55, 0.55), roughness: WET.dryRoughness, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
   m.userData.ov = kind === 'dirt' ? 'dirt' : 'road'
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uWet = shared.uWet
+    wetRoad(sh)
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uWet;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 1.0 - 0.45 * uWet;')
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.16, uWet);')
       // a headlight grazes dark asphalt at a few degrees and all but vanishes; add the pool the eye expects
       .replace(
         '#include <lights_fragment_end>',
@@ -184,7 +181,9 @@ export function buildRoads(roads: RoadData[], hf: Heightfield, graph: NavGraph):
       }
       if (i > 0) {
         const a = base + (i - 1) * 2
-        part.idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3)
+        // face up whichever side comes first, or the sun and the sky would light the underside
+        if (off1 > off0) part.idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
+        else part.idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3)
       }
     }
   }

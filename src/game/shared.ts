@@ -5,6 +5,9 @@ export const shared = {
   uBal: { value: 0 }, // radius of the 3D balconies; the painted ones start beyond it
   uNight: { value: 0 },
   uWet: { value: 0 },
+  uCloud: { value: 0 }, // rain clouds, 0..1
+  uSkyCap: { value: 1 }, // luminance of the sky as drawn
+  uRefl: { value: 1 }, // how much brighter the mirrored sky is than the ambient light
   uTime: { value: 0 },
 }
 

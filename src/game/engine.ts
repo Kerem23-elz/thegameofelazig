@@ -4,7 +4,9 @@ import { loadWorldData, type PlaceData, type PoiData } from './data'
 import { World } from './world'
 import { animateFlags } from './landmarks'
 import { SkySystem } from './sky'
-import { Particles, PostFX } from './effects'
+import { Particles } from './effects'
+import { PostFX } from '../graphics/postProcessing'
+import { Graphics, isTouch, pixelRatioFor } from '../graphics'
 import { WorldVisualOverhaul } from './overhaul'
 import { WorldStreamer } from './streaming'
 import { GameAudio, STATIONS } from './audio'
@@ -173,6 +175,7 @@ export class Game {
   sky!: SkySystem
   post!: PostFX
   overhaul?: WorldVisualOverhaul
+  graphics?: Graphics
   streamer?: WorldStreamer
   audio = new GameAudio()
   player!: Vehicle
@@ -355,7 +358,7 @@ export class Game {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75))
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.shadowMap.enabled = true
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.camera.position.set(0, 80, 0)
     window.addEventListener('keydown', this.onKey)
     window.addEventListener('keyup', this.onKeyUp)
@@ -441,7 +444,7 @@ export class Game {
     report(0.92, 'Gökyüzü, hava durumu ve ışıklar')
     this.scene.add(w.group)
     this.streamer = new WorldStreamer(w.group)
-    this.streamer.setQuality(this.settings.quality)
+    this.streamer.setQuality(this.settings.quality, this.reach())
     ;(window as unknown as { __stream?: WorldStreamer }).__stream = this.streamer
     this.sky = new SkySystem(this.scene, this.renderer)
     this.sky.onThunder = () => this.audio.thunder()
@@ -533,6 +536,7 @@ export class Game {
     this.onResize()
     this.applyQuality()
     this.overhaul = new WorldVisualOverhaul({ scene: this.scene, camera: this.camera, renderer: this.renderer, post: this.post, sky: this.sky, worldRoot: this.world.group, hf: this.world.hf, lamps: this.world.props.lamps, player: () => this.player, vehicles: () => [this.player, ...this.traffic.all().map((a) => a.v)], quality: () => this.settings.quality, active: () => !this.inShop && !this.inHome })
+    this.graphics = new Graphics({ scene: this.scene, renderer: this.renderer, camera: this.camera, sky: this.sky, post: this.post, overhaul: this.overhaul, streamer: this.streamer })
     this.camPos.set(this.spawn.x + 14, 7, this.spawn.z + 14)
     this.hud.mode = 'menu'
     report(1, 'Hazır')
@@ -635,46 +639,58 @@ export class Game {
 
   private perfLow = 0
   private perfHigh = 0
+  private before = 0 // fps before the last cut, to see whether it helped
+  private stuck = 0 // half-seconds during which smaller pictures are known not to help
   private resScale = 1
+  /** share of the usual draw distance: a phone sees less far, and so does a computer whose processor cannot keep up */
+  private reach() {
+    return (isTouch() ? 0.6 : 1) * (this.stuck ? 0.65 : 0.7 + 0.3 * this.resScale)
+  }
+  /** called twice a second: when frames get slow the picture is drawn smaller at once, and grows back only after a calm while */
   private adaptRes(fps: number) {
-    const ultra = this.settings.quality === 'ultra'
-    if ((!ultra && !this.settings.autoPerf) || this.hud.mode !== 'play' || !this.post) return
-    if (fps < 30) {
-      this.perfLow++
-      this.perfHigh = 0
-    } else if (fps > 56) {
-      this.perfHigh++
-      this.perfLow = 0
-    } else {
-      this.perfLow = 0
-      this.perfHigh = 0
-    }
-    const minScale = ultra ? 0.4 : 0.5
-    if (this.perfLow >= (ultra ? 2 : 4) && this.resScale > minScale) {
-      this.resScale = Math.max(minScale, this.resScale - (ultra ? 0.2 : 0.15))
-      this.perfLow = 0
-      this.applyQuality()
-    } else if (this.perfHigh >= 16 && this.resScale < 1) {
-      this.resScale = Math.min(1, this.resScale + 0.1)
-      this.perfHigh = 0
-      this.applyQuality()
-    }
+    const q = this.settings.quality
+    const touch = isTouch()
+    // a phone always protects its frame rate; elsewhere the player may switch this off
+    if ((!touch && q !== 'ultra' && !this.settings.autoPerf) || this.hud.mode !== 'play' || !this.post) return
+    const want = touch || q !== 'ultra' ? 48 : 30
+    this.perfLow = fps < want ? this.perfLow + (fps < want * 0.6 ? 2 : 1) : 0
+    this.perfHigh = fps >= 57 ? this.perfHigh + 1 : 0
+    const min = q === 'ultra' ? 0.4 : touch ? 0.55 : 0.7
+    if (this.stuck > 0) this.stuck--
+    let next = this.resScale
+    if (this.before && this.perfLow >= 3 && fps < this.before * 1.08) {
+      // the processor is the bottleneck, not the picture size: give the sharpness back and leave it
+      next = Math.min(1, this.resScale + (this.before < want * 0.6 ? 0.2 : 0.1))
+      this.before = 0
+      this.stuck = 60
+    } else if (this.perfLow >= 3 && this.stuck > 0) return
+    else if (this.perfLow >= 3) next = Math.max(min, this.resScale - (fps < want * 0.6 ? 0.2 : 0.1))
+    else if (this.perfHigh >= 24) next = Math.min(1, this.resScale + 0.05)
+    else return
+    this.perfLow = this.perfHigh = 0
+    if (next === this.resScale) return
+    if (next < this.resScale) this.before = fps
+    this.resScale = next
+    // only the drawing size changes: shadows, traffic and materials are left alone so the switch itself is not felt
+    this.renderer.setPixelRatio(pixelRatioFor(q, next))
+    this.streamer?.setQuality(q, this.reach())
+    this.onResize()
   }
 
   applyQuality() {
     const q = this.settings.quality
-    // ultra renders at (at least) 4K internal resolution and lets the browser downsample; quality over frame rate
-    const pr = q === 'ultra' ? clamp(Math.max(window.devicePixelRatio, 3840 / Math.max(1, window.innerWidth)), 1, 3) * this.resScale : Math.min(window.devicePixelRatio, q === 'high' ? 1.75 : q === 'medium' ? 1.25 : 1) * this.resScale
-    this.renderer.setPixelRatio(pr)
+    this.renderer.setPixelRatio(pixelRatioFor(q, this.resScale))
     this.renderer.shadowMap.enabled = q !== 'low'
-    const sm = q === 'high' || q === 'ultra' ? 4096 : 2048
-    this.sky.sun.shadow.mapSize.set(sm, sm)
-    this.post.setSamples(q === 'ultra' ? 8 : 4)
-    this.sky.sun.shadow.map?.dispose()
-    this.sky.sun.shadow.map = null
-    this.post.bloom.strength = q === 'low' ? 0.1 : 0.16
+    const touch = isTouch()
+    const sm = touch ? 1024 : q === 'high' || q === 'ultra' ? 4096 : 2048
+    if (this.sky.sun.shadow.mapSize.x !== sm) {
+      this.sky.sun.shadow.mapSize.set(sm, sm)
+      this.sky.sun.shadow.map?.dispose()
+      this.sky.sun.shadow.map = null
+    }
+    this.post.setSamples(touch ? 2 : q === 'ultra' ? 8 : 4)
     this.overhaul?.applyQuality()
-    this.streamer?.setQuality(q, 0.8 + 0.2 * this.resScale)
+    this.streamer?.setQuality(q, this.reach())
     this.post.bloom.enabled = q !== 'low'
     this.post.lite = q === 'low'
     this.traffic.setCount(this.settings.traffic)
@@ -2223,12 +2239,6 @@ export class Game {
     this.ctx.wet = this.sky.rain > 0.15 ? 1 : 0
     this.syncVisuals(dt, playing || mode === 'menu')
     this.updateCamera(dt, mode)
-    this.sky.update(mode === 'pause' ? 0 : dt, this.camera, this.onFoot ? this.tmp.set(this.peds.hero.x, this.peds.hero.y, this.peds.hero.z) : v.group.position, { shadows: this.settings.quality !== 'low' })
-    if (this.inShop || this.inHome) {
-      this.sky.sun.intensity = 0
-      this.sky.moon.intensity = 0
-      this.sky.hemi.intensity = 0
-    }
     this.world.props.update(dt, performance.now() / 1000, this.sky.night, this.camera.position.x, this.camera.position.z, () => undefined)
     this.world.plazaUpdate(this.sky.night)
     this.world.busUpdate(this.sky.night)
@@ -2251,13 +2261,17 @@ export class Game {
       this.updateDebris(dt)
       this.fire.update(dt, scale)
     }
-    this.post.bloom.threshold = lerp(6, 1.1, clamp(this.sky.night * 1.4, 0, 1))
     const g = this.post.grade.uniforms
     g.uSpeed.value = damp(g.uSpeed.value, this.settings.motionFx ? clamp((v.speed * 3.6 - 60) / 160, 0, 1) : 0, 3, dt)
     g.uDamage.value = clamp(1 - v.hp / 40, 0, 1) * (0.7 + 0.3 * Math.sin(performance.now() / 180))
     g.uFlash.value = this.sky.flash * 0.6
-    this.streamer?.update(dt, this.camera.position)
-    this.overhaul?.update(dt)
+    this.graphics?.updateGraphics(dt, performance.now() / 1000, {
+      paused: mode === 'pause',
+      indoors: !!(this.inShop || this.inHome),
+      quality: this.settings.quality,
+      focus: this.onFoot ? this.tmp.set(this.peds.hero.x, this.peds.hero.y, this.peds.hero.z) : v.group.position,
+      cars: [this.player, ...this.traffic.all().map((a) => a.v)],
+    })
     // portrait screens: widen the vertical FOV so the horizontal view does not collapse to a keyhole
     const cam = this.camera
     const baseFov = cam.fov
@@ -2910,7 +2924,7 @@ export class Game {
     }
     const back = this.lookBack ? Math.PI : 0
     const yaw = Math.atan2(this.camDir.x, this.camDir.z) + this.orbit + back
-    let fovTarget = this.settings.fov + clamp(spk * 0.11, 0, 20) + this.fovBoost
+    let fovTarget = this.settings.fov + clamp(spk * 0.09, 0, 14) + this.fovBoost
     const L = v.spec.length
     this.shake = Math.max(0, this.shake - dt * 2.4)
     const sh = this.shake * this.shake * this.suspK

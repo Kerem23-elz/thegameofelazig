@@ -1,17 +1,22 @@
 import * as THREE from 'three'
 import type { Heightfield } from './data'
 import { shared } from './shared'
+import { SKY_REFLECTION } from '../graphics/weatherMaterials'
 
 let lakeWaterM: THREE.MeshStandardMaterial | null = null
 /** rippling, depth-coloured water: vertex colour carries depth, the shader adds moving waves and a sky sheen */
 export function lakeWater() {
   if (lakeWaterM) return lakeWaterM
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 0.06, metalness: 0.2, depthWrite: false, side: THREE.DoubleSide })
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 0.05, metalness: 0, depthWrite: false, side: THREE.DoubleSide })
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = shared.uTime
+    sh.uniforms.uRefl = shared.uRefl
+    sh.uniforms.uCloud = shared.uCloud
+    sh.uniforms.uSkyCap = shared.uSkyCap
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;')
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWp; uniform float uTime;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWp; uniform float uTime, uRefl, uCloud, uSkyCap;')
+      .replace('#include <lights_fragment_maps>', SKY_REFLECTION('0.9') + '\nradiance *= vec3(0.55, 0.7, 0.86); // deep water swallows the warm end')
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>

@@ -486,7 +486,7 @@ export function buildProps(world: WorldData, hf: Heightfield, graph: NavGraph, r
     }
   }
   group.add(chunked(sigPoles, new THREE.CylinderGeometry(0.08, 0.1, 1, 6).translate(0, 0.5, 0), poleMat, false))
-  const lampGeo = new THREE.SphereGeometry(0.45, 8, 6)
+  const lampGeo = new THREE.SphereGeometry(0.45, 7, 4)
   const lampMat = new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false })
   const sigMesh = new THREE.InstancedMesh(lampGeo, lampMat, Math.max(1, sigHeads.length))
   sigMesh.count = sigHeads.length

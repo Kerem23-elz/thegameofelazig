@@ -5,6 +5,7 @@ import { mulberry } from './data'
 import { shared } from './shared'
 import { cardFoliage } from './props'
 import { ataturkStadyumu } from './stadium'
+import { huzurlu7 } from './apartments'
 import { CELL, clamp, facadeMat, plain, type Collector, type Ctx } from './landmarkmodels'
 
 // ---------- shared helpers ----------
@@ -1528,6 +1529,9 @@ const SIGS: SigDef[] = [
   { re: /^İmam-ı Azam Camii$/i, fn: (k) => MM(k, { wall: '#f0e8d5', dome: 'copper', minarets: 2, minH: 33, semis: true, sideDomes: true }) },
   { re: /^Hacı Osman Camii$/i, fn: (k) => MM(k, { wall: '#d6c49b', dome: 'lead', minarets: 1, minH: 26, stone: true }) },
   { re: /^Karşıyaka Camii$/i, fn: (k) => MM(k, { wall: '#e3d3ae', dome: 'grey', minarets: 2, minH: 32, semis: true, stripe: '#8a949b' }) },
+  // --- apartment blocks modelled by hand from street photos ---
+  // ponytail: the street is not named on OpenStreetMap, so this footprint is a stand-in; change x/z once the real spot is known
+  { re: /^Huzurlu Sokak No: 7$/, fn: huzurlu7, extra: { n: 'Huzurlu Sokak No: 7', a: 'apartment', x: -4088, z: 1141 } },
   // --- fun ---
   { re: /^Lunapark Dönme Dolap$/, fn: ferris, w: 22, l: 16, extra: { n: 'Lunapark Dönme Dolap', a: 'monument', x: 487, z: -590 } },
 ]
