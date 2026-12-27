@@ -196,10 +196,12 @@ for (const t of [22, 24.4, 26.6, 29.2]) whoosh(t, 0.5, 0.1)
 // engines
 engine(22, 24.4, (t) => lerp(2600, 6100, sm((t - 22) / 2.4)), 0.15, 9, 0.35, 0.1)
 engine(24.4, 26.6, (t) => lerp(3200, 5200, (t - 24.4) / 2.2), 0.11, 4, 0.3, 0)
-engine(26.6, 29.2, (t) => 4300 + 400 * Math.sin((t - 26.6) * 1.5), 0.14, 8, 0.35, -0.1)
+engine(26.6, 29.2, (t) => lerp(5200, 7000, (t - 26.6) / 2.6), 0.035, 1, 0.05, -0.1) // electric: a thin hum
 engine(29.2, 33.7, (t) => lerp(3000, 4300, (t - 29.2) / 4.5), 0.12, 7, 0.4, 0)
 engine(33.7, 35.5, (t) => lerp(4300, 6600, (t - 33.7) / 1.8), 0.15, 9, 0.35, 0)
 rain(29.2, 38, 0.07)
+// tyres through a puddle
+{ const f = lpf(5200), h = hpf(500); put(32.35, 1.1, (tt) => h(f(noise())) * Math.min(1, tt / 0.03) * Math.exp(-tt * 3.4), 0.34, -0.15, 0.25) }
 // 34.9 - 35.5 : skid then impact
 skid(34.8, 35.5, 0.13)
 boom(35.5, 1.4, 2.2)
@@ -247,7 +249,7 @@ for (const t of [54.8, 55.3, 55.6]) taiko(t + X, 0.55)
 // transition whooshes at every cut
 {
   let t = 0
-  for (const d of [6.5, 5.5, 5, 2.5, 2.5, 2.4, 2.2, 2.6, 4.5, 5, 4.2, 4, 3, 2.6, 2.6, 2]) { t += d; whoosh(t, 0.45, 0.09) }
+  for (const d of [6.5, 2.6, 2.9, 5, 2.5, 2.5, 2.4, 2.2, 2.6, 2.2, 2.3, 5, 4.2, 22, 3, 2.6, 2.6, 2]) { t += d; whoosh(t, 0.45, 0.09) }
 }
 // finale chips pop
 for (const k of [0, 1, 2]) pluck(53.1 + X + 5.6 + k * 0.3, note([74, 77, 81][k]), 0.09, (k - 1) * 0.4, 0.5, 4)
@@ -280,7 +282,7 @@ raw = true
   riser(C - 1.2, C, 0.22)
   boom(C, 1)
   for (let t = 0; t < 3; t += 0.25) { kick(C + t, t % 0.5 ? 0.35 : 0.8); if (t % 1 === 0.5) snare(C + t, 0.4); bass(C + t, note(t < 1.5 ? 38 : 36), 0.16, 0.26); step(C + t + 0.12, 0.2) }
-  for (const c of [4, 7.6, 11, 12.6, 15, 18]) whoosh(S0 + c, 0.5, 0.11)
+  for (const c of [2.3, 4.9, 7.8, 11, 12.6, 15, 18]) whoosh(S0 + c, 0.5, 0.11)
 }
 raw = false
 

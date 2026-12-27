@@ -2,11 +2,12 @@ import * as THREE from 'three'
 import { bodyPart, type SculptName } from './body'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
-export const SHIRTS = ['#b83a2e', '#2c3e50', '#d8b94e', '#3d7a5a', '#d9d9d9', '#5a6fa8', '#8a4a2f', '#26262b', '#b86a9a', '#e07a2f', '#6b6f73', '#f2f2f2', '#2f5d8a', '#7a8f3c']
-export const PANTS = ['#1d2430', '#2b2b30', '#3a3f52', '#554433', '#6a6a6a', '#1c3b52', '#463a2b']
+export const SHIRTS = ['#8e3b34', '#2b3947', '#b9a469', '#4c6a5a', '#bfc0be', '#56678f', '#75503c', '#232427', '#93707f', '#a8683f', '#686b6d', '#dedcd6', '#36597c', '#6d7650', '#c9bfae', '#3f4a3c']
+export const JACKETS = ['#23262b', '#3a3329', '#2c3a4d', '#4a4e4a', '#5b4636', '#3d4636', '#6a6d70', '#1d1f22']
+export const PANTS = ['#1d2430', '#2b2b30', '#3a3f52', '#554433', '#66686a', '#2b4560', '#463a2b', '#3d5876', '#75664f']
 export const SKIN = ['#e6b996', '#d9a47b', '#c68e68', '#f2c9a7', '#b07a55', '#9a6644']
 export const HAIR = ['#1a1412', '#2b1d14', '#43301f', '#6b4a2c', '#8c8c8c', '#0f0f10']
-export const SCARF = ['#1f2d3d', '#7a2a3a', '#2d5d57', '#c9c2b5', '#5b3a6b', '#9a7b3a', '#222222', '#b04a6a']
+export const SCARF = ['#1f2d3d', '#6b3340', '#41605b', '#bfb7a9', '#584a63', '#8d7a54', '#232324', '#96616f']
 
 function withColor(g: THREE.BufferGeometry, hex: string): THREE.BufferGeometry {
   const c = new THREE.Color(hex)
@@ -98,17 +99,17 @@ export const seatDefs = (kind: string, L: number, W: number): { x: number; y: nu
   }
   if (kind === 'van') {
     const s = [
-      { x: dx, y: 0.72, z: L * 0.25, driver: true },
-      { x: -dx, y: 0.72, z: L * 0.25 },
+      { x: dx, y: 0.76, z: L * 0.17, driver: true },
+      { x: -dx, y: 0.76, z: L * 0.17 },
     ]
     for (const z of [-L * 0.02, -L * 0.18, -L * 0.34]) for (const x of [dx, -dx]) s.push({ x, y: 0.72, z })
     return s
   }
-  if (kind === 'pickup') return [{ x: dx, y: 0.68, z: L * 0.08, driver: true }, { x: -dx, y: 0.68, z: L * 0.08 }]
-  if (kind === 'coupe') return [{ x: dx, y: 0.36, z: L * 0.03, driver: true }, { x: -dx, y: 0.36, z: L * 0.03 }]
+  if (kind === 'pickup') return [{ x: dx, y: 0.74, z: L * 0.07, driver: true }, { x: -dx, y: 0.74, z: L * 0.07 }, { x: dx, y: 0.74, z: -L * 0.085 }, { x: -dx, y: 0.74, z: -L * 0.085 }]
+  if (kind === 'coupe') return [{ x: dx, y: 0.41, z: -L * 0.04, driver: true }, { x: -dx, y: 0.41, z: -L * 0.04 }]
   return [
-    { x: dx, y: 0.4, z: L * 0.05, driver: true },
-    { x: -dx, y: 0.4, z: L * 0.05 },
+    { x: dx, y: 0.46, z: L * 0.035, driver: true },
+    { x: -dx, y: 0.46, z: L * 0.035 },
     { x: dx, y: 0.38, z: -L * 0.155 },
     { x: -dx, y: 0.38, z: -L * 0.155 },
     { x: 0, y: 0.38, z: -L * 0.155 },

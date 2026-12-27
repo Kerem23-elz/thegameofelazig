@@ -1576,3 +1576,121 @@ html.portrait .pause-card, html.portrait .poi-card { max-width: 94vw; }
   text-shadow: 0 1px 2px #000;
   pointer-events: auto;
 }
+
+/* multiplayer */
+.multi {
+  display: grid;
+  gap: 12px;
+}
+.multi h3 {
+  font-size: 18px;
+}
+.multi p {
+  font-size: 13px;
+  color: #b8c6d6;
+  line-height: 1.45;
+}
+.multi .row2 {
+  display: flex;
+  gap: 8px;
+}
+.multi .row2 > * {
+  flex: 1;
+  min-width: 0;
+}
+.multi input {
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 11px;
+  color: #fff;
+  font: inherit;
+  width: 100%;
+}
+.multi .code {
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+}
+.multi .bigcode {
+  font-size: 34px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  color: var(--amber);
+  text-align: center;
+}
+.multi .who {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+.multi .who b {
+  flex: 1;
+}
+.multi .who button {
+  width: auto;
+  padding: 6px 12px;
+}
+.multi .fine {
+  font-size: 12px;
+  color: #8da0b4;
+}
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+}
+.crew {
+  position: absolute;
+  top: 92px;
+  left: 22px;
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+.crew > div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.crew small {
+  color: #cfd9e5;
+}
+.crew button {
+  pointer-events: auto;
+  justify-self: start;
+  background: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+.crew .phrases {
+  display: grid;
+  gap: 4px;
+  align-items: stretch;
+}
+.crew .phrases button {
+  justify-self: stretch;
+  text-align: left;
+}
+@media (max-height: 520px) {
+  .crew {
+    top: 54px;
+    left: 10px;
+    font-size: 11px;
+  }
+  .crew .phrases {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.multi a {
+  color: var(--teal);
+}

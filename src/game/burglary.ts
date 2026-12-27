@@ -1,3 +1,4 @@
+import { BAY } from './streetshops'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { AptBlock } from './buildings'
@@ -71,6 +72,9 @@ export class HouseDoors {
     this.group.add(this.glow)
   }
 
+  /** told about every entrance once its place is known */
+  onDoor: ((x: number, z: number) => void) | null = null
+
   /** where a street door sits on this wall, in metres from its first corner */
   onWall(ax: number, az: number, bx: number, bz: number): number | null {
     const len = Math.hypot(bx - ax, bz - az)
@@ -89,12 +93,15 @@ export class HouseDoors {
     let best: HouseDoor | null = null,
       bs = 1e9
     for (let w = 0; w < b.walls.length; w += 5) {
-      const [ax, az, bx, bz] = b.walls.slice(w, w + 4)
+      const [ax, az, bx, bz, u0] = b.walls.slice(w, w + 5)
       const len = Math.hypot(bx - ax, bz - az)
       if (len < 4.5) continue
       const nx = (bz - az) / len,
         nz = -(bx - ax) / len
-      for (const t of [0.5, 0.28, 0.72]) {
+      // the entrance takes the place of one whole shop
+      const bays: number[] = []
+      for (let k = Math.ceil(u0 / BAY - 1e-3); (k + 1) * BAY <= u0 + len + 1e-3; k++) bays.push(((k + 0.5) * BAY - u0) / len)
+      for (const t of bays.length ? bays : [0.5, 0.28, 0.72]) {
         const x = ax + (bx - ax) * t,
           z = az + (bz - az) * t
         if (this.bIndex.insideAny(x + nx * 1.6, z + nz * 1.6) || this.taken.some((s) => Math.abs(s.x - x) < 6 && Math.abs(s.z - z) < 6)) continue
@@ -107,6 +114,7 @@ export class HouseDoors {
         }
       }
     }
+    if (best) this.onDoor?.(best.x, best.z)
     return best
   }
 

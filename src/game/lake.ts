@@ -1,50 +1,17 @@
 import * as THREE from 'three'
 import type { Heightfield } from './data'
-import { shared } from './shared'
-import { SKY_REFLECTION } from '../graphics/weatherMaterials'
+import { LAKE_MID, lakeWater } from '../graphics/water'
 
-let lakeWaterM: THREE.MeshStandardMaterial | null = null
-/** rippling, depth-coloured water: vertex colour carries depth, the shader adds moving waves and a sky sheen */
-export function lakeWater() {
-  if (lakeWaterM) return lakeWaterM
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 0.05, metalness: 0, depthWrite: false, side: THREE.DoubleSide })
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = shared.uTime
-    sh.uniforms.uRefl = shared.uRefl
-    sh.uniforms.uCloud = shared.uCloud
-    sh.uniforms.uSkyCap = shared.uSkyCap
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;')
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWp; uniform float uTime, uRefl, uCloud, uSkyCap;')
-      .replace('#include <lights_fragment_maps>', SKY_REFLECTION('0.9') + '\nradiance *= vec3(0.55, 0.7, 0.86); // deep water swallows the warm end')
-      .replace(
-        '#include <normal_fragment_maps>',
-        `#include <normal_fragment_maps>
-        { vec2 wp = vWp.xz; float t = uTime;
-          float dist = length(vWp - cameraPosition);
-          // two wave scales: swell for the open lake, ripples that fade with distance
-          vec2 sw = vec2(sin(wp.x * 0.045 + t * 0.7) + sin((wp.x + wp.y) * 0.08 - t * 0.9) * 0.7, cos(wp.y * 0.05 - t * 0.6) + cos((wp.x - wp.y) * 0.07 + t * 0.8) * 0.7);
-          vec2 rp = vec2(sin(wp.x * 0.9 + t * 1.3) + sin((wp.x + wp.y) * 1.7 - t * 1.9) * 0.6 + sin(wp.y * 2.9 + t * 2.4) * 0.3,
-                         cos(wp.y * 1.1 - t * 1.1) + cos((wp.x - wp.y) * 2.1 + t * 1.7) * 0.6 + cos(wp.x * 3.3 - t * 2.9) * 0.3);
-          float fade = 1.0 / (1.0 + dist * 0.02);
-          vec2 r = sw * 0.035 + rp * 0.04 * fade;
-          normal = normalize(normal + (viewMatrix * vec4(r.x, 0.0, r.y, 0.0)).xyz); }`,
-      )
-  }
-  return (lakeWaterM = m)
-}
+export { lakeWater }
 
-/** the lake surface: polar grid squeezed hard toward the shore so the shallows are smooth, alpha fades to nothing at the beach */
+/** the lake surface: polar grid squeezed hard toward the shore so foam and shallows follow the beach */
 export function buildLake(hf: Heightfield): THREE.Group {
   const g = new THREE.Group()
   const L = hf.lake
   if (!L) return g
+  LAKE_MID.set(L.cx, L.cz)
   const NA = 220
-  const fr = [0, 0.25, 0.45, 0.6, 0.7, 0.78, 0.84, 0.89, 0.925, 0.95, 0.968, 0.98, 0.99, 0.996, 1.0, 1.008]
-  const deep = new THREE.Color('#0a3a55'),
-    mid = new THREE.Color('#1c7897'),
-    shal = new THREE.Color('#79c8c0'),
-    tmp = new THREE.Color()
+  const fr = [0, 0.25, 0.45, 0.6, 0.7, 0.78, 0.84, 0.89, 0.925, 0.95, 0.968, 0.98, 0.988, 0.993, 0.996, 0.998, 0.999, 1.0, 1.004]
   const pos: number[] = [],
     col: number[] = [],
     idx: number[] = []
@@ -68,11 +35,8 @@ export function buildLake(hf: Heightfield): THREE.Group {
         z = L.cz + dz * rho
       pos.push(x, L.W + 0.05, z)
       const s = hf.lakeDist(x, z)
-      const depth = Math.min(1, Math.max(0, s / (L.sIn * 1.1)))
-      if (depth < 0.45) tmp.copy(shal).lerp(mid, depth / 0.45)
-      else tmp.copy(mid).lerp(deep, Math.min(1, (depth - 0.45) / 0.45))
-      const edge = Math.min(1, Math.max(0, s / 14))
-      col.push(tmp.r, tmp.g, tmp.b, 0.95 * edge)
+      // the shader reads the distance from the shore out of the vertex alpha (0..60 m)
+      col.push(1, 1, 1, Math.min(1, Math.max(0, s / 60)))
     }
   void K
   for (let r = 0; r < fr.length - 1; r++)

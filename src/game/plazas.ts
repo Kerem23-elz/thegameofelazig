@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { poolWater } from '../graphics/water'
 import { mulberry, type Heightfield, type WorldData } from './data'
 import type { BuildingIndex, RoadIndex } from './roadnet'
 import { makeCanvas } from './util'
@@ -93,7 +94,7 @@ export function buildPlazas(data: WorldData, hf: Heightfield, roads: RoadIndex, 
   const bronze = new THREE.MeshStandardMaterial({ color: '#5a4a32', roughness: 0.45, metalness: 0.7 })
   const wood = new THREE.MeshStandardMaterial({ color: '#7b5430', roughness: 0.8 })
   const metal = new THREE.MeshStandardMaterial({ color: '#2d3237', roughness: 0.5, metalness: 0.6 })
-  const water = new THREE.MeshStandardMaterial({ color: '#3b86ad', roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.85 })
+  const water = poolWater()
   const leaf = new THREE.MeshStandardMaterial({ color: '#4f8a3a', roughness: 0.9, flatShading: true })
   const trunk = new THREE.MeshStandardMaterial({ color: '#5a4332', roughness: 0.95 })
   const lampMat = new THREE.MeshStandardMaterial({ color: '#fff3d4', emissive: new THREE.Color('#ffd9a0'), emissiveIntensity: 0.1 })

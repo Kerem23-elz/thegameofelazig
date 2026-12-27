@@ -59,7 +59,6 @@ export interface OverhaulSettings {
   blur: number // 0..2   speed radial blur
   lens: number // 0..2   chromatic aberration + speed vignette
   cones: number // 0..2   volumetric cone intensity
-  shadow: number // 60..200 shadow follow radius (metres)
   grade: number // 0..2 cinematic grade
   grain: number // 0..2 film grain
   sharp: number // 0..2 sharpening
@@ -71,8 +70,8 @@ export interface OverhaulSettings {
   panel: boolean
 }
 
-const DEFAULTS: OverhaulSettings = { micro: 1, dust: 1, wet: 0, fog: 1, bloom: 1, flare: 0, rays: 1, blur: 1, lens: 1, cones: 1, shadow: 120, grade: 1, grain: 1, sharp: 1, haze: 1, skid: true, smaa: false, ao: true, aoPower: 1, panel: false }
-const STORE = 'ov:settings:v2'
+const DEFAULTS: OverhaulSettings = { micro: 1, dust: 1, wet: 0, fog: 1, bloom: 1, flare: 0, rays: 1, blur: 1, lens: 1, cones: 1, grade: 1, grain: 1, sharp: 1, haze: 1, skid: true, smaa: true, ao: true, aoPower: 1, panel: false }
+const STORE = 'ov:settings:v3'
 
 // ---------------------------------------------------------------------------------------------
 // shared uniforms (one object -> every patched material reads the same live values)
@@ -889,16 +888,6 @@ export class WorldVisualOverhaul {
     const q = this.h.quality()
     this.lens.enabled = q !== 'low'
     this.lens.uniforms.uTaps.value = q === 'high' || q === 'ultra' ? 12 : 8
-    // shadow box
-    const sc = this.h.sky.sun.shadow.camera
-    const R = Math.max(40, s.shadow)
-    if (sc.right !== R) {
-      sc.left = -R
-      sc.right = R
-      sc.top = R
-      sc.bottom = -R
-      sc.updateProjectionMatrix()
-    }
     // depth-based AO: high + ultra only
     const wantAo = s.ao && (q === 'high' || q === 'ultra')
     if (wantAo && !this.aoPass) this.createAo(q)
@@ -909,7 +898,9 @@ export class WorldVisualOverhaul {
       this.aoPass.radius = q === 'ultra' ? 1.4 : 1.2
     }
     // SMAA
-    if (s.smaa && !this.smaaPass) {
+    // the multisampled buffer already smooths edges of geometry; SMAA adds the ones inside textures and highlights
+    const smaa = s.smaa && q === 'ultra'
+    if (smaa && !this.smaaPass) {
       try {
         this.smaaPass = new (SMAAPass as unknown as new () => SMAAPass)()
         this.h.post.composer.insertPass(this.smaaPass, this.h.post.composer.passes.indexOf(this.fin))
@@ -917,7 +908,7 @@ export class WorldVisualOverhaul {
         console.warn('[overhaul] SMAA unavailable', e)
         this.settings.smaa = false
       }
-    } else if (this.smaaPass) this.smaaPass.enabled = s.smaa
+    } else if (this.smaaPass) this.smaaPass.enabled = smaa
     this.fin.enabled = q !== 'low'
     this.qCache = q
   }
@@ -926,7 +917,7 @@ export class WorldVisualOverhaul {
     try {
       const r = this.h.renderer.getSize(new THREE.Vector2())
       const pr = this.h.renderer.getPixelRatio()
-      const p = new AOPass(this.h.camera, q === 'ultra' ? 1 : 0.5, r.x * pr, r.y * pr)
+      const p = new AOPass(this.h.camera, q === 'ultra' ? 0.6 : 0.5, r.x * pr, r.y * pr)
       this.h.post.composer.insertPass(p, 1)
       this.aoPass = p
     } catch (e) {
@@ -956,7 +947,7 @@ export class WorldVisualOverhaul {
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
         for (const m of mats) {
           const sm = m as THREE.MeshStandardMaterial
-          if (sm && sm.isMeshStandardMaterial && sm.userData.ov === 'car' && !sm.transparent) patchMaterial(sm)
+          if (sm && !sm.userData.noOv && sm.isMeshStandardMaterial && sm.userData.ov === 'car' && !sm.transparent) patchMaterial(sm)
         }
       })
     }
@@ -1262,7 +1253,6 @@ export class WorldVisualOverhaul {
     row('Hız motion blur', 0, 2, 0.05, () => this.settings.blur, (v) => this.set('blur', v))
     row('Renk sapması / vinyet', 0, 2, 0.05, () => this.settings.lens, (v) => this.set('lens', v))
     row('Hacimsel ışık konileri', 0, 2, 0.05, () => this.settings.cones, (v) => this.set('cones', v))
-    row('Gölge yarıçapı (m)', 60, 200, 5, () => this.settings.shadow, (v) => this.set('shadow', v))
     check('Lastik izleri', () => this.settings.skid, (v) => this.set('skid', v))
     check('Derinlik AO (yüksek/ultra)', () => this.settings.ao, (v) => this.set('ao', v))
     row('AO gücü', 0, 2, 0.05, () => this.settings.aoPower, (v) => this.set('aoPower', v))

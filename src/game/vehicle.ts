@@ -138,7 +138,7 @@ export class Vehicle {
 
     // gearbox / engine
     const ng = s.gears.length
-    const ratio = this.gear === 0 ? 3.4 : s.gears[Math.min(ng, this.gear) - 1]
+    const ratio = this.gear === 0 ? (ng === 1 ? s.gears[0] : 3.4) : s.gears[Math.min(ng, this.gear) - 1]
     const wheelRpm = (Math.abs(vF) / s.wheelR) * 9.549
     let engRpm = wheelRpm * ratio * s.final
     const launch = 1200 + c.throttle * 2800
@@ -367,6 +367,21 @@ export class Vehicle {
   /** how far the tyres sit below y (-1: not placed yet) */
   private sink = -1
   /** push the visual model to the physics state */
+  /** a car driven on another computer: take over its reported motion instead of simulating it */
+  follow(s: { vx: number; vz: number; steer: number }, dt: number) {
+    this.vx = s.vx
+    this.vz = s.vz
+    this.steerVis = damp(this.steerVis, s.steer, 12, dt)
+    const vF = s.vx * this.fx + s.vz * this.fz
+    this.aF = damp(this.aF, clamp((vF - this.speedF) / Math.max(dt, 0.004), -9, 9), 4, dt)
+    this.speedF = vF
+    this.wheelSpin += (vF / this.spec.wheelR) * dt
+  }
+  settle(ctx: PhysicsCtx, dt: number) {
+    const y = ctx.hf.at(this.x, this.z) + rideHeight(ctx.roads.surface(this.x, this.z))
+    this.y = Math.abs(y - this.y) > 3 ? y : damp(this.y, y, 16, dt)
+  }
+
   sync(dt: number, ctx: PhysicsCtx, shake = 0) {
     const s = this.spec
     const fx = Math.sin(this.psi),

@@ -5,6 +5,10 @@ export interface AudioState {
   speed: number
   slip: number
   rain: number
+  /** 0 under the open sky .. 1 inside a car, 2 inside a building */
+  cover: number
+  /** how soaked the road is, 0..1: tyres hiss on it */
+  wet: number
   note: number
   offroad: boolean
   sirenGain: number
@@ -29,7 +33,7 @@ export class GameAudio {
   private windF!: BiquadFilterNode
   private skid!: GainNode
   private skidF!: BiquadFilterNode
-  private rainG!: GainNode
+  private rain!: { hiss: GainNode; body: GainNode; low: GainNode; drops: GainNode; roof: GainNode; tyre: GainNode; out: BiquadFilterNode; bus: GainNode; tyreF: BiquadFilterNode }
   private siren!: GainNode
   private sirenOsc!: OscillatorNode
   private radioGain!: GainNode
@@ -142,14 +146,7 @@ export class GameAudio {
     this.skid.gain.value = 0
     sn.connect(this.skidF).connect(this.skid).connect(this.master)
 
-    // rain
-    const rn = noise()
-    const rf = c.createBiquadFilter()
-    rf.type = 'highpass'
-    rf.frequency.value = 1800
-    this.rainG = c.createGain()
-    this.rainG.gain.value = 0
-    rn.connect(rf).connect(this.rainG).connect(this.master)
+    this.buildRain(noise)
 
     // police siren
     this.sirenOsc = c.createOscillator()
@@ -219,19 +216,21 @@ export class GameAudio {
     if (!this.ready) return
     const t = this.ctx.currentTime
     const on = s.engineOn ? 1 : 0
-    const base = (s.rpm / 60) * 2
+    // an electric car only hums and whistles a little, rising with speed
+    const ev = s.note <= 0
+    const base = ev ? 95 + s.speed * 11 : (s.rpm / 60) * 2
     this.engOsc.forEach((o) => o.frequency.setTargetAtTime(base * (o as unknown as { _m: number })._m * (s.note > 1.5 ? 0.62 : 1), t, 0.04))
-    this.engFilter.frequency.setTargetAtTime(380 + s.rpm * 0.45 + s.throttle * 700, t, 0.06)
-    this.intake.gain.setTargetAtTime(on * (0.01 + s.throttle * 0.05), t, 0.06)
-    this.intakeF.frequency.setTargetAtTime(300 + s.rpm * 0.25, t, 0.08)
-    this.engGain.gain.setTargetAtTime(on * (0.09 + s.throttle * 0.12 + (s.rpm / 8000) * 0.04), t, 0.05)
+    this.engFilter.frequency.setTargetAtTime(ev ? 260 + s.speed * 26 : 380 + s.rpm * 0.45 + s.throttle * 700, t, 0.06)
+    this.intake.gain.setTargetAtTime(on * (0.01 + s.throttle * 0.05) * (ev ? 0.25 : 1), t, 0.06)
+    this.intakeF.frequency.setTargetAtTime(ev ? 900 + s.speed * 40 : 300 + s.rpm * 0.25, t, 0.08)
+    this.engGain.gain.setTargetAtTime(on * (ev ? Math.min(1, s.speed / 4) * 0.02 + s.throttle * 0.035 : 0.09 + s.throttle * 0.12 + (s.rpm / 8000) * 0.04), t, 0.05)
     const v = Math.min(1, s.speed / 55)
     this.wind.gain.setTargetAtTime(v * v * 0.35, t, 0.1)
     this.windF.frequency.setTargetAtTime(350 + v * 1600, t, 0.1)
     const sk = Math.max(0, Math.min(1, (s.slip - 0.16) * 2.4)) * Math.min(1, s.speed / 8)
     this.skid.gain.setTargetAtTime(sk * (s.offroad ? 0.06 : 0.12), t, 0.04)
     this.skidF.frequency.setTargetAtTime(s.offroad ? 700 : 1300 + s.speed * 18, t, 0.1)
-    this.rainG.gain.setTargetAtTime(s.rain * 0.16, t, 0.5)
+    this.mixRain(s, t)
     const sweep = 780 + 360 * Math.sin(t * 5.2)
     this.sirenOsc.frequency.setTargetAtTime(sweep, t, 0.02)
     this.siren.gain.setTargetAtTime(s.sirenGain * 0.09, t, 0.1)
@@ -288,6 +287,103 @@ export class GameAudio {
     s.connect(f).connect(g).connect(this.master)
     s.start(t, Math.random())
     s.stop(t + 4)
+  }
+
+  /** a seamless loop of thousands of separate drops, each a tiny damped note: this is what makes rain sound like rain and not like a radio between stations */
+  private dropLoop(sec: number, n: number, f0: number, f1: number, decay: number, click: number): AudioBuffer {
+    const c = this.ctx,
+      sr = c.sampleRate,
+      N = Math.floor(sec * sr)
+    const b = c.createBuffer(2, N, sr)
+    const L = b.getChannelData(0),
+      R = b.getChannelData(1)
+    for (let i = 0; i < n; i++) {
+      const at = Math.floor(Math.random() * N)
+      const f = f0 * Math.pow(f1 / f0, Math.random())
+      const loud = Math.pow(Math.random(), 3) * 0.55 + 0.06 // few near drops, many far ones
+      const d = decay * (0.5 + Math.random())
+      const len = Math.min(N, Math.floor(d * 6 * sr))
+      const pan = Math.random()
+      const rise = 1 + Math.random() * 0.5 // the bubble under a drop shrinks, its note climbs
+      let ph = 0
+      for (let k = 0; k < len; k++) {
+        const t = k / sr
+        ph += ((f * (1 + (rise - 1) * Math.min(1, t / (d * 3)))) / sr) * Math.PI * 2
+        const v = (Math.sin(ph) * Math.exp(-t / d) + (Math.random() * 2 - 1) * click * Math.exp(-t / 0.0012)) * loud * Math.min(1, k / 12)
+        const o = (at + k) % N
+        L[o] += v * (1 - pan * 0.8)
+        R[o] += v * (0.2 + pan * 0.8)
+      }
+    }
+    return b
+  }
+
+  private buildRain(noise: () => AudioBufferSourceNode) {
+    const c = this.ctx
+    const bus = c.createGain()
+    const out = c.createBiquadFilter()
+    out.type = 'lowpass'
+    out.frequency.value = 16000
+    out.Q.value = 0.3
+    bus.connect(out).connect(this.master)
+    const band = (type: BiquadFilterType, f: number, q: number, to: AudioNode) => {
+      const fl = c.createBiquadFilter()
+      fl.type = type
+      fl.frequency.value = f
+      fl.Q.value = q
+      const g = c.createGain()
+      g.gain.value = 0
+      noise().connect(fl).connect(g).connect(to)
+      return [g, fl] as const
+    }
+    const loop = (b: AudioBuffer, to: AudioNode) => {
+      const s = c.createBufferSource()
+      s.buffer = b
+      s.loop = true
+      const g = c.createGain()
+      g.gain.value = 0
+      s.connect(g).connect(to)
+      s.start()
+      return g
+    }
+    const [hiss] = band('highpass', 4200, 0.4, bus)
+    const [body] = band('bandpass', 1100, 0.35, bus)
+    const [low] = band('lowpass', 260, 0.4, bus)
+    const [tyre, tyreF] = band('bandpass', 2600, 0.5, this.master)
+    // drops on stone and puddles; drumming on sheet metal and window panes
+    const drops = loop(this.dropLoop(5.3, 900, 1400, 6200, 0.006, 0.5), bus)
+    const roof = loop(this.dropLoop(4.1, 1300, 170, 900, 0.011, 0.35), this.master)
+    this.rain = { hiss, body, low, drops, roof, tyre, tyreF, out, bus }
+  }
+
+  private mixRain(s: AudioState, t: number) {
+    const r = this.rain
+    const k = s.rain
+    // gusts: the shower swells and eases, never a constant hiss
+    const gust = 0.84 + 0.1 * Math.sin(t * 0.43) + 0.06 * Math.sin(t * 1.13 + 2)
+    const open = s.cover >= 2 ? 0.4 : 1 - 0.45 * s.cover
+    r.hiss.gain.setTargetAtTime(k * k * 0.035 * gust * open, t, 0.4)
+    r.body.gain.setTargetAtTime(k * 0.045 * gust * open, t, 0.4)
+    r.low.gain.setTargetAtTime(k * k * 0.09 * gust * open, t, 0.4)
+    r.drops.gain.setTargetAtTime(Math.sqrt(k) * 0.42 * open, t, 0.4)
+    r.out.frequency.setTargetAtTime(s.cover >= 2 ? 480 : 16000 * Math.pow(0.09, s.cover), t, 0.25)
+    r.roof.gain.setTargetAtTime(Math.sqrt(k) * (s.cover >= 2 ? 0.05 : s.cover * 0.5), t, 0.25)
+    r.tyre.gain.setTargetAtTime(s.wet * Math.min(1, s.speed / 28) * (s.offroad ? 0.03 : 0.11), t, 0.12)
+    r.tyreF.frequency.setTargetAtTime(1500 + s.speed * 55, t, 0.15)
+  }
+
+  /** a wheel hits standing water: a slap, then the sheet falling back */
+  splash(k: number) {
+    if (k < 0.03) return
+    this.burst('lowpass', 900 + 1500 * k, 220, 0.5 * k, 0.16)
+    this.burst('bandpass', 3200, 900, 0.34 * k, 0.32 + 0.35 * k, 0.5)
+    this.burst('highpass', 5200, 3000, 0.09 * k, 0.55)
+  }
+  /** a shoe in a puddle, or just on wet ground */
+  footstep(k: number, run: boolean) {
+    const v = (run ? 1.3 : 0.8) * k
+    this.burst('bandpass', 1500 + Math.random() * 700, 500, 0.26 * v, 0.09 + 0.08 * k, 0.9)
+    if (k > 0.2) this.burst('highpass', 4200, 2600, 0.07 * v, 0.16)
   }
 
   /** short filtered noise burst: the building block of every combat sound */

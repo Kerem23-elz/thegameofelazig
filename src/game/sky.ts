@@ -1,3 +1,4 @@
+import { SunShadows } from '../graphics/cascades'
 import * as THREE from 'three'
 import { Sky } from 'three/examples/jsm/objects/Sky.js'
 import { mulberry } from './data'
@@ -7,11 +8,11 @@ import { shared } from './shared'
 const LAT = (38.67 * Math.PI) / 180
 const DECL = (14 * Math.PI) / 180
 
-export const EXPOSURE = 1.05
+export const EXPOSURE = 0.95
 const HAZE = {
   morning: { c: new THREE.Color('#b8c6d4'), d: 0.0018 },
-  noon: { c: new THREE.Color('#cce0f5'), d: 0.001 },
-  sunset: { c: new THREE.Color('#e08a5e'), d: 0.0015 },
+  noon: { c: new THREE.Color('#aec5dc'), d: 0.001 },
+  sunset: { c: new THREE.Color('#d6a083'), d: 0.0012 },
   night: { c: new THREE.Color('#080d1a'), d: 0.0022 },
 }
 
@@ -49,6 +50,11 @@ export class SkySystem {
   private cloudU: Record<string, THREE.IUniform>
   private tmpC = new THREE.Color()
   readonly group = new THREE.Group()
+  readonly shadows: SunShadows
+  private keyLight = this.sun
+  private tmpV = new THREE.Vector3()
+  private keyDir = new THREE.Vector3(0, 1, 0)
+  private envGround = new THREE.MeshBasicMaterial({ color: '#000' })
 
   constructor(
     private scene: THREE.Scene,
@@ -69,6 +75,10 @@ export class SkySystem {
     }
     this.group.add(this.sky)
     this.envScene.add(this.envSky)
+    // half of what a car door or a wall reflects is the street, not the sky
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(19000, 48).rotateX(-Math.PI / 2), this.envGround)
+    ground.position.y = -40
+    this.envScene.add(ground)
     // the physical sky reaches luminances of 20+ around the sun, which bloom then smears over the whole city:
     // a soft shoulder keeps its hue but caps it near white, only the sun disc itself stays HDR
     // both the visible sky and its reflection lose the postcard blue: hazier, paler, whiter towards the horizon
@@ -93,20 +103,10 @@ export class SkySystem {
       m.fragmentShader = 'uniform float uNightK;\n' + m.fragmentShader
     }
 
-    this.sun.castShadow = true
-    this.sun.shadow.mapSize.set(2048, 2048)
-    const sc = this.sun.shadow.camera
-    sc.left = -130
-    sc.right = 130
-    sc.top = 130
-    sc.bottom = -130
-    sc.near = 1
-    sc.far = 900
-    this.sun.shadow.radius = 2.6 // soft edge
-    this.moon.shadow.radius = 4
-    this.sun.shadow.bias = -0.0003
-    this.sun.shadow.normalBias = 0.35
-    this.group.add(this.sun, this.sun.target, this.moon, this.hemi)
+    // sun and moon only hold colour and strength; the lights that shine and cast shadows are the cascades
+    this.sun.visible = this.moon.visible = false
+    this.group.add(this.sun, this.moon, this.hemi)
+    this.shadows = new SunShadows(scene)
 
     // clouds
     this.cloudU = {
@@ -231,7 +231,7 @@ export class SkySystem {
     this.sunElev = sinE
   }
 
-  update(dt: number, cam: THREE.Camera, focus: THREE.Vector3, quality: { shadows: boolean }) {
+  update(dt: number, cam: THREE.Camera, focus: THREE.Vector3) {
     if (!this.paused) this.hour = (this.hour + dt / 45) % 24
     shared.uTime.value += dt
     this.updateSun()
@@ -278,27 +278,10 @@ export class SkySystem {
     this.hemi.color.set('#d6dde8').lerp(new THREE.Color('#4a5676'), this.night).lerp(new THREE.Color('#ffb98a'), dusk * 0.4 * day)
     this.hemi.groundColor.set('#6b5f4a').lerp(new THREE.Color('#2e2a28'), this.night)
 
-    // shadow follows the player, snapped to shadow texels to avoid shimmering
     const lightDir = e > 0.02 ? this.sunDir : this.sunDir.clone().multiplyScalar(-1).setY(Math.abs(this.sunDir.y) + 0.35).normalize()
     const light = e > -0.02 ? this.sun : this.moon
-    const other = light === this.sun ? this.moon : this.sun
-    other.castShadow = false
-    light.castShadow = quality.shadows
-    const shc = this.sun.shadow.camera
-    const texel = (shc.right - shc.left) / this.sun.shadow.mapSize.x
-    const right = new THREE.Vector3().crossVectors(lightDir, new THREE.Vector3(0, 1, 0)).normalize()
-    const upv = new THREE.Vector3().crossVectors(right, lightDir).normalize()
-    const px = Math.round(focus.dot(right) / texel) * texel,
-      py = Math.round(focus.dot(upv) / texel) * texel
-    const pl = focus.dot(lightDir)
-    const target = right.multiplyScalar(px).add(upv.multiplyScalar(py)).add(lightDir.clone().multiplyScalar(pl))
-    light.target.position.copy(target)
-    light.position.copy(target).addScaledVector(lightDir, 420)
-    if (light === this.moon) {
-      this.moon.shadow.camera.copy(this.sun.shadow.camera)
-      if (!this.moon.shadow.map) this.moon.shadow.mapSize.set(1024, 1024)
-    }
-    light.target.updateMatrixWorld()
+    this.keyLight = light
+    this.keyDir.copy(lightDir)
 
     // haze by hour: cool morning, clear noon, amber sunset, navy night; every step blends
     const high = smoothstep(0.12, 0.5, e)
@@ -307,6 +290,8 @@ export class SkySystem {
     let den = lerp(lerp(low.d, HAZE.noon.d, high), HAZE.night.d, this.night)
     fc.lerp(this.tmpC.set('#7d8791').multiplyScalar(lerp(0.12, 1, day)), rainK * 0.8)
     den += rainK * 0.0009
+    // haze lies in the valley: from high above the city the view is clear
+    den *= lerp(1, 0.28, smoothstep(60, 420, cam.position.y - focus.y))
     fc.addScalar(this.flash * 0.35)
     this.fog.color.copy(fc)
     this.fog.density = den
@@ -349,8 +334,17 @@ export class SkySystem {
     this.scene.environmentIntensity = lerp(0.15, 0.3, day) * (1 - rainK * 0.3) * k + this.flash
   }
 
+  /** hands colour and strength of the hour to the lights that cast shadows; true when a map must be redrawn */
+  updateShadows(eye: THREE.Vector3, focus: THREE.Vector3, jump: boolean): boolean {
+    const other = this.keyLight === this.sun ? this.moon : this.sun
+    const od = other === this.sun ? this.sunDir : this.tmpV.copy(this.sunDir).negate().setY(Math.abs(this.sunDir.y) + 0.35).normalize()
+    return this.shadows.update(this.keyLight, other, this.keyDir, od, eye, focus, jump)
+  }
+
   refreshEnv() {
     this.lastEnvHour = this.hour
+    const lit = smoothstep(-0.05, 0.3, this.sunElev)
+    this.envGround.color.setRGB(0.235, 0.215, 0.19).multiplyScalar(0.03 + lit)
     const rt = this.pmrem.fromScene(this.envScene, 0, 1, 100000)
     this.envRT?.dispose()
     this.envRT = rt

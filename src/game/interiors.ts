@@ -33,28 +33,43 @@ const PAL: Record<string, { wall: string; floor: string; accent: string }> = {
   clothes: { wall: '#f1ece6', floor: '#c6b8a4', accent: '#222222' },
 }
 
-function label(text: string, bg: string, fg = '#fff'): THREE.MeshBasicMaterial {
+function label(text: string, bg: string, fg = '#fff', W = 256, H = 64): THREE.MeshBasicMaterial {
   const cv = document.createElement('canvas')
-  cv.width = 256
-  cv.height = 64
+  cv.width = W
+  cv.height = H
   const c = cv.getContext('2d')!
   c.fillStyle = bg
-  c.fillRect(0, 0, 256, 64)
+  c.fillRect(0, 0, W, H)
   c.fillStyle = fg
-  c.font = 'bold 34px sans-serif'
+  let size = H * 0.56
+  do c.font = `800 ${size}px "Segoe UI", Arial, sans-serif`
+  while (c.measureText(text).width > W * 0.9 && --size > 12)
   c.textAlign = 'center'
   c.textBaseline = 'middle'
-  c.fillText(text, 128, 34)
+  c.fillText(text, W / 2, H * 0.53)
   const t = new THREE.CanvasTexture(cv)
   t.colorSpace = THREE.SRGBColorSpace
   return new THREE.MeshBasicMaterial({ map: t, toneMapped: false })
 }
 
-function room(kind: ShopKind): ShopInterior {
+export interface RoomLook {
+  n: string
+  bg: string
+  fg: string
+  look?: import('./chains').Chain['look']
+}
+
+const pale = (hex: string) => {
+  const c = new THREE.Color(hex)
+  return c.r + c.g + c.b > 2.3
+}
+
+export function room(kind: ShopKind, o?: RoomLook): ShopInterior {
   const g = new THREE.Group()
   const c = new Collector()
   const { hw, hd, h } = SHOP_IN
-  const p = PAL[kind] ?? PAL.market
+  const p = { ...(PAL[kind] ?? PAL.market) }
+  if (o) p.accent = pale(o.bg) ? o.fg : o.bg
   const wall = plain(p.wall, 0.95)
   const floor = plain(p.floor, 0.55)
   const ceil = plain('#f4f2ec', 0.95)
@@ -101,8 +116,11 @@ function room(kind: ShopKind): ShopInterior {
   c.cyl(0.08, 0.1, 0.55, -0.12, 0.0, cz - 0.7, dark, 8)
   // brand panel above counter
   const nm: Record<string, string> = { market: 'MARKET', pharmacy: 'ECZANE', bakery: 'FIRIN', cafe: 'KAFE', restaurant: 'LOKANTA', bank: 'BANKA', clothes: 'GİYİM', fan: 'ELAZIĞSPOR' }
-  const sign = label(nm[kind] ?? 'DÜKKÂN', p.accent)
-  c.box(2.4, 0.5, 0.05, 0, 2.15, -hd + 0.03, sign, sign)
+  if (o) c.add(new THREE.PlaneGeometry(4.4, 0.62), label(o.n, o.bg, o.fg, 896, 128), c.place(0, 2.45, -hd + 0.05))
+  else {
+    const sign = label(nm[kind] ?? 'DÜKKÂN', p.accent)
+    c.box(2.4, 0.5, 0.05, 0, 2.15, -hd + 0.03, sign, sign)
+  }
 
   const shelf = (x: number, z: number, ry = 0, len = 2.4, items = '#cc4b3a') => {
     const w = len
@@ -123,7 +141,65 @@ function room(kind: ShopKind): ShopInterior {
     void items
   }
 
-  if (kind === 'market') {
+  if (o?.look === 'tech') {
+    const screen = new THREE.MeshBasicMaterial({ color: '#8fd0ff', toneMapped: false })
+    for (const [x, z] of [[-2.6, 0.2], [0, 0.6], [2.6, 0.2]] as const) {
+      c.box(1.9, 0.86, 0.8, x, 0, z, white, white)
+      for (let i = 0; i < 5; i++) c.box(0.16, 0.012, 0.3, x - 0.72 + i * 0.36, 0.88, z + 0.12, dark, screen)
+      c.box(0.62, 0.4, 0.03, x, 0.95, z - 0.22, dark, screen)
+      c.box(0.2, 0.1, 0.14, x, 0.86, z - 0.22, steel, steel)
+    }
+    for (let i = 0; i < 3; i++) c.box(0.05, 0.75, 1.3, -hw + 0.05, 1.0, -1.7 + i * 1.55, dark, screen)
+    for (let i = 0; i < 4; i++) for (let r = 0; r < 4; r++) c.box(0.06, 0.2, 0.34, hw - 0.05, 0.55 + r * 0.42, -1.6 + i * 0.6, acc, plain(['#f1f1ee', '#22262b', '#d8dde1'][(i + r) % 3], 0.5))
+  } else if (o?.look === 'book') {
+    const spines = ['#7a2230', '#1f3f66', '#c59b3a', '#2f5d49', '#e6dfcf', '#4a3b5e', '#b5532f']
+    const books = (x: number, z: number, ry: number, len: number) => {
+      c.box(len, 2.1, 0.32, x, 0, z, wood, wood, ry)
+      const cx = Math.cos(ry), sx = -Math.sin(ry), nx = Math.sin(ry), nz = Math.cos(ry)
+      for (let r = 0; r < 5; r++)
+        for (let i = 0; i < len / 0.075 - 2; i++) {
+          const q = -len / 2 + 0.1 + i * 0.075
+          const m = plain(spines[(i * 5 + r * 3 + (i >> 2)) % spines.length], 0.8)
+          c.box(0.06, 0.24 + ((i * 7) % 4) * 0.02, 0.18, x + cx * q + nx * 0.12, 0.12 + r * 0.4, z + sx * q + nz * 0.12, m, m, ry)
+        }
+    }
+    books(-hw + 0.25, 0, Math.PI / 2, 4.6)
+    books(hw - 0.25, 0, -Math.PI / 2, 4.6)
+    for (const x of [-1.7, 1.7]) {
+      c.box(1.5, 0.8, 0.9, x, 0, 0.7, wood, wood)
+      for (let i = 0; i < 8; i++) {
+        const m = plain(spines[(i * 3) % spines.length], 0.7)
+        c.box(0.22, 0.05 + (i % 3) * 0.05, 0.3, x - 0.55 + (i % 4) * 0.36, 0.8, 0.5 + Math.floor(i / 4) * 0.42, m, m)
+      }
+    }
+  } else if (o?.look === 'tyre') {
+    const rubber = plain('#17181a', 0.9)
+    const tyre = (x: number, y: number, z: number, up: boolean, ry = 0) => {
+      const e = new THREE.Euler(up ? 0 : Math.PI / 2, ry, 0, 'YXZ')
+      c.add(new THREE.TorusGeometry(0.27, 0.105, 8, 18), rubber, new THREE.Matrix4().makeRotationFromEuler(e).setPosition(x, y, z))
+      c.add(new THREE.CylinderGeometry(0.18, 0.18, 0.1, 12).rotateX(Math.PI / 2), steel, new THREE.Matrix4().makeRotationFromEuler(e).setPosition(x, y, z))
+    }
+    for (const x of [-3.2, -2.3, 2.3, 3.2]) for (let i = 0; i < 4; i++) tyre(x, 0.12 + i * 0.2, 0.6, false)
+    for (let r = 0; r < 2; r++) {
+      c.box(0.5, 0.05, 4.4, -hw + 0.35, 0.95 + r * 0.8, 0, steel, steel)
+      for (let i = 0; i < 6; i++) tyre(-hw + 0.35, 1.38 + r * 0.8, -1.9 + i * 0.75, true, Math.PI / 2)
+    }
+    c.box(0.6, 1.0, 1.4, hw - 0.5, 0, 0, acc, dark)
+    c.box(0.5, 0.12, 0.3, hw - 0.5, 1.0, 0.2, steel, steel)
+  } else if (o?.look === 'sport') {
+    for (const x of [-2.5, 2.5]) {
+      c.box(1.7, 0.7, 1.7, x, 0, 0.4, acc, white)
+      for (let i = 0; i < 6; i++) {
+        const m = plain(['#e8e8e4', '#e0582a', '#1d2430'][i % 3], 0.7)
+        c.box(0.13, 0.1, 0.3, x - 0.5 + (i % 3) * 0.5, 0.7, 0.05 + Math.floor(i / 3) * 0.6, m, m)
+      }
+    }
+    for (let i = 0; i < 6; i++) c.sphere(0.14, -hw + 0.4, 0.5 + (i % 2) * 0.55, -1.4 + i * 0.5, plain(['#f2f2ee', '#d9742a', '#e2c23a'][i % 3], 0.6))
+    c.box(0.4, 0.04, 3.4, -hw + 0.35, 0.34, -0.1, steel, steel)
+    c.box(0.4, 0.04, 3.4, -hw + 0.35, 0.89, -0.1, steel, steel)
+    for (let i = 0; i < 8; i++) c.box(0.4, 0.75, 0.05, hw - 0.4, 0.7, -1.6 + i * 0.3, plain(['#245f9b', '#e06a1b', '#1b1c20', '#e9e9e4'][i % 4], 0.9), acc)
+    c.box(0.03, 0.03, 2.6, hw - 0.4, 1.47, -0.5, steel, steel)
+  } else if (kind === 'market') {
     for (const sx of [-2.6, 0, 2.6]) shelf(sx, 0.4, 0, 2.2)
     shelf(-hw + 0.4, -0.6, Math.PI / 2, 2.4)
     // fridge row on the right wall
@@ -158,12 +234,26 @@ function room(kind: ShopKind): ShopInterior {
     c.box(1.4, 1.5, 0.7, hw - 1.0, 0, -hd + 0.6, dark, steel)
   } else if (kind === 'cafe' || kind === 'restaurant') {
     const n = kind === 'cafe' ? 4 : 6
+    // bent-tube chairs: four legs, padded seat, curved back; ry points away from the table
+    const chair = (x: number, z: number, ry: number) => {
+      const s = Math.sin(ry),
+        k = Math.cos(ry)
+      const at = (lx: number, lz: number): [number, number] => [x + lx * k + lz * s, z - lx * s + lz * k]
+      c.box(0.42, 0.06, 0.42, x, 0.44, z, acc, acc, ry)
+      for (const lx of [-0.18, 0.18])
+        for (const lz of [-0.18, 0.18]) {
+          const [px, pz] = at(lx, lz)
+          c.cyl(0.016, 0.013, lz > 0 ? 0.92 : 0.44, px, 0, pz, dark, 6)
+        }
+      const [bx, bz] = at(0, 0.2)
+      c.box(0.4, 0.26, 0.035, bx, 0.66, bz, acc, acc, ry)
+    }
     for (let i = 0; i < n; i++) {
       const tx = -3 + (i % 3) * 3,
         tz = 0.3 + Math.floor(i / 3) * 1.7
       c.cyl(0.4, 0.4, 0.05, tx, 0.74, tz, wood, 14)
       c.cyl(0.04, 0.04, 0.74, tx, 0, tz, steel, 6)
-      for (const [dx, dz] of [[0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]]) c.box(0.36, 0.45, 0.36, tx + dx, 0, tz + dz, acc, acc)
+      for (const [dx, dz] of [[0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]]) chair(tx + dx * 1.1, tz + dz * 1.1, Math.atan2(dx, dz))
       c.cyl(0.05, 0.05, 0.1, tx, 0.79, tz, white, 8)
     }
     // espresso machine / kitchen pass on the counter
@@ -194,7 +284,7 @@ function room(kind: ShopKind): ShopInterior {
       for (let i = 0; i < 9; i++) c.box(0.05, 0.7, 0.4, rx - 0.8 + i * 0.2, 0.65, 0.4, plain((kind === 'fan' ? ['#6d1429', '#f4f1ea', '#6d1429', '#f4f1ea', '#1b1c20'] : ['#c0392b', '#2c5f8a', '#e6d9b8', '#222', '#6b8e5a'])[(i + r) % 5], 0.9), plain('#999'))
     }
     if (kind === 'fan') {
-      for (const [j, k] of [0, 1, 2].entries()) {
+      for (const [j, k] of [0, 1, 0].entries()) {
         c.add(new THREE.PlaneGeometry(1.15, 1.35), kitPoster(k, false), c.place(-hw + 0.06, 2.05, -1.7 + j * 1.5, Math.PI / 2))
         c.add(new THREE.PlaneGeometry(1.15, 1.35), kitPoster(k, true), c.place(hw - 0.06, 2.05, 0.2 + j * 1.2, -Math.PI / 2))
       }
@@ -214,8 +304,7 @@ function room(kind: ShopKind): ShopInterior {
   return { group: g, inX: SHOP_IN.x, inZ: SHOP_IN.z + hd - 1.1, counterX: SHOP_IN.x, counterZ: SHOP_IN.z + cz + 0.9, doorX: SHOP_IN.x, doorZ: SHOP_IN.z + hd - 0.6 }
 }
 
-export function buildShopInteriors(): Map<ShopKind, ShopInterior> {
-  const m = new Map<ShopKind, ShopInterior>()
-  for (const k of INTERIOR_KINDS) m.set(k, k === 'mall' ? buildMallInterior() : room(k))
-  return m
+/** the room of a shop, in the colours of its sign */
+export function buildShopRoom(kind: ShopKind, o: RoomLook): ShopInterior {
+  return kind === 'mall' ? buildMallInterior() : room(kind, o)
 }

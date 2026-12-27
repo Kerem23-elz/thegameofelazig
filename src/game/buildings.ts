@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { Heightfield, hash, polyCentroid, pointInPoly, type BuildingData } from './data'
 import { shared } from './shared'
+import { BAY, N_CHAINS, ROWS, SIGN_H, SIGN_Y0, signAtlas, type ShopWall } from './streetshops'
 
 const TILE = 500
 const FLOOR_H = 3.0
@@ -29,6 +30,7 @@ export interface BuildingsResult {
   baseY: number[]
   /** wall runs of residential blocks, used by the near-range 3D balconies */
   apts: AptBlock[]
+  shopWalls: ShopWall[]
 }
 export interface AptBlock {
   x: number
@@ -86,6 +88,7 @@ interface Acc {
   col: number[]
   uv: number[]
   meta: number[]
+  bay: number[]
   idx: number[]
 }
 
@@ -94,11 +97,12 @@ export function makeFacadeMaterial(): THREE.MeshStandardMaterial {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = shared.uNight
     sh.uniforms.uBal = shared.uBal
+    sh.uniforms.uSigns = { value: signAtlas() }
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 aUv; attribute vec4 aMeta; varying vec2 vBUv; varying vec4 vBMeta; varying vec3 vBW; varying vec3 vBN;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBUv = aUv; vBMeta = aMeta; vBW = (modelMatrix * vec4(position, 1.0)).xyz; vBN = normal;')
+      .replace('#include <common>', '#include <common>\nattribute vec2 aUv; attribute vec4 aMeta; attribute vec3 aBay; flat varying vec3 vBay; varying vec2 vBUv; varying vec4 vBMeta; varying vec3 vBW; varying vec3 vBN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBUv = aUv; vBMeta = aMeta; vBay = aBay; vBW = (modelMatrix * vec4(position, 1.0)).xyz; vBN = normal;')
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uNight, uBal; float bShop = 0.0; vec3 bKeep = vec3(0.0); float bGls = 0.0; varying vec2 vBUv; varying vec4 vBMeta; varying vec3 vBW; varying vec3 vBN; vec3 bRoom = vec3(1.0, 0.76, 0.42); float bNear = 0.0; float h12(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }\nfloat vns(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h12(i), h12(i + vec2(1.0, 0.0)), f.x), mix(h12(i + vec2(0.0, 1.0)), h12(i + vec2(1.0, 1.0)), f.x), f.y); }\nfloat bH = 0.0;\nvec3 bumpN(vec3 pos, vec3 n, float h, float k){ vec3 dpx = dFdx(pos), dpy = dFdy(pos); float dhx = dFdx(h), dhy = dFdy(h); vec3 r1 = cross(dpy, n), r2 = cross(n, dpx); float det = dot(dpx, r1); vec3 g = sign(det) * (dhx * r1 + dhy * r2); return normalize(abs(det) * n - k * g); }')
+      .replace('#include <common>', '#include <common>\nuniform float uNight, uBal; uniform sampler2D uSigns; flat varying vec3 vBay; float bShop = 0.0; vec3 bKeep = vec3(0.0); float bGls = 0.0; varying vec2 vBUv; varying vec4 vBMeta; varying vec3 vBW; varying vec3 vBN; vec3 bRoom = vec3(1.0, 0.76, 0.42); float bNear = 0.0; float h12(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }\nfloat vns(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h12(i), h12(i + vec2(1.0, 0.0)), f.x), mix(h12(i + vec2(0.0, 1.0)), h12(i + vec2(1.0, 1.0)), f.x), f.y); }\nfloat bH = 0.0;\nvec3 bumpN(vec3 pos, vec3 n, float h, float k){ vec3 dpx = dFdx(pos), dpy = dFdy(pos); float dhx = dFdx(h), dhy = dFdy(h); vec3 r1 = cross(dpy, n), r2 = cross(n, dpx); float det = dot(dpx, r1); vec3 g = sign(det) * (dhx * r1 + dhy * r2); return normalize(abs(det) * n - k * g); }')
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
@@ -222,11 +226,21 @@ export function makeFacadeMaterial(): THREE.MeshStandardMaterial {
             // street level: a row of small shops, each with its own sign, goods in the window or a closed shutter
             float shop = step(0.0, vBUv.y) * step(vBUv.y, 3.0) * step(0.35, vBMeta.y);
             float su = vBUv.x / 6.8; float sid = floor(su); float sx = fract(su) * 6.8; float sy = vBUv.y;
-            float s1 = h12(vec2(sid * 1.7, vBMeta.y * 91.0)), s2 = h12(vec2(sid * 3.1 + 4.0, vBMeta.y * 57.0));
-            float open = step(s2, 0.8);
-            float bay = step(0.22, sx) * step(sx, 6.58);
+            // only whole bays trade; the chain comes from integers, so the CPU knows the same one
+            float bi = sid - vBay.x;
+            float trade = bi > -0.5 && bi < vBay.y - 0.5 ? step(0.5, mod(floor(vBay.z / exp2(max(bi, 0.0))), 2.0)) : 0.0;
+            float code = floor(vBMeta.x + 0.5) - 1.0;
+            float chain = mod(mod(code, ${N_CHAINS}.0) + (1.0 + floor(code / ${N_CHAINS}.0)) * sid, ${N_CHAINS}.0);
+            float s1 = h12(vec2(sid * 1.7, vBMeta.y * 91.0));
+            vec2 sgUv = vec2(1.0 - (sx - 0.12) / 6.56, (sy - ${SIGN_Y0}) / ${SIGN_H});
+            vec2 sgSc = vec2(0.5, 1.0 / ${ROWS}.0);
+            vec2 sgO = vec2(mod(chain, 2.0) * 0.5, 1.0 - (floor(chain * 0.5) + 1.0) / ${ROWS}.0);
+            vec2 sdx = dFdx(vBUv) * vec2(-0.1524, 1.389) * sgSc, sdy = dFdy(vBUv) * vec2(-0.1524, 1.389) * sgSc;
+            vec3 sgC = textureGrad(uSigns, sgO + clamp(sgUv, 0.0, 1.0) * sgSc, sdx, sdy).rgb;
+            vec3 brandC = textureGrad(uSigns, sgO + vec2(0.03, 0.5) * sgSc, vec2(0.0), vec2(0.0)).rgb;
+            float bay = step(0.22, sx) * step(sx, 6.58) * trade;
             float gls = shop * bay * step(0.34, sy) * step(sy, 2.2);
-            float door = step(4.7, sx) * step(sx, 5.75);
+            float door = step(4.7, sx) * step(sx, 5.75) * trade;
             gls = max(gls, shop * door * step(0.06, sy) * step(sy, 2.2));
             float bar = max(step(abs(sx - 4.66), 0.045), max(step(abs(sx - 5.79), 0.045), max(step(abs(sx - 2.4), 0.03), step(abs(sy - 2.17), 0.05)))) * gls;
             vec3 pil = mix(vec3(0.5, 0.48, 0.45), vec3(0.32, 0.31, 0.31), step(0.5, s1));
@@ -241,29 +255,26 @@ export function makeFacadeMaterial(): THREE.MeshStandardMaterial {
             vec3 goods = mix(vec3(0.62, 0.5, 0.36), 0.42 + 0.3 * cos(6.283 * (vec3(0.0, 0.25, 0.45) + g1)), 0.4);
             goods *= step(gf.y, 0.45 + 0.45 * g2) * step(0.08, gf.x) * step(gf.x, 0.92) * step(gp.y, 2.0) * step(0.2, gp.y) * 0.85 + 0.15;
             vec3 inside = mix(goods, vec3(0.4, 0.34, 0.28), smoothstep(35.0, 90.0, bDist));
-            float shut = 0.72 + 0.28 * smoothstep(0.0, 0.35, abs(fract(sy * 9.0) - 0.5));
-            vec3 paneC = mix(inside * 0.17 + mix(vec3(0.02, 0.03, 0.04), vec3(0.3, 0.36, 0.42), smoothstep(0.2, 2.6, sy + 0.7 * vns(vec2(vBUv.x * 0.7, sy * 1.6)))) * (0.35 + 0.8 * fres) * (1.0 - 0.85 * uNight), mix(vec3(0.5, 0.52, 0.53), vec3(0.33, 0.42, 0.5), s1) * shut, 1.0 - open);
+            vec3 paneC = inside * 0.17 + mix(vec3(0.02, 0.03, 0.04), vec3(0.3, 0.36, 0.42), smoothstep(0.2, 2.6, sy + 0.7 * vns(vec2(vBUv.x * 0.7, sy * 1.6)))) * (0.35 + 0.8 * fres) * (1.0 - 0.85 * uNight);
+            // vinyl band with the chain's colour, and its name again at eye level
+            float vin = step(0.34, sy) * step(sy, 0.62) * (1.0 - door);
+            float nmB = step(0.5, sx) * step(sx, 4.3) * step(1.42, sy) * step(sy, 1.82);
+            vec3 nmC = textureGrad(uSigns, sgO + clamp(vec2(1.0 - (sx - 0.5) / 3.8, (sy - 1.42) / 0.4), 0.0, 1.0) * sgSc, sdx * 1.73, sdy * 1.73).rgb;
+            paneC = mix(paneC, brandC, vin * 0.8);
+            paneC = mix(paneC, nmC, nmB * smoothstep(0.12, 0.4, length(nmC - brandC)) * 0.85);
             col = mix(col, paneC, gls);
-            col = mix(col, vec3(0.14, 0.15, 0.16), bar * open);
-            // sign board with a line of lettering
-            float sgn = shop * step(0.12, sx) * step(sx, 6.68) * step(2.28, sy) * step(sy, 2.96);
-            vec3 sc = s1 < 0.16 ? vec3(0.52, 0.05, 0.06) : s1 < 0.3 ? vec3(0.04, 0.15, 0.36) : s1 < 0.44 ? vec3(0.05, 0.05, 0.06) : s1 < 0.56 ? vec3(0.82, 0.8, 0.74) : s1 < 0.68 ? vec3(0.04, 0.27, 0.16) : s1 < 0.8 ? vec3(0.75, 0.42, 0.04) : s1 < 0.9 ? vec3(0.28, 0.17, 0.1) : vec3(0.3, 0.05, 0.14);
-            vec3 ink = (s1 > 0.44 && s1 < 0.56) ? vec3(0.12) : mix(vec3(0.92), vec3(0.95, 0.78, 0.35), step(0.6, s2));
-            float half_ = 1.0 + 1.6 * h12(vec2(sid, 3.0 + vBMeta.y * 7.0));
-            float lx = sx - 3.4;
-            float li = floor(lx / 0.3); vec2 lp = vec2(fract(lx / 0.3), (sy - 2.43) / 0.38);
-            vec2 lg = floor(lp * vec2(4.0, 5.0));
-            float glyph = max(step(lg.x, 0.5), step(0.42, h12(vec2(li + sid * 13.0, lg.y * 3.0 + lg.x)))) * step(lg.x, 2.5) * step(0.12, h12(vec2(li * 2.3, sid)));
-            float txt = sgn * glyph * step(abs(lx), half_) * step(0.0, lp.y) * step(lp.y, 1.0) * (1.0 - smoothstep(40.0, 110.0, bDist) * 0.5);
-            col = mix(col, mix(sc, ink, txt * 0.92), sgn);
+            col = mix(col, vec3(0.14, 0.15, 0.16), bar);
+            // sign board (a raised one stands in front of it near the camera)
+            float sgn = shop * trade * step(0.12, sx) * step(sx, 6.68) * step(${SIGN_Y0}, sy) * step(sy, ${SIGN_Y0 + SIGN_H});
+            col = mix(col, sgC, sgn);
             // shadow under the first floor slab
             col *= 1.0 - 0.35 * smoothstep(1.7, 2.26, sy) * step(sy, 2.28) ;
             diffuseColor.rgb = mix(diffuseColor.rgb, col, shop);
             bH = mix(bH, sgn * 0.05 - gls * 0.05 + bar * 0.03, shop);
             conc *= 1.0 - shop;
-            float shopGlass = gls * (1.0 - bar) * open;
-            bShop = shop * (shopGlass * step(0.25, s1) + sgn * 0.55 * step(0.3, s2));
-            bRoom = mix(bRoom, sgn > 0.5 ? mix(sc, ink, txt) * 0.9 : inside * vec3(1.3, 1.05, 0.75), shop);
+            float shopGlass = gls * (1.0 - bar);
+            bShop = shop * (shopGlass + sgn);
+            bRoom = mix(bRoom, sgn > 0.5 ? sgC * 1.2 : inside * vec3(0.62, 0.52, 0.38), shop);
             wmask *= 1.0 - shop;
             lit *= 1.0 - shop;
             wmask = max(wmask, shopGlass * 0.55);
@@ -283,6 +294,7 @@ export function makeFacadeMaterial(): THREE.MeshStandardMaterial {
 export function buildBuildings(buildings: BuildingData[], hf: Heightfield, mosquePoly: Set<number>, skip?: Set<number>): BuildingsResult {
   const group = new THREE.Group()
   const tiles = new Map<string, Acc>()
+  const shopWalls: ShopWall[] = []
   const mosques: MosqueInfo[] = []
   const heights: number[] = []
   const baseY: number[] = []
@@ -343,7 +355,7 @@ export function buildBuildings(buildings: BuildingData[], hf: Heightfield, mosqu
     const key = Math.floor(cx / TILE) + ',' + Math.floor(cz / TILE)
     let a = tiles.get(key)
     if (!a) {
-      a = { pos: [], nor: [], col: [], uv: [], meta: [], idx: [] }
+      a = { pos: [], nor: [], col: [], uv: [], meta: [], bay: [], idx: [] }
       tiles.set(key, a)
     }
     const r = hash(bi * 3.1)
@@ -357,7 +369,8 @@ export function buildBuildings(buildings: BuildingData[], hf: Heightfield, mosqu
     wc.multiplyScalar(tint)
     const metaT = t === 0 ? 7 : t
     // old Harput houses, huts and one-room buildings have no shopfront (seed below the shop threshold)
-    const wallMeta = [1, hash(bi * 2.3) * (harput || area < 60 ? 0.34 : 1), Math.max(0.01, floors), metaT]
+    const code = Math.floor(hash(bi * 9.7) * N_CHAINS * (N_CHAINS - 1))
+    const wallMeta = [1 + code, hash(bi * 2.3) * (harput || area < 60 ? 0.34 : 1), Math.max(0.01, floors), metaT]
 
     // walls: storeys are counted from the street, whatever is below shows as a plinth
     const gl = minG + (maxG - minG) * 0.55
@@ -383,12 +396,24 @@ export function buildBuildings(buildings: BuildingData[], hf: Heightfield, mosqu
         a.col.push(wc.r, wc.g, wc.b)
         a.meta.push(...wallMeta)
       }
-      const u0 = edgeU,
-        u1 = edgeU + len
+      // windows and shops are centred on the wall: nothing gets cut off at a corner
+      const shops = metaT > 6.5 && wallMeta[1] >= 0.35
+      const nb = shops ? Math.min(23, Math.floor(len / BAY)) : 0
+      const cell = nb ? BAY : 3.4
+      const margin = metaT > 6.5 ? (len - (nb || Math.floor(len / cell)) * cell) / 2 : 0
+      const first = Math.ceil((edgeU + margin) / cell - 1e-6)
+      const u0 = metaT > 6.5 ? first * cell - margin : edgeU,
+        u1 = u0 + len
+      if (nb) {
+        while (a.bay.length < base * 3) a.bay.push(0)
+        const mask = 2 ** nb - 1
+        for (let k = 0; k < 4; k++) a.bay.push(first, nb, mask)
+        shopWalls.push({ ax, az, bx, bz, g: gl, u0, first, count: nb, code, mask, acc: a, vi: base })
+      }
       apt?.walls.push(ax, az, bx, bz, u0)
       a.uv.push(u0, y0 - gl, u1, y0 - gl, u1, y1 - gl, u0, y1 - gl)
       a.idx.push(base, base + 2, base + 1, base, base + 3, base + 2)
-      edgeU += len + 1.7
+      edgeU = u1 + 1.7
     }
     // roof
     const contour: THREE.Vector2[] = []
@@ -562,6 +587,14 @@ export function buildBuildings(buildings: BuildingData[], hf: Heightfield, mosqu
     g.setAttribute('color', new THREE.Float32BufferAttribute(a.col, 3))
     g.setAttribute('aUv', new THREE.Float32BufferAttribute(a.uv, 2))
     g.setAttribute('aMeta', new THREE.Float32BufferAttribute(a.meta, 4))
+    while (a.bay.length < a.pos.length) a.bay.push(0)
+    const bay = new THREE.Float32BufferAttribute(a.bay, 3)
+    g.setAttribute('aBay', bay)
+    for (const w of shopWalls)
+      if (w.acc === a) {
+        w.attr = bay
+        w.acc = undefined
+      }
     g.setIndex(a.idx)
     g.computeBoundingSphere()
     const m = new THREE.Mesh(g, mat)
@@ -613,7 +646,7 @@ export function buildBuildings(buildings: BuildingData[], hf: Heightfield, mosqu
   dishGeo.rotateX(-1.2)
   dishGeo.translate(0, 1.1, 0)
   inst(dishGeo, new THREE.MeshStandardMaterial({ color: '#d9dcde', roughness: 0.4, side: THREE.DoubleSide }), roofDishes, false)
-  return { group, mosques, heights, baseY, apts }
+  return { group, mosques, heights, baseY, apts, shopWalls }
 }
 
 /** Domes and minarets for every mosque polygon — the skyline of Elazığ. */

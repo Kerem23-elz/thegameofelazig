@@ -1,7 +1,9 @@
 import * as THREE from 'three'
+import { poolWater } from '../graphics/water'
 import { pointInPoly, polyCentroid, type Heightfield, type WorldData } from './data'
 import { makeCanvas } from './util'
 import { signMaterial } from './signage'
+import type { StoreSpot } from './clubstore'
 
 let flagTex: THREE.CanvasTexture | null = null
 function flagTexture() {
@@ -33,8 +35,8 @@ function flagTexture() {
 const stone = new THREE.MeshStandardMaterial({ color: '#cfc6b4', roughness: 0.85 })
 const darkStone = new THREE.MeshStandardMaterial({ color: '#8f8a80', roughness: 0.9 })
 const metal = new THREE.MeshStandardMaterial({ color: '#c8cdd2', metalness: 0.8, roughness: 0.35 })
-const water = new THREE.MeshStandardMaterial({ color: '#3c8fb3', metalness: 0.6, roughness: 0.08, transparent: true, opacity: 0.85 })
-const grassM = new THREE.MeshStandardMaterial({ color: '#4e7d3a', roughness: 1 })
+const water = poolWater()
+const grassM = new THREE.MeshStandardMaterial({ color: '#4e7d3a', roughness: 0.95 })
 const standM = new THREE.MeshStandardMaterial({ color: '#b6b9bd', roughness: 0.8, side: THREE.DoubleSide })
 const seatM = new THREE.MeshStandardMaterial({ color: '#c0262d', roughness: 0.7, side: THREE.DoubleSide })
 
@@ -43,6 +45,8 @@ export interface LandmarkBuild {
   flags: THREE.Mesh[]
   /** where you step into each shopping mall */
   mallDoors: { n: string; x: number; z: number; poly?: number[] }[]
+  /** wall beside the mall entrance where the club shop goes */
+  stores: StoreSpot[]
 }
 
 /** index of the footprint a shopping-mall POI belongs to, or -1 */
@@ -199,6 +203,7 @@ export function buildLandmarks(data: WorldData, hf: Heightfield, roads?: import(
 
   // AVM: sign band on the real building, roof billboard, entrance canopy, glass strip
   const mallDoors: LandmarksDoors = []
+  const stores: StoreSpot[] = []
   const mallFacade = (p: { n: string; x: number; z: number }) => {
     const best = mallBuilding(data, p)
     if (best < 0) {
@@ -246,6 +251,7 @@ export function buildLandmarks(data: WorldData, hf: Heightfield, roads?: import(
     g.position.set(mx + nx * 0.2, y, mz + nz * 0.2)
     g.rotation.y = Math.atan2(nx, nz)
     mallDoors.push({ n: p.n, x: mx + nx * 2.2, z: mz + nz * 2.2, poly: b.p })
+    if (/^(Park 23|Elysium Park) AVM$/.test(p.n)) stores.push({ n: `Elazığspor Store · ${p.n}`, x: mx + nx * 0.35 + nz * 14.6, z: mz + nz * 0.35 - nx * 14.6, nx, nz, w: 14, h: 4.5 })
     const mat = signMaterial(p.n, 'mall')
     const band = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(ll * 0.8, 34), 3.4), mat)
     band.position.set(0, H - 2.2, 0.05)
@@ -267,7 +273,7 @@ export function buildLandmarks(data: WorldData, hf: Heightfield, roads?: import(
     add(5.9, 3.2, 0.06, 0, 1.7, 0.26, warm)
     for (const sx of [-2.2, 2.2]) add(1.5, 3.1, 0.05, sx, 1.65, 0.8, pane)
     for (const sx of [-2.95, -1.45, 1.45, 2.95]) add(0.08, 3.1, 0.1, sx, 1.65, 0.8, frame)
-    add(4.4, 0.04, 2.4, 0, 0.12, 2.0, new THREE.MeshStandardMaterial({ color: '#33373b', roughness: 1 }))
+    add(4.4, 0.04, 2.4, 0, 0.12, 2.0, new THREE.MeshStandardMaterial({ color: '#33373b', roughness: 0.95 }))
     const inS = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.8), signMaterial('GİRİŞ', 'mall'))
     inS.position.set(0, 4.25, 0.35)
     g.add(inS)
@@ -325,7 +331,7 @@ export function buildLandmarks(data: WorldData, hf: Heightfield, roads?: import(
     }
   }
 
-  return { group, flags, mallDoors }
+  return { group, flags, mallDoors, stores }
 }
 
 export function animateFlags(flags: THREE.Mesh[], t: number) {

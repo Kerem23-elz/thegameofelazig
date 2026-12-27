@@ -1,14 +1,10 @@
 import * as THREE from 'three'
-import type { Heightfield, WorldData } from './data'
-import type { BuildingIndex, RoadIndex } from './roadnet'
-import { Collector, plain } from './landmarkmodels'
-import { signMaterial } from './signage'
+import { Collector, plain, type LMTarget } from './landmarkmodels'
 
 /** The interior lives far outside the city so it never overlaps real geometry. */
 export const HOME = { x: 7000, z: 7000, hw: 3.4, hd: 2.8, h: 2.8 }
 
 export interface HomeInfo {
-  group: THREE.Group
   interior: THREE.Group
   light: THREE.PointLight
   doorX: number // outside door (world)
@@ -22,7 +18,6 @@ export interface HomeInfo {
   bedZ: number
   leaveX: number // indoor door spot
   leaveZ: number
-  buildingIndex: number
 }
 
 const mkMat = (hex: string, rough = 0.85) => plain(hex, rough)
@@ -93,115 +88,29 @@ function buildInterior(): { g: THREE.Group; light: THREE.PointLight } {
   return { g, light }
 }
 
-/** Picks a tall apartment next to Cumhuriyet Meydanı and gives it a real front door. */
-export function buildHome(data: WorldData, hf: Heightfield, roadIndex: RoadIndex, bIndex: BuildingIndex, avoid: { x: number; z: number }[] = []): HomeInfo | null {
-  const sq = data.pois.find((p) => p.n === 'Cumhuriyet Meydanı' && p.k === 'square') ?? data.pois.find((p) => p.n === 'Cumhuriyet Meydanı')
-  if (!sq) return null
-  let best = -1,
-    bs = 1e9
-  const B = bIndex.buildings
-  for (let i = 0; i < B.length; i++) {
-    const b = B[i]
-    const n = b.p.length / 2
-    let cx = 0,
-      cz = 0,
-      ar = 0
-    for (let k = 0; k < n; k++) {
-      cx += b.p[k * 2]
-      cz += b.p[k * 2 + 1]
-      const q = (k + 1) % n
-      ar += b.p[k * 2] * b.p[q * 2 + 1] - b.p[q * 2] * b.p[k * 2 + 1]
-    }
-    ar = Math.abs(ar) / 2
-    if (ar < 250 || ar > 1300 || n < 4 || n > 8) continue
-    cx /= n
-    cz /= n
-    if (avoid.some((a) => Math.hypot(a.x - cx, a.z - cz) < 45)) continue
-    const d = Math.hypot(cx - sq.x, cz - sq.z)
-    if (d < bs) {
-      bs = d
-      best = i
-    }
-  }
-  if (best < 0) return null
-  const b = B[best]
-  const n = b.p.length / 2
-  // street-facing edge: the longest edge with most open space in front
-  let be = -1,
-    bsc = -1e9
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n
-    const ex = b.p[j * 2] - b.p[i * 2],
-      ez = b.p[j * 2 + 1] - b.p[i * 2 + 1]
-    const len = Math.hypot(ex, ez)
-    if (len < 5) continue
-    const mx = b.p[i * 2] + ex / 2,
-      mz = b.p[i * 2 + 1] + ez / 2
-    const ox = mx + (ez / len) * 2.5,
-      oz = mz - (ex / len) * 2.5
-    if (bIndex.insideAny(ox, oz, 0.6)) continue
-    const cl = roadIndex.clearance(ox, oz, 40)
-    const sc = -cl - Math.hypot(ox - sq.x, oz - sq.z) * 0.1 + len * 0.1
-    if (sc > bsc) {
-      bsc = sc
-      be = i
-    }
-  }
-  if (be < 0) return null
-  const j = (be + 1) % n
-  const ax = b.p[be * 2],
-    az = b.p[be * 2 + 1]
-  const ex = b.p[j * 2] - ax,
-    ez = b.p[j * 2 + 1] - az
-  const len = Math.hypot(ex, ez)
-  const tx = ex / len,
-    tz = ez / len
-  const nx = tz,
-    nz = -tx
-  const px = ax + tx * len * 0.5,
-    pz = az + tz * len * 0.5
-  const rot = Math.atan2(nx, nz)
-  const c = new Collector()
-  c.sign = (text, w, hh, x, y, z, ry) => {
-    c.add(new THREE.PlaneGeometry(w, hh), signMaterial(text, 'home'), new THREE.Matrix4().makeRotationY(ry).setPosition(x, y, z))
-  }
-  const dark = plain('#2a2d31', 0.5)
-  const glass = new THREE.MeshStandardMaterial({ color: '#a9cbe0', metalness: 0.7, roughness: 0.08, transparent: true, opacity: 0.45 })
-  // entrance: portico with a glazed door, canopy, brass plate and a name sign
-  c.box(2.6, 0.12, 1.6, 0, 0.0, 0.8, plain('#c9c4b8'), plain('#c9c4b8'))
-  c.box(1.4, 2.3, 0.14, 0, 0.1, 0.07, dark, dark)
-  const doorGlass = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 2.05), glass)
-  c.add(doorGlass.geometry, glass, new THREE.Matrix4().makeTranslation(0, 1.2, 0.16))
-  c.box(3.0, 0.14, 1.5, 0, 2.55, 0.75, plain('#6b3b2a'), plain('#6b3b2a'))
-  for (const sx of [-1.4, 1.4]) c.cyl(0.07, 0.07, 2.45, sx, 0.1, 1.4, plain('#d9d4c8'), 8)
-  c.sign('Kaya Apartmanı', 2.8, 0.7, 0, 3.15, 0.1, 0)
-  const lamp = new THREE.MeshBasicMaterial({ color: '#fff0c8', toneMapped: false })
-  c.box(0.3, 0.1, 0.3, 0, 2.45, 0.8, lamp, lamp)
-  const g = new THREE.Group()
-  c.build(g, false)
-  g.position.set(px, hf.at(px, pz), pz)
-  g.rotation.y = rot
-  const s = Math.sin(rot),
-    co = Math.cos(rot)
-  const toW = (lx: number, lz: number): [number, number] => [px + lx * co + lz * s, pz - lx * s + lz * co]
-  const [doorX, doorZ] = toW(0, 1.2)
-  const [exitX, exitZ] = toW(0, 2.4)
+/** Kaya Apartmanı, modelled by hand in apartments.ts, is the player's home. The garden gate is its front door. */
+export function buildHome(lm: LMTarget | undefined): HomeInfo | null {
+  if (!lm) return null
+  const F = Math.max(12, Math.min(16, lm.l)) / 2 // half depth, as in huzurlu7
+  const ca = Math.cos(lm.ang),
+    sa = Math.sin(lm.ang)
+  const toW = (lx: number, lz: number): [number, number] => [lm.cx + lx * ca - lz * sa, lm.cz + lx * sa + lz * ca]
+  const [doorX, doorZ] = toW(3.4, F + 3.6)
+  const [exitX, exitZ] = toW(3.4, F + 5.4)
   const { g: interior, light } = buildInterior()
   return {
-    group: g,
     interior,
     light,
     doorX,
     doorZ,
     exitX,
     exitZ,
-    exitYaw: rot,
+    exitYaw: Math.atan2(-sa, ca),
     inX: HOME.x + HOME.hw - 1.6,
     inZ: HOME.z + HOME.hd - 1.0,
     bedX: HOME.x - HOME.hw + 1.4,
     bedZ: HOME.z - HOME.hd + 1.6,
     leaveX: HOME.x + HOME.hw - 0.7,
     leaveZ: HOME.z + HOME.hd - 0.9,
-    buildingIndex: best,
   }
 }

@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { WET, wetRoad } from '../graphics/weatherMaterials'
+import { asphaltGrit, roadWear } from '../graphics/tiles'
 import type { Heightfield, RoadData } from './data'
 import type { NavGraph } from './roadnet'
 import { mulberry } from './data'
@@ -14,86 +15,78 @@ interface Part {
 }
 const newPart = (): Part => ({ pos: [], nor: [], uv: [], idx: [] })
 
-const ASPHALT_URL = import.meta.env.BASE_URL + 'textures/asphalt.webp'
-const ASPHALT_N_URL = import.meta.env.BASE_URL + 'textures/asphalt_n.webp'
-let asphaltImg: HTMLImageElement | null = null
-const asphaltWaiters: (() => void)[] = []
-function withAsphaltImage(cb: () => void) {
-  if (asphaltImg && asphaltImg.complete && asphaltImg.naturalWidth) return cb()
-  asphaltWaiters.push(cb)
-  if (!asphaltImg) {
-    asphaltImg = new Image()
-    asphaltImg.onload = () => asphaltWaiters.splice(0).forEach((f) => f())
-    asphaltImg.src = ASPHALT_URL
-  }
-}
-let asphaltNormal: THREE.Texture | null = null
-function getAsphaltNormal(): THREE.Texture {
-  if (!asphaltNormal) {
-    asphaltNormal = new THREE.TextureLoader().load(ASPHALT_N_URL)
-    asphaltNormal.wrapS = asphaltNormal.wrapT = THREE.RepeatWrapping
-    asphaltNormal.repeat.set(3, 2)
-    asphaltNormal.anisotropy = 16
-  }
-  return asphaltNormal
-}
-
-function asphaltTexture(kind: 'dual' | 'dash' | 'plain' | 'dirt'): THREE.CanvasTexture {
+/** painted lines only: the asphalt itself is laid in world space by the shader, so stones keep their size on every road */
+function markings(kind: 'dual' | 'dash' | 'plain' | 'dirt'): THREE.CanvasTexture {
   const W = 512,
     H = 512
   const [c, ctx] = makeCanvas(W, H)
-  const paint = () => {
-    if (asphaltImg && asphaltImg.complete && asphaltImg.naturalWidth) {
-      ctx.drawImage(asphaltImg, 0, 0, W, H)
-      ctx.fillStyle = 'rgba(66,64,62,0.2)'
-      ctx.fillRect(0, 0, W, H)
-    } else {
-      ctx.fillStyle = '#4a4b4e'
-      ctx.fillRect(0, 0, W, H)
-    }
-    // tyre wear in lane centres
-    if (kind !== 'dirt') {
-      ctx.fillStyle = 'rgba(0,0,0,0.07)'
-      for (const u of [0.27, 0.35, 0.65, 0.73]) ctx.fillRect(u * W - 10, 0, 20, H)
-      ctx.fillStyle = 'rgba(255,255,255,0.04)'
-      ctx.fillRect(0.5 * W - 36, 0, 72, H)
-    }
-    const line = (u: number, w: number, v0 = 0, v1 = 1, a = 0.95) => {
-      ctx.fillStyle = `rgba(238,238,230,${a})`
-      ctx.fillRect(u * W - w / 2, v0 * H, w, (v1 - v0) * H)
-    }
-    if (kind === 'dual') {
-      line(0.065, 8)
-      line(0.935, 8)
-      line(0.482, 6)
-      line(0.518, 6)
-    } else if (kind === 'dash') {
-      line(0.06, 8)
-      line(0.94, 8)
-      line(0.5, 8, 0, 0.34)
-    } else if (kind === 'plain') {
-      line(0.04, 4, 0, 1, 0.22)
-      line(0.96, 4, 0, 1, 0.22)
-    }
+  ctx.fillStyle = '#000'
+  ctx.fillRect(0, 0, W, H)
+  const line = (u: number, w: number, v0 = 0, v1 = 1) => {
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(u * W - w / 2, v0 * H, w, (v1 - v0) * H)
   }
-  paint()
+  if (kind === 'dual') {
+    line(0.065, 8)
+    line(0.935, 8)
+    line(0.482, 6)
+    line(0.518, 6)
+  } else if (kind === 'dash') {
+    line(0.06, 8)
+    line(0.94, 8)
+    line(0.5, 8, 0, 0.34)
+  }
   const t = new THREE.CanvasTexture(c)
   t.wrapS = t.wrapT = THREE.RepeatWrapping
-  t.colorSpace = THREE.SRGBColorSpace
   t.anisotropy = 16
-  withAsphaltImage(() => {
-    paint()
-    t.needsUpdate = true
-  })
   return t
 }
 
+const ASPHALT_COLOR = /* glsl */ `
+  vec2 aP = vRoadXZ - floor(cameraPosition.xz / 64.0) * 64.0; // every tile below divides 64 m
+  vec4 aG = texture2D(uGrit, aP / 1.6);
+  vec4 aH = texture2D(uGrit, vec2(aP.y, -aP.x) / 6.4);
+  vec4 aW = texture2D(uWear, aP / 16.0);
+  float aAge = texture2D(uWear, aP.yx / 64.0).a;
+  float aTired = smoothstep(0.42, 0.62, aAge + (aW.a - 0.5) * 0.3);
+  // bitumen is nearly black when new and greys as the stones lose their film
+  vec3 aCol = mix(vec3(0.052, 0.052, 0.055), vec3(0.128, 0.124, 0.117), smoothstep(0.15, 0.85, aAge * 0.7 + aW.a * 0.4));
+  aCol *= (0.45 + 1.25 * aG.b) * (0.8 + 0.45 * aH.b);
+  aCol *= mix(0.72, 1.0, smoothstep(0.05, 0.4, aG.a)); // dirt sits between the stones
+  float aCr = aW.r * aTired;
+  float aTar = smoothstep(0.35, 0.65, aW.g) * smoothstep(0.35, 0.5, aAge) * (1.0 - aTired * 0.5);
+  aCol *= 1.0 - 0.7 * aCr;
+  aCol *= 1.0 - 0.3 * aW.b;
+  aCol = mix(aCol, vec3(0.018, 0.018, 0.020), aTar * 0.85);
+  float aU = min(vMapUv.x, 1.0 - vMapUv.x);
+  aCol = mix(aCol, vec3(0.17, 0.155, 0.13) * (0.6 + 0.7 * aG.b), smoothstep(0.05, 0.0, aU) * 0.55 * (0.4 + aW.a)); // grit washed to the kerb
+  float aPaint = texture2D(map, vMapUv).r;
+  // paint wears off the tops of the stones first
+  aPaint *= mix(0.35, 0.95, smoothstep(0.10, 0.45, 0.62 - aAge * 0.45 + (0.5 - aG.a) * 0.5 + (aH.b - 0.4) * 0.5)) * (1.0 - 0.7 * aCr);
+  aCol = mix(aCol, vec3(0.56, 0.55, 0.51) * (0.86 + 0.2 * aG.b), aPaint);
+  diffuseColor.rgb = aCol;
+`
+
 function roadMaterial(kind: 'dual' | 'dash' | 'plain' | 'dirt'): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, map: asphaltTexture(kind), normalMap: getAsphaltNormal(), normalScale: new THREE.Vector2(0.55, 0.55), roughness: WET.dryRoughness, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
+  const m = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, map: markings(kind), roughness: WET.dryRoughness, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
   m.userData.ov = kind === 'dirt' ? 'dirt' : 'road'
   m.onBeforeCompile = (sh) => {
     wetRoad(sh)
+    sh.uniforms.uGrit = { value: asphaltGrit() }
+    sh.uniforms.uWear = { value: roadWear() }
     sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uGrit, uWear;')
+      .replace('#include <map_fragment>', ASPHALT_COLOR)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor -= aTar * 0.3 + aPaint * 0.2;')
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        { float nd = length(vViewPosition);
+          vec2 g1 = (aG.rg - 0.502) * 1.5 * (1.0 - smoothstep(8.0, 45.0, nd));
+          vec2 g2 = vec2(-(aH.g - 0.502), aH.r - 0.502) * 0.3 * (1.0 - smoothstep(40.0, 160.0, nd));
+          vec2 g = (g1 + g2) * (1.0 - 0.7 * aTar) * (1.0 - 0.45 * aPaint);
+          normal = normalize(normal - (viewMatrix * vec4(g.x, 0.0, g.y, 0.0)).xyz); }`,
+      )
       // a headlight grazes dark asphalt at a few degrees and all but vanishes; add the pool the eye expects
       .replace(
         '#include <lights_fragment_end>',
@@ -264,12 +257,26 @@ export function buildRoads(roads: RoadData[], hf: Heightfield, graph: NavGraph):
     dirt: roadMaterial('dirt'),
   }
   const walkTex = (() => {
-    const [c, ctx] = makeCanvas(64, 64)
-    ctx.fillStyle = '#9d9a92'
-    ctx.fillRect(0, 0, 64, 64)
-    ctx.strokeStyle = 'rgba(0,0,0,0.2)'
-    ctx.strokeRect(0, 0, 64, 64)
-    ctx.strokeRect(0, 32, 64, 32)
+    // grey and red interlocking pavers with a pale kerb stone on the road side (u runs across 1.7 m, v along 4 m)
+    const [c, ctx] = makeCanvas(256, 512)
+    let sd = 11
+    const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647
+    ctx.fillStyle = '#5f5b54'
+    ctx.fillRect(0, 0, 256, 512)
+    for (let y = 0; y < 512; y += 16)
+      for (let x = -16; x < 256; x += 32) {
+        const o = (y / 16) % 2 ? 16 : 0
+        const v = 128 + rnd() * 34
+        const red = x + o > 88 && x + o < 150
+        ctx.fillStyle = red ? `rgb(${v + 14},${v * 0.72},${v * 0.6})` : `rgb(${v + 6},${v + 3},${v - 5})`
+        ctx.fillRect(x + o + 1, y + 1, 30, 14)
+        ctx.fillStyle = 'rgba(255,255,255,0.10)'
+        ctx.fillRect(x + o + 1, y + 1, 30, 2)
+      }
+    for (let i = 0; i < 5200; i++) {
+      ctx.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.09)'
+      ctx.fillRect(rnd() * 256, rnd() * 512, 1.6, 1.6)
+    }
     const t = new THREE.CanvasTexture(c)
     t.wrapS = t.wrapT = THREE.RepeatWrapping
     t.colorSpace = THREE.SRGBColorSpace

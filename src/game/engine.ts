@@ -21,10 +21,15 @@ import { EXTRA_LANDMARKS } from './signature'
 import { CATALOG, FIRST, GREET, LAST, TALK, type Item } from './shopdata'
 import type { Shop } from './shops'
 import { HOME } from './home'
-import { buildShopInteriors, INTERIOR_KINDS, SHOP_IN, type ShopInterior } from './interiors'
+import { brandFor } from './signage'
+import { buildShopRoom, INTERIOR_KINDS, SHOP_IN, type ShopInterior } from './interiors'
 import { Combat, WEAPONS, WEAPON_ORDER, type WeaponId } from './combat'
 import type { AICar } from './traffic'
 import { MALL_IN } from './mallinterior'
+import { shared } from './shared'
+import { Splashes } from './splash'
+import { Multi } from './multi'
+import { skipHiddenMatrices } from '../graphics/matrices'
 import { FLAT, buildFlat, type FlatInfo, type HouseDoor, type Loot } from './burglary'
 import { MapRenderer, type MapMarkers } from './map'
 import { clamp, damp, lerp } from './util'
@@ -169,7 +174,7 @@ export class Game {
   settings: Settings = { quality: 'medium', traffic: 45, volume: 0.7, fov: 62, units: 'kmh', showFps: false, showHints: true, motionFx: true, radioStart: 0, touchSize: 1, steerMode: 'stick', sens: 1, tiltInvert: false, autoPerf: true }
   private listeners = new Set<() => void>()
   renderer: THREE.WebGLRenderer
-  scene = new THREE.Scene()
+  scene = skipHiddenMatrices(new THREE.Scene())
   camera = new THREE.PerspectiveCamera(62, 1, 0.6, 70000)
   world!: World
   sky!: SkySystem
@@ -183,8 +188,9 @@ export class Game {
   peds!: Pedestrians
   map!: MapRenderer
   smoke = new Particles(2600, false)
+  private splashes!: Splashes
   fire = new Particles(1400, true)
-  private ctx!: PhysicsCtx
+  ctx!: PhysicsCtx
   private keys = new Set<string>()
   private clock = new THREE.Clock()
   private acc = 0
@@ -204,7 +210,8 @@ export class Game {
   private noticeId = 0
   private noticeT = 0
   private raf = 0
-  private carId = 'sahin'
+  carId = 'sahin'
+  multi!: Multi
   private menuAngle = 0
   private lightsOn = false
   private station = 0
@@ -241,7 +248,7 @@ export class Game {
   private locked = false
   private noLock = false
   bank = 0
-  owned: string[] = ['sahin', 'egea', 'mustang', 'hilux', 'marti']
+  owned: string[] = ['sahin', 'egea', 'mustang', 'hilux', 'marti', 'ioniq6']
   fare: { phase: 'pick' | 'drop'; drop: PoiData; who: string } | null = null
   taxiTrips = 0
   stats: Stats = newStats()
@@ -339,7 +346,7 @@ export class Game {
     return this.job ? FLAT : HOME
   }
   inShop: Shop | null = null
-  private shopRooms: Map<string, ShopInterior> | null = null
+  private shopRooms = new Map<string, ShopInterior>()
   private shopBack = { x: 0, z: 0, yaw: 0 }
   private homeBack = { x: 0, z: 0, yaw: 0 }
   boost = 0
@@ -383,7 +390,7 @@ export class Game {
       if (s.mods) for (const k of Object.keys(s.mods)) this.allMods[k] = { ...newMods(), ...s.mods[k] }
       if (typeof s.chapter === 'number') this.chapter = s.chapter
       if (typeof s.taxiRating === 'number') this.taxiRating = s.taxiRating
-      if (Array.isArray(s.owned)) this.owned = Array.from(new Set(['sahin', 'egea', 'mustang', 'hilux', 'marti', ...s.owned]))
+      if (Array.isArray(s.owned)) this.owned = Array.from(new Set(['sahin', 'egea', 'mustang', 'hilux', 'marti', 'ioniq6', ...s.owned]))
       if (s.settings) this.settings = { ...this.settings, ...s.settings }
       else if (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches) this.settings = { ...this.settings, quality: 'low', traffic: 14 }
     } catch {
@@ -405,10 +412,10 @@ export class Game {
     this.listeners.add(fn)
     return () => this.listeners.delete(fn)
   }
-  private emit() {
+  emit() {
     this.listeners.forEach((f) => f())
   }
-  private notify(text: string, kind = 'info') {
+  notify(text: string, kind = 'info') {
     this.noticeId++
     this.hud.notice = { id: this.noticeId, text, kind }
     this.noticeT = 4.2
@@ -448,9 +455,11 @@ export class Game {
     ;(window as unknown as { __stream?: WorldStreamer }).__stream = this.streamer
     this.sky = new SkySystem(this.scene, this.renderer)
     this.sky.onThunder = () => this.audio.thunder()
-    this.sky.update(0.016, this.camera, this.camera.position, { shadows: false })
+    this.sky.update(0.016, this.camera, this.camera.position)
     this.sky.refreshEnv()
-    this.scene.add(this.smoke.points, this.fire.points)
+    this.splashes = new Splashes(this.world.hf, this.audio)
+    this.multi = new Multi(this)
+    this.scene.add(this.smoke.points, this.fire.points, this.splashes.drops.points)
     this.marker = this.makeMarker()
     this.marker.visible = false
     this.scene.add(this.marker)
@@ -528,6 +537,17 @@ export class Game {
     const dx = w.graph.xs[e0.to] - w.graph.xs[n0],
       dz = w.graph.zs[e0.to] - w.graph.zs[n0]
     this.spawn = { x: w.graph.xs[n0] - (dz / Math.hypot(dx, dz)) * 1.8, z: w.graph.zs[n0] + (dx / Math.hypot(dx, dz)) * 1.8, psi: Math.atan2(dx, dz) }
+    // the car waits at the kerb in front of the player's home
+    const kerb = w.home && w.roadIndex.nearest(w.home.exitX, w.home.exitZ, 60)
+    if (w.home && kerb) {
+      const nx = w.home.exitX - kerb.x,
+        nz = w.home.exitZ - kerb.z,
+        s = Math.sign(nx * -kerb.tz + nz * kerb.tx) || 1
+      const off = Math.max(1.2, kerb.hw - 1.3) * s
+      // drive on the right: head so that the kerb is on the right-hand side
+      this.spawn = { x: kerb.x - kerb.tz * off, z: kerb.z + kerb.tx * off, psi: Math.atan2(kerb.tx * s, kerb.tz * s) }
+      w.kerbCars.clear(this.spawn.x, this.spawn.z, 8)
+    }
     this.setCar(this.carId)
     this.traffic.init(this.spawn.x, this.spawn.z)
     for (const a of this.traffic.cars) a.v.sync(0.016, this.ctx)
@@ -658,7 +678,10 @@ export class Game {
     const min = q === 'ultra' ? 0.4 : touch ? 0.55 : 0.7
     if (this.stuck > 0) this.stuck--
     let next = this.resScale
-    if (this.before && this.perfLow >= 3 && fps < this.before * 1.08) {
+    if (fps < want * 0.4 && this.perfLow >= 2 && !this.before && !this.stuck && this.resScale > min) {
+      // far too slow: go straight to the size this graphics card can fill, instead of stepping down through a slide show
+      next = Math.max(min, this.resScale * Math.max(0.45, Math.sqrt(fps / want)))
+    } else if (this.before && this.perfLow >= 3 && fps < this.before * 1.08) {
       // the processor is the bottleneck, not the picture size: give the sharpness back and leave it
       next = Math.min(1, this.resScale + (this.before < want * 0.6 ? 0.2 : 0.1))
       this.before = 0
@@ -673,8 +696,16 @@ export class Game {
     this.resScale = next
     // only the drawing size changes: shadows, traffic and materials are left alone so the switch itself is not felt
     this.renderer.setPixelRatio(pixelRatioFor(q, next))
+    this.post.setSamples(this.samples())
     this.streamer?.setQuality(q, this.reach())
     this.onResize()
+  }
+
+  /** edge samples per pixel: a 4K picture has fine edges already (and SMAA after it), and more samples there fill the video memory */
+  private samples() {
+    if (isTouch()) return 2
+    const r = this.renderer.getPixelRatio()
+    return innerWidth * innerHeight * r * r > 4.5e6 ? 2 : 4
   }
 
   applyQuality() {
@@ -682,13 +713,8 @@ export class Game {
     this.renderer.setPixelRatio(pixelRatioFor(q, this.resScale))
     this.renderer.shadowMap.enabled = q !== 'low'
     const touch = isTouch()
-    const sm = touch ? 1024 : q === 'high' || q === 'ultra' ? 4096 : 2048
-    if (this.sky.sun.shadow.mapSize.x !== sm) {
-      this.sky.sun.shadow.mapSize.set(sm, sm)
-      this.sky.sun.shadow.map?.dispose()
-      this.sky.sun.shadow.map = null
-    }
-    this.post.setSamples(touch ? 2 : q === 'ultra' ? 8 : 4)
+    this.sky.shadows.setQuality(q, touch)
+    this.post.setSamples(this.samples())
     this.overhaul?.applyQuality()
     this.streamer?.setQuality(q, this.reach())
     this.post.bloom.enabled = q !== 'low'
@@ -701,6 +727,7 @@ export class Game {
   // ---------- input ----------
   private onKey = (e: KeyboardEvent) => {
     if (e.repeat && !['KeyH'].includes(e.code)) return
+    if (e.target instanceof HTMLInputElement && e.target.type === 'text') return // typing a name or a room code
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(e.code)) e.preventDefault()
     this.keys.add(e.code)
     const mode = this.hud.mode
@@ -958,11 +985,24 @@ export class Game {
   private shopRoom(): ShopInterior | null {
     const s = this.inShop
     if (!s) return null
-    if (!this.shopRooms) {
-      this.shopRooms = buildShopInteriors()
-      for (const r of this.shopRooms.values()) this.scene.add(r.group)
+    if (!(INTERIOR_KINDS as string[]).includes(s.kind)) return null
+    const key = s.kind === 'mall' ? 'mall' : s.kind + '|' + s.n
+    let r = this.shopRooms.get(key)
+    if (!r) {
+      const br = brandFor(s.n, s.kind)
+      r = buildShopRoom(s.kind, { n: br.text ?? s.n, bg: s.bg ?? br.bg, fg: s.fg ?? br.fg, look: s.look })
+      this.scene.add(r.group)
+      this.shopRooms.set(key, r)
+      // rooms are quick to build: keep the last few, let the rest go
+      for (const [k, old] of this.shopRooms) {
+        if (this.shopRooms.size <= 5) break
+        if (k === 'mall' || k === key) continue
+        this.scene.remove(old.group)
+        old.group.traverse((q) => (q as THREE.Mesh).geometry?.dispose())
+        this.shopRooms.delete(k)
+      }
     }
-    return this.shopRooms.get(s.kind) ?? null
+    return r
   }
   private nearCounter() {
     const r = this.shopRoom()
@@ -994,7 +1034,7 @@ export class Game {
     }
     const h = this.peds.hero
     this.shopBack = { x: h.x, z: h.z, yaw: h.yaw }
-    for (const o of this.shopRooms!.values()) o.group.visible = o === r
+    for (const o of this.shopRooms.values()) o.group.visible = o === r
     this.peds.groundY = 0
     this.peds.moveHero(r.inX, r.inZ, Math.PI, 0)
     this.footYaw = Math.PI
@@ -1006,7 +1046,7 @@ export class Game {
   private leaveShop() {
     if (!this.inShop) return
     this.inShop = null
-    this.shopRooms?.forEach((o) => (o.group.visible = false))
+    this.shopRooms.forEach((o) => (o.group.visible = false))
     this.peds.groundY = null
     this.peds.moveHero(this.shopBack.x, this.shopBack.z, this.shopBack.yaw, 0)
     this.footYaw = this.shopBack.yaw
@@ -1318,7 +1358,12 @@ export class Game {
         best = s
       }
     }
-    return best
+    if (best) return best
+    // the chains under the apartment blocks
+    const st = this.world.street.at(h.x, h.z, 2.3)
+    if (!st) return null
+    const hd = this.nearHouseDoor()
+    return hd && Math.hypot(hd.x + hd.nx * 0.9 - h.x, hd.z + hd.nz * 0.9 - h.z) < st.d ? null : st.shop
   }
   private openShop(s: Shop) {
     this.shopOpen = s
@@ -1740,7 +1785,7 @@ export class Game {
     const litres = v.spec.tank - v.fuel
     const repair = 100 - v.hp
     const cost = Math.round(litres * 46 + repair * 5)
-    if (cost < 5) return this.notify('Depo dolu, araç sağlam')
+    if (cost < 5) return this.notify(this.player.spec.engineNote ? 'Depo dolu, araç sağlam' : 'Batarya dolu, araç sağlam')
     if (this.money < cost) {
       const ratio = this.money / cost
       v.fuel += litres * ratio
@@ -1751,7 +1796,7 @@ export class Game {
       this.money -= cost
       v.fuel = v.spec.tank
       v.hp = 100
-      this.notify(`${stop.name} · yakıt + onarım −₺${cost}`, 'good')
+      this.notify(`${stop.name} · ${this.player.spec.engineNote ? 'yakıt' : 'hızlı şarj'} + onarım −₺${cost}`, 'good')
     }
     v.dead = false
     v.burning = 0
@@ -1922,6 +1967,8 @@ export class Game {
     for (const p of D.districts ?? []) add(p.n + ' (ilçe)', 'town', p.x, p.z, 0)
     for (const p of D.places) add(p.n, 'place', p.x, p.z)
     for (const p of D.pois) add(p.n, p.k, p.x, p.z)
+    for (const p of this.world.shops) if (p.kind === 'fan') add(p.n, 'shop', p.x, p.z, 0)
+    if (this.world.home) add('Huzurlu Sokak No: 7 · Kaya Apartmanı', 'place', this.world.home.exitX, this.world.home.exitZ, 0)
     return out
   }
 
@@ -2238,6 +2285,7 @@ export class Game {
     // visuals
     this.ctx.wet = this.sky.rain > 0.15 ? 1 : 0
     this.syncVisuals(dt, playing || mode === 'menu')
+    this.multi.update(dt)
     this.updateCamera(dt, mode)
     this.world.props.update(dt, performance.now() / 1000, this.sky.night, this.camera.position.x, this.camera.position.z, () => undefined)
     this.world.plazaUpdate(this.sky.night)
@@ -2247,6 +2295,8 @@ export class Game {
     this.world.facades.radius = this.inShop || this.inHome ? 0 : { low: 70, medium: 110, high: 150, ultra: 150 }[this.settings.quality]
     this.world.facades.update(dt, this.onFoot ? this.peds.hero.x : v.x, this.onFoot ? this.peds.hero.z : v.z)
     this.world.doors.update(this.camera.position)
+    this.world.street.radius = this.settings.quality === 'low' ? 45 : 75
+    this.world.street.update(this.camera.position)
     this.world.kerbCars.radius = this.inShop || this.inHome ? 0 : { low: 55, medium: 100, high: 140, ultra: 200 }[this.settings.quality]
     this.world.kerbCars.update(this.camera.position)
     this.world.grass.radius = this.inShop || this.inHome ? 0 : { low: 14, medium: 30, high: 42, ultra: 56 }[this.settings.quality]
@@ -2260,6 +2310,7 @@ export class Game {
       this.smoke.update(dt, scale)
       this.updateDebris(dt)
       this.fire.update(dt, scale)
+      if (!this.inShop && !this.inHome) this.splashes.update(dt, this.camera.position, [this.player, ...this.parked, ...this.traffic.all().map((a) => a.v)], this.peds.crowd(), this.onFoot ? this.peds.hero : null, scale)
     }
     const g = this.post.grade.uniforms
     g.uSpeed.value = damp(g.uSpeed.value, this.settings.motionFx ? clamp((v.speed * 3.6 - 60) / 160, 0, 1) : 0, 3, dt)
@@ -2337,6 +2388,7 @@ export class Game {
       if (p.speed < 0.35) p.vx = p.vz = 0
     // collisions
     if (!this.onFoot) {
+      this.multi.collide(v)
       const before = v.impact
       this.world.kerbCars.collide(v)
       if (v.impact > before && v.impact > 4 && this.impactCool <= 0) {
@@ -2534,7 +2586,7 @@ export class Game {
     const stop = w.fuelStops.find((s) => Math.hypot(s.x - v.x, s.z - v.z) < 22)
     this.servicePrompt = !!stop && v.speed < 4
     if (v.fuel <= 0 && !this.hud.overlay) {
-      this.hud.prompt = 'Yakıt bitti! En yakın istasyona it ya da R ile düzelt'
+      this.hud.prompt = `${this.player.spec.engineNote ? 'Yakıt' : 'Batarya'} bitti! En yakın istasyona it ya da R ile düzelt`
     }
 
     // names
@@ -2699,9 +2751,13 @@ export class Game {
     }
   }
 
+  /** are the player's headlights on (switch, dusk or rain)? */
+  lampsOn() {
+    return this.lightsOn || (!this.onFoot && (this.sky.night > 0.25 || this.sky.rain > 0.5))
+  }
   private syncVisuals(dt: number, active: boolean) {
     const v = this.player
-    const lightsWanted = this.lightsOn || (!this.onFoot && (this.sky.night > 0.25 || this.sky.rain > 0.5))
+    const lightsWanted = this.lampsOn()
     v.setLights(lightsWanted && !(this.onFoot && v.dead), 1)
     this.lightsOn = this.lightsOn && true
     v.sync(dt, this.ctx, this.shake > 0.05 ? this.shake * 0.05 * this.suspK : 0)
@@ -2767,7 +2823,7 @@ export class Game {
     }
     if (this.inShop) {
       target.x = hero.x > SHOP_IN.x ? SHOP_IN.x - SHOP_IN.hw + 0.4 : SHOP_IN.x + SHOP_IN.hw - 0.4
-      target.z = SHOP_IN.z + SHOP_IN.hd - 0.25
+      target.z = SHOP_IN.z + SHOP_IN.hd - 0.75
       target.y = SHOP_IN.h - 0.35
       this.camPos.lerp(target, 1 - Math.exp(-12 * dt))
       cam.position.copy(this.camPos)
@@ -2857,7 +2913,7 @@ export class Game {
     this.footAudio(dt)
   }
   private footAudio(dt: number) {
-    this.audio.update({ rpm: 800, throttle: 0, speed: 0, slip: 0, rain: this.sky.rain, note: this.player.spec.engineNote, offroad: false, sirenGain: this.heat > 0 ? clamp(1 - this.sirenT / 260, 0, 1) : 0, radio: this.station, engineOn: false, scrape: 0 } as never, dt)
+    this.audio.update({ rpm: 800, throttle: 0, speed: 0, slip: 0, rain: this.sky.rain, cover: this.inShop || this.inHome ? 2 : 0, wet: 0, note: this.player.spec.engineNote, offroad: false, sirenGain: this.heat > 0 ? clamp(1 - this.sirenT / 260, 0, 1) : 0, radio: this.station, engineOn: false, scrape: 0 } as never, dt)
   }
 
   /** free-flying drone camera (null = off); used for aerial tours and trailers */
@@ -2865,6 +2921,12 @@ export class Game {
   private updateCamera(dt: number, mode: Hud['mode']) {
     const v = this.player
     const cam = this.camera
+    // from the driver's seat the wheel is an arm's length away; depth is reversed, so a close near plane costs no precision far off
+    const near = this.camMode === 1 && !this.onFoot && !this.drone && mode === 'play' ? 0.05 : 0.6
+    if (cam.near !== near) {
+      cam.near = near
+      cam.updateProjectionMatrix()
+    }
     if (this.drone) {
       const d = this.drone
       cam.position.set(d.x, d.y, d.z)
@@ -2904,9 +2966,8 @@ export class Game {
     {
       const inside = this.camMode === 1 && !this.onFoot
       const pm = this.player.model.paintMat
-      for (const sd of this.player.model.body.children) if (sd.name === 'mirror') sd.visible = !inside
-      pm.envMapIntensity = inside ? 0.12 : 1
-      pm.clearcoat = inside ? 0.1 : 1
+      pm.envMapIntensity = inside ? 0.7 : 1
+      pm.clearcoat = inside ? 0.6 : 1
     }
     // direction the camera wants to sit behind: blend heading with travel direction
     const vdx = v.vx,
@@ -2932,9 +2993,9 @@ export class Game {
       // interior view from the driver's eyes; follows body pitch and roll
       v.group.updateMatrixWorld(true)
       const eye = v.model.cockpit.eye.clone()
-      v.group.localToWorld(eye)
+      v.model.body.localToWorld(eye)
       cam.position.copy(eye)
-      const q = v.group.getWorldQuaternion(new THREE.Quaternion())
+      const q = v.model.body.getWorldQuaternion(new THREE.Quaternion())
       const yawL = this.orbit + back
       const dir = new THREE.Vector3(Math.sin(yawL), -0.05 - this.orbitPitch * 0.5, Math.cos(yawL)).normalize().applyQuaternion(q)
       cam.up.set(0, 1, 0).applyQuaternion(q)
@@ -2969,6 +3030,8 @@ export class Game {
         speed: v.speed,
         slip: v.slip,
         rain: this.sky.rain,
+        cover: this.camMode === 1 ? 1 : 0.3,
+        wet: shared.uWet.value,
         note: v.spec.engineNote,
         offroad: v.offroad,
         sirenGain: this.heat > 0 ? clamp(1 - this.sirenT / 260, 0, 1) : 0,
@@ -3004,7 +3067,7 @@ export class Game {
     h.carName = v.spec.name
     if (this.servicePrompt) {
       const cost = Math.round((v.spec.tank - v.fuel) * 46 + (100 - v.hp) * 5)
-      h.prompt = cost >= 5 ? `[F] Yakıt + onarım · ₺${cost}` : ''
+      h.prompt = cost >= 5 ? `[F] ${this.player.spec.engineNote ? 'Yakıt' : 'Hızlı şarj'} + onarım · ₺${cost}` : ''
     } else if (v.fuel > 0) h.prompt = ''
     h.foot = this.onFoot
     const cb = this.combat,
@@ -3018,7 +3081,7 @@ export class Game {
       const talker = this.shopOpen ? null : this.peds.nearestTalker(hr.x, hr.z, 2.7)
       const lt = this.nearLoot()
       const hd = this.inHome || this.inShop ? null : this.nearHouseDoor()
-      h.prompt = this.hud.sleeping ? '' : this.pick ? '[E] Pimi oturt' : this.job ? (lt ? `[E] ${lt.n} · al` : this.nearLeave() ? '[E] Sessizce çık' : 'Eşyaları topla · koşma, ses yapma') : this.inShop ? (this.shopOpen ? '' : this.nearCounter() ? (this.mallCounter() ? `[E] ${this.mallCounter()!.brand.n} · ${this.mallCounter()!.brand.role} ile alışveriş` : `[E] ${this.inShop.npc.role} ile alışveriş`) : this.nearShopDoor() ? '[E] Dışarı çık' : (this.inShop.kind === 'mall' ? 'Mağazalara gir, tezgâha yaklaş: alışveriş · çıkış kapısına yaklaş: çık' : 'Tezgâha yaklaş: alışveriş · kapıya yaklaş: çık')) : this.inHome ? (this.nearBed() ? '[E] Uyu · sabaha kadar' : this.nearLeave() ? '[E] Evden çık' : 'Yatağa yaklaş: uyu · kapıya yaklaş: çık') : this.nearHomeDoor() ? '[E] Evime gir · Kaya Apartmanı' : !this.shopOpen && !sh && this.nearCar() ? '[E] Araca bin' : !this.shopOpen && !sh && steal ? (steal.own ? `[E] ${steal.own.spec.name} · araca bin` : `[E] ${steal.kerb ? SPECS[steal.kerb.spec].name : steal.ai!.v.spec.name} · aracı çal`) : this.nearBusStop() && !this.shopOpen ? '[E] Otobüse bin · ₺5 · ' + this.nearBusStop()!.n : this.shopOpen ? '' : sh ? (sh.kind === 'mall' || sh.kind === 'fan' ? `[E] ${sh.n} · içeri gir` : `[E] ${sh.n} · ${sh.npc.role} ile konuş`) : hd && !talker && !this.nearCar() ? (hd.robbed ? 'Bu ev boşaltılmış' : '[E] Kilidi zorla · ev soy') : talker ? `[E] ${talker.name ?? 'Yayayla'} ile konuş` : this.nearCar() ? '[E] Araca bin' : !h.hero!.lock ? 'Nişan ve dövüş için ekrana tıkla' : ''
+      h.prompt = this.hud.sleeping ? '' : this.pick ? '[E] Pimi oturt' : this.job ? (lt ? `[E] ${lt.n} · al` : this.nearLeave() ? '[E] Sessizce çık' : 'Eşyaları topla · koşma, ses yapma') : this.inShop ? (this.shopOpen ? '' : this.nearCounter() ? (this.mallCounter() ? `[E] ${this.mallCounter()!.brand.n} · ${this.mallCounter()!.brand.role} ile alışveriş` : `[E] ${this.inShop.npc.role} ile alışveriş`) : this.nearShopDoor() ? '[E] Dışarı çık' : (this.inShop.kind === 'mall' ? 'Mağazalara gir, tezgâha yaklaş: alışveriş · çıkış kapısına yaklaş: çık' : 'Tezgâha yaklaş: alışveriş · kapıya yaklaş: çık')) : this.inHome ? (this.nearBed() ? '[E] Uyu · sabaha kadar' : this.nearLeave() ? '[E] Evden çık' : 'Yatağa yaklaş: uyu · kapıya yaklaş: çık') : this.nearHomeDoor() ? '[E] Evime gir · Kaya Apartmanı' : !this.shopOpen && !sh && this.nearCar() ? '[E] Araca bin' : !this.shopOpen && !sh && steal ? (steal.own ? `[E] ${steal.own.spec.name} · araca bin` : `[E] ${steal.kerb ? SPECS[steal.kerb.spec].name : steal.ai!.v.spec.name} · aracı çal`) : this.nearBusStop() && !this.shopOpen ? '[E] Otobüse bin · ₺5 · ' + this.nearBusStop()!.n : this.shopOpen ? '' : sh ? ((INTERIOR_KINDS as string[]).includes(sh.kind) ? `[E] ${sh.n} · içeri gir` : `[E] ${sh.n} · ${sh.npc.role} ile konuş`) : hd && !talker && !this.nearCar() ? (hd.robbed ? 'Bu ev boşaltılmış' : '[E] Kilidi zorla · ev soy') : talker ? `[E] ${talker.name ?? 'Yayayla'} ile konuş` : this.nearCar() ? '[E] Araca bin' : !h.hero!.lock ? 'Nişan ve dövüş için ekrana tıkla' : ''
     }
     else if (v.speed < 3 && !h.prompt && h.mode === 'play') h.prompt = '[E] Araçtan çık'
     h.mode = this.hud.mode
@@ -3059,7 +3122,8 @@ export class Game {
         ...this.world.shops.filter((s) => s.kind === 'fence').map((s) => ({ x: s.x, z: s.z, ch: 'E', col: '#5a5044', label: s.n })),
         ...this.world.plazas.filter((p) => this.world.shops.some((s) => s.kind === 'vendor' && Math.hypot(s.x - p.x, s.z - p.z) < p.r + 4)).map((p) => ({ x: p.x, z: p.z, ch: 'Y', col: '#c4742a', label: 'Yöresel lezzetler' })),
       ]
-    return this.thief ? [...this.pinList, { x: this.thief.at.x, z: this.thief.at.z, ch: '!', col: '#e0281e', label: 'Hırsız' }] : this.pinList
+    const pins = this.multi.hud.state === 'on' ? [...this.pinList, ...this.multi.pins()] : this.pinList
+    return this.thief ? [...pins, { x: this.thief.at.x, z: this.thief.at.z, ch: '!', col: '#e0281e', label: 'Hırsız' }] : pins
   }
   playerPos() {
     return { x: this.player.x, z: this.player.z }

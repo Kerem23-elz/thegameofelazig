@@ -3,8 +3,8 @@ import type { Heightfield } from './data'
 import type { BuildingIndex, RoadIndex } from './roadnet'
 import { Collector, plain } from './landmarkmodels'
 import { makeCanvas } from './util'
-import { kitPoster } from './kit'
-import { FAN_ITEMS, type Item, type ShopKind } from './shopdata'
+
+import { type Item, type ShopKind } from './shopdata'
 import type { Shop } from './shops'
 
 export const GUN_ITEMS: Item[] = [
@@ -31,12 +31,11 @@ interface Roadside {
   wall: string
   band: string
   ink: string
-  look: 'gun' | 'fan' | 'junk'
+  look: 'gun' | 'junk'
   targets: [string, number, number][]
 }
 const SETS: Roadside[] = [
   { id: 210000, sign: 'AV BAYİİ · SİLAH', kind: 'market', items: GUN_ITEMS, greet: ['Hoş geldin. Ne lazım?', 'Ruhsat işini sonra konuşuruz…', 'Yelek almadan çıkma derim.'], who: 'Hamit Usta', role: 'Av bayii', shirt: '#3d4a2c', wall: '#5b6a4c', band: '#20301f', ink: '#e8b93a', look: 'gun', targets: [['Merkez Av Bayii', 0, 0], ['Stadyum Av Bayii', -2300, 560], ['Harput Av Bayii', 2100, -2900], ['Sanayi Av Bayii', 2200, 700]] },
-  { id: 220000, sign: 'ELAZIĞSPOR STORE', kind: 'fan', items: FAN_ITEMS, who: 'Gakgoş Murat', role: 'Mağaza görevlisi', shirt: '#6d1429', wall: '#efe9dd', band: '#6d1429', ink: '#ffffff', look: 'fan', targets: [['Elazığspor Store · Stadyum', -2396, 498], ['Elazığspor Store · Merkez', -1005, -83]] },
   { id: 225000, sign: 'EMANETÇİ · 2. EL ALIM SATIM', kind: 'fence', who: 'Cemal Abi', role: 'Emanetçi', shirt: '#3a3a3a', wall: '#8d7f6c', band: '#2a2723', ink: '#e2c27a', look: 'junk', targets: [['Emanetçi Cemal', 700, 300]] },
 ]
 
@@ -101,8 +100,7 @@ export function buildGunShops(hf: Heightfield, roads: RoadIndex, bIndex: Buildin
           c.box(W, 0.12, 1.3, 0, 3.05, D / 2 + 0.6, plain(set.band), plain(set.band))
           c.add(new THREE.PlaneGeometry(W - 0.6, 1.0), signM, c.place(0, 3.68, D / 2 + 0.08))
           // crossed rifles in the window
-          if (set.look === 'fan') for (const [q2, v] of [-3.3, -1.9, 1.9, 3.3].entries()) c.add(new THREE.PlaneGeometry(1.25, 1.5), kitPoster(q2 % 3, false), c.place(v, 1.85, D / 2 + 0.1))
-          else if (set.look === 'junk') for (let q2 = 0; q2 < 8; q2++) c.box(0.5 + (q2 % 3) * 0.2, 0.35 + (q2 % 4) * 0.18, 0.4, -3.9 + (q2 > 3 ? 4.9 : 0) + (q2 % 4) * 0.8, 0.1, D / 2 + 0.5, plain(['#6b4a2f', '#8a8f94', '#3b4a5a', '#a0522d'][q2 % 4], 0.7), dark)
+          if (set.look === 'junk') for (let q2 = 0; q2 < 8; q2++) c.box(0.5 + (q2 % 3) * 0.2, 0.35 + (q2 % 4) * 0.18, 0.4, -3.9 + (q2 > 3 ? 4.9 : 0) + (q2 % 4) * 0.8, 0.1, D / 2 + 0.5, plain(['#6b4a2f', '#8a8f94', '#3b4a5a', '#a0522d'][q2 % 4], 0.7), dark)
           else for (const v of [-2.4, 2.6]) for (const t of [-0.6, 0.6]) c.add(new THREE.BoxGeometry(2.4, 0.1, 0.06), dark, c.place(v, 1.85, D / 2 + 0.1, 0, 0, t))
           const gg = new THREE.Group()
           c.build(gg)

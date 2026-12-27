@@ -7,9 +7,9 @@ const TILE = 500
 const CELL = 20
 
 const AREA_COLORS: Record<string, string> = {
-  water: '#2b6a8f',
+  water: '#3a5c62',
   plaza: '#cfc8b8',
-  river: '#2b6a8f',
+  river: '#41605f',
   park: '#4f7a35',
   pitch: '#4e9a45',
   forest: '#3f6a31',
@@ -185,7 +185,7 @@ export function buildTerrain(world: WorldData, hf: Heightfield): THREE.Group {
   const turf = turfTexture()
 
   const makeMat = (map: THREE.Texture) => {
-    const mat = new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: 1, metalness: 0 })
+    const mat = new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: 0.96, metalness: 0 })
     mat.userData.ov = 'terrain'
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uDetail = { value: detail }
@@ -435,7 +435,7 @@ function buildFarTerrain(world: WorldData, hf: Heightfield): THREE.Mesh {
   g.setAttribute('color', new THREE.BufferAttribute(col, 3))
   g.setIndex(idx)
   g.computeVertexNormals()
-  const farMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, flatShading: false })
+  const farMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, flatShading: false })
   farMat.userData.ov = 'terrain'
   const m = new THREE.Mesh(g, farMat)
   m.frustumCulled = false

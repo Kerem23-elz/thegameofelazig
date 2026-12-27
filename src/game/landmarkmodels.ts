@@ -1045,12 +1045,13 @@ export function buildLandmarkModels(targets: LMTarget[], hf: Heightfield): LMRes
         hi = Math.max(hi, y)
       }
     // on a slope the building stands on its high side with a retaining foundation below, so no wall is ever buried
-    const y0 = t.base !== undefined ? t.base : t.a === 'castle' ? hf.at(t.cx, t.cz) : hi - lo > 0.4 ? hi : lo
+    const ground = t.a === 'stadium' ? hf.at(t.cx, t.cz) + 0.1 : null
+    const y0 = ground !== null ? ground : t.base !== undefined ? t.base : t.a === 'castle' ? hf.at(t.cx, t.cz) : hi - lo > 0.4 ? hi : lo
     const ctx: Ctx = { c, W: t.w, L: t.l, rnd, name: t.n, hasFoot: t.hasFoot, hf, wx }
     build(ctx)
     if (!sig) addDetail(ctx, t.a)
     // foundation so the model never floats on a slope
-    if (t.base === undefined && t.a !== 'castle' && hi - lo > 0.4) c.box(t.w + 1.4, hi - lo + 1.6, t.l + 1.4, 0, -(hi - lo) - 1.4, 0, facadeMat('rubble', '#a39a86'), plain('#8f8a7e'))
+    if (t.base === undefined && t.a !== 'castle' && hi - lo > 0.4) c.box(t.w + 1.4, y0 - lo + 1.6, t.l + 1.4, 0, -(y0 - lo) - 1.4, 0, facadeMat('rubble', '#a39a86'), plain('#8f8a7e'))
     const g = new THREE.Group()
     c.build(g)
     g.position.set(t.cx, t.base !== undefined ? y0 : y0 - 0.15, t.cz)
