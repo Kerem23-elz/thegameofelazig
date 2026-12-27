@@ -19,6 +19,7 @@ const TRAFFIC_MIX: [string, number][] = [
   ['passat', 0.03],
   ['corolla', 0.04],
   ['golf', 0.02],
+  ['ioniq6', 0.02],
   ['murat', 0.03],
   ['ranger', 0.01],
   ['transit', 0.02],

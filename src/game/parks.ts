@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { poolWater } from '../graphics/water'
 import { mulberry, pointInPoly, polyCentroid, type Heightfield, type WorldData } from './data'
 import type { BuildingIndex, RoadIndex } from './roadnet'
 import { signMaterial } from './signage'
@@ -69,7 +70,7 @@ export function buildParks(data: WorldData, hf: Heightfield, roads: RoadIndex, b
   const wood = new THREE.MeshStandardMaterial({ color: '#7b5430', roughness: 0.8 })
   const metal = new THREE.MeshStandardMaterial({ color: '#2d3237', roughness: 0.5, metalness: 0.6 })
   const stoneMat = new THREE.MeshStandardMaterial({ color: '#bdb6a6', roughness: 0.75 })
-  const water = new THREE.MeshStandardMaterial({ color: '#3b86ad', roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.85 })
+  const water = poolWater()
   const lampMat = new THREE.MeshStandardMaterial({ color: '#fff3d4', emissive: new THREE.Color('#ffd9a0'), emissiveIntensity: 0.1 })
   const red = new THREE.MeshStandardMaterial({ color: '#c8402f', roughness: 0.6 })
   const yellow = new THREE.MeshStandardMaterial({ color: '#e8b830', roughness: 0.6 })

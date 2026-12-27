@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { poolWater } from '../graphics/water'
 import { pointInPoly, polyCentroid, type Heightfield, type WorldData } from './data'
 import { makeCanvas } from './util'
 import { signMaterial } from './signage'
@@ -33,7 +34,7 @@ function flagTexture() {
 const stone = new THREE.MeshStandardMaterial({ color: '#cfc6b4', roughness: 0.85 })
 const darkStone = new THREE.MeshStandardMaterial({ color: '#8f8a80', roughness: 0.9 })
 const metal = new THREE.MeshStandardMaterial({ color: '#c8cdd2', metalness: 0.8, roughness: 0.35 })
-const water = new THREE.MeshStandardMaterial({ color: '#3c8fb3', metalness: 0.6, roughness: 0.08, transparent: true, opacity: 0.85 })
+const water = poolWater()
 const grassM = new THREE.MeshStandardMaterial({ color: '#4e7d3a', roughness: 1 })
 const standM = new THREE.MeshStandardMaterial({ color: '#b6b9bd', roughness: 0.8, side: THREE.DoubleSide })
 const seatM = new THREE.MeshStandardMaterial({ color: '#c0262d', roughness: 0.7, side: THREE.DoubleSide })

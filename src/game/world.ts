@@ -1,5 +1,7 @@
 import { buildGunShops } from './gunshops'
 import { Balconies } from './balconies'
+import { buildBillboards, type Billboard } from './billboards'
+import { StreetShops } from './streetshops'
 import { MapillaryFacades } from './mapillaryFacades'
 import { KerbCars } from './kerbcars'
 import { Grass } from './grass'
@@ -46,6 +48,7 @@ export class World {
   lmUpdate: (night: number) => void = () => undefined
   lmCount = 0
   balconies!: Balconies
+  street!: StreetShops
   /** nearby house fronts modelled after street photos (Mapillary) */
   facades!: MapillaryFacades
   kerbCars!: KerbCars
@@ -53,6 +56,7 @@ export class World {
   doors!: HouseDoors
   /** round obstacles on the squares (food stalls) */
   solids: { x: number; z: number; r: number }[] = []
+  billboards: Billboard[] = []
   shops: Shop[] = []
   home: HomeInfo | null = null
   garageExits = new Map<number, { x: number; z: number; psi: number }>()
@@ -118,11 +122,8 @@ export class World {
       sh.update(n, x, z)
       ga.update(n, x, z)
     }
-    w.home = buildHome(data, w.hf, w.roadIndex, w.bIndex, gp.plans)
-    if (w.home) {
-      w.group.add(w.home.group)
-      w.group.add(w.home.interior)
-    }
+    w.home = buildHome(lmTargets.find((t) => t.n === 'Kaya Apartmanı'))
+    if (w.home) w.group.add(w.home.interior)
     const skipB = replacedBuildings(lmTargets)
     data.buildings.forEach((bd, i) => {
       if (w.hf.inLake(bd.p[0], bd.p[1], 40)) skipB.add(i)
@@ -141,6 +142,8 @@ export class World {
     w.heights = b.heights
     w.balconies = new Balconies(b.apts, w.bIndex)
     w.group.add(w.balconies.group)
+    w.street = new StreetShops(b.shopWalls, w.hf, w.bIndex)
+    w.group.add(w.street.group)
     w.facades = new MapillaryFacades(data, skipB, data.buildings, b.heights, w.hf, w.roadIndex, w.bIndex, w.balconies)
     w.group.add(w.facades.group)
 
@@ -198,7 +201,29 @@ export class World {
     w.group.add(lm.group)
     w.flags = lm.flags
 
+    const bb = buildBillboards(
+      data,
+      w.hf,
+      w.roadIndex,
+      w.bIndex,
+      [
+        ...lmTargets.map((t) => ({ x: t.x, z: t.z, r: Math.hypot(t.w, t.l) / 2 })),
+        ...w.plazas.map((t) => ({ x: t.x, z: t.z, r: t.r })),
+        ...gp.plans.map((t) => ({ x: t.x, z: t.z, r: Math.hypot(t.w, t.d) / 2 })),
+        ...w.busStops.map((t) => ({ x: t.x, z: t.z, r: 3 })),
+        ...w.shops.map((t) => ({ x: t.x, z: t.z, r: 4 })),
+        ...w.fuelStops.map((t) => ({ x: t.x, z: t.z, r: 14 })),
+      ],
+      w.home ? { x: w.home.doorX, z: w.home.doorZ } : null,
+    )
+    w.group.add(bb.group)
+    w.billboards = bb.list
+    w.solids = w.solids.concat(bb.solids)
+
+    // shops with a modelled front keep their piece of wall to themselves
+    for (const s of w.shops) if (!s.poly) w.street.block(s.x, s.z, 7)
     w.doors = new HouseDoors(b.apts, w.hf, w.roadIndex, w.bIndex, [...w.shops, ...(w.home ? [{ x: w.home.doorX, z: w.home.doorZ }] : [])])
+    w.doors.onDoor = (x, z) => w.street.block(x, z, 4.6)
     w.group.add(w.doors.group)
     w.facades.doors = w.doors
     w.facades.taken = [...w.shops, ...(w.home ? [{ x: w.home.doorX, z: w.home.doorZ }] : [])]
@@ -210,6 +235,7 @@ export class World {
       ...w.busStops.map((p): [number, number, number] => [p.x, p.z, 3]),
       ...w.shops.map((p): [number, number, number] => [p.x, p.z, 2.5]),
       ...lmTargets.map((p): [number, number, number] => [p.x, p.z, Math.hypot(p.w, p.l) / 2]),
+      ...bb.solids.map((p): [number, number, number] => [p.x, p.z, 0.6]),
     ]
     const dg = new Map<string, [number, number, number][]>()
     for (const d of discs)

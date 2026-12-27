@@ -1,6 +1,7 @@
 // Hand-modelled "signature" buildings: 50 real Elazığ landmarks, each with its own silhouette,
 // materials and details (based on photos / architectural descriptions of the real places).
 import * as THREE from 'three'
+import { poolWater } from '../graphics/water'
 import { mulberry } from './data'
 import { shared } from './shared'
 import { cardFoliage } from './props'
@@ -972,7 +973,7 @@ const mkWater = (color: string, opacity: number, rough: number, metal: number) =
   let m: THREE.MeshStandardMaterial | null = null
   return () => (m ??= new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, transparent: true, opacity, side: THREE.DoubleSide }))
 }
-const waterMat = mkWater('#4f9fc4', 0.88, 0.06, 0.3)
+const waterMat = () => poolWater('#1c5260', 0.86)
 const foamMat = mkWater('#f4fbff', 0.8, 0.9, 0)
 const sheetMat = mkWater('#e4f3fa', 0.78, 0.2, 0.1)
 const wood = () => plain('#7a5a3a', 0.85)
@@ -1531,7 +1532,7 @@ const SIGS: SigDef[] = [
   { re: /^Karşıyaka Camii$/i, fn: (k) => MM(k, { wall: '#e3d3ae', dome: 'grey', minarets: 2, minH: 32, semis: true, stripe: '#8a949b' }) },
   // --- apartment blocks modelled by hand from street photos ---
   // ponytail: the street is not named on OpenStreetMap, so this footprint is a stand-in; change x/z once the real spot is known
-  { re: /^Huzurlu Sokak No: 7$/, fn: huzurlu7, extra: { n: 'Huzurlu Sokak No: 7', a: 'apartment', x: -4088, z: 1141 } },
+  { re: /^Kaya Apartmanı$/, fn: huzurlu7, extra: { n: 'Kaya Apartmanı', a: 'apartment', x: -4088, z: 1141 } },
   // --- fun ---
   { re: /^Lunapark Dönme Dolap$/, fn: ferris, w: 22, l: 16, extra: { n: 'Lunapark Dönme Dolap', a: 'monument', x: 487, z: -590 } },
 ]

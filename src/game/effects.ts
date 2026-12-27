@@ -20,6 +20,8 @@ export class Particles {
   constructor(
     private max: number,
     additive: boolean,
+    /** keep particles solid close to the lens (water drops); smoke fades out there */
+    near = false,
   ) {
     this.pos = new Float32Array(max * 3)
     this.col = new Float32Array(max * 4)
@@ -41,7 +43,7 @@ export class Particles {
       uniforms: { uScale: { value: 800 }, uNight: shared.uNight },
       vertexShader: `
         attribute vec4 aColor; attribute float aSize; uniform float uScale; varying vec4 vC;
-        void main(){ vC = aColor; vec4 mv = modelViewMatrix * vec4(position,1.0); vC.a *= smoothstep(2.5, 9.0, -mv.z); gl_PointSize = min(aSize * uScale / max(0.1, -mv.z), 260.0); gl_Position = projectionMatrix * mv; }`,
+        void main(){ vC = aColor; vec4 mv = modelViewMatrix * vec4(position,1.0); vC.a *= smoothstep(${near ? '0.3, 1.2' : '2.5, 9.0'}, -mv.z); gl_PointSize = min(aSize * uScale / max(0.1, -mv.z), 260.0); gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `
         varying vec4 vC; uniform float uNight;
         void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; float a = smoothstep(1.0, 0.15, d) * vC.a; if (a < 0.004) discard; gl_FragColor = vec4(vC.rgb, a); }`,

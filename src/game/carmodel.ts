@@ -32,7 +32,7 @@ export interface CarSpec {
 }
 
 /** Cars the player can choose in the menu and buy in the garages (same list in both). */
-export const PLAYER_CARS = ['sahin', 'egea', 'marti', 'mustang', 'hilux', 'murat', 'passat', 'corolla', 'golf', 'megane', 'm3', 'camaro', 'gtr', 'ranger', 'transit']
+export const PLAYER_CARS = ['sahin', 'egea', 'marti', 'mustang', 'hilux', 'murat', 'passat', 'corolla', 'golf', 'megane', 'm3', 'camaro', 'gtr', 'ranger', 'transit', 'ioniq6']
 
 export const SPECS: Record<string, CarSpec> = {
   sahin: { id: 'sahin', name: 'Tofaş Şahin', kind: 'sedan', length: 4.26, width: 1.65, height: 1.38, wheelbase: 2.55, wheelR: 0.3, mass: 1060, torque: 135, redline: 6200, peakRpm: 3600, gears: [3.75, 2.3, 1.49, 1.0], final: 4.1, drive: 'rwd', steerMax: 0.56, grip: 1.0, brake: 0.95, cd: 0.78, tank: 48, color: '#f2f0ea', engineNote: 1 },
@@ -50,6 +50,7 @@ export const SPECS: Record<string, CarSpec> = {
   ranger: { id: 'ranger', name: 'Ford Ranger', kind: 'pickup', length: 5.37, width: 1.87, height: 1.85, wheelbase: 3.22, wheelR: 0.38, mass: 2200, torque: 500, redline: 5000, peakRpm: 2000, gears: [3.6, 2.1, 1.45, 1.1, 0.9, 0.75], final: 3.9, drive: 'awd', steerMax: 0.52, grip: 1.02, brake: 0.98, cd: 1.1, tank: 80, color: '#d8d8d4', engineNote: 1.25 },
   transit: { id: 'transit', name: 'Ford Transit', kind: 'van', length: 5.53, width: 2.06, height: 2.1, wheelbase: 3.3, wheelR: 0.34, mass: 2300, torque: 385, redline: 5200, peakRpm: 2200, gears: [4.2, 2.4, 1.55, 1.0, 0.8], final: 4, drive: 'rwd', steerMax: 0.5, grip: 0.98, brake: 0.9, cd: 1.4, tank: 80, color: '#f2f2f2', engineNote: 1.1 },
   marti: { id: 'marti', name: 'Martı TAG Taksi', kind: 'taxi', length: 4.6, width: 1.8, height: 1.46, wheelbase: 2.68, wheelR: 0.32, mass: 1300, torque: 230, redline: 6400, peakRpm: 3800, gears: [3.6, 2.0, 1.36, 1.03, 0.83, 0.7], final: 3.65, drive: 'fwd', steerMax: 0.58, grip: 1.08, brake: 1.05, cd: 0.7, tank: 55, color: '#13b5a5', engineNote: 1 },
+  ioniq6: { id: 'ioniq6', name: 'Hyundai Ioniq 6', kind: 'sedan', length: 4.86, width: 1.88, height: 1.495, wheelbase: 2.95, wheelR: 0.35, mass: 2050, torque: 605, redline: 15000, peakRpm: 5200, gears: [1], final: 10.65, drive: 'awd', steerMax: 0.55, grip: 1.24, brake: 1.15, cd: 0.42, tank: 77, color: '#2b5876', engineNote: 0 },
   // traffic / services
   clio: { id: 'clio', name: 'Renault Clio', kind: 'hatch', length: 4.05, width: 1.73, height: 1.44, wheelbase: 2.58, wheelR: 0.3, mass: 1080, torque: 160, redline: 6200, peakRpm: 3600, gears: [3.7, 2.1, 1.4, 1.05, 0.85], final: 3.9, drive: 'fwd', steerMax: 0.58, grip: 1.05, brake: 1.0, cd: 0.68, tank: 45, color: '#d9d9d9', engineNote: 1 },
   doblo: { id: 'doblo', name: 'Fiat Doblo', kind: 'van', length: 4.4, width: 1.83, height: 1.85, wheelbase: 2.75, wheelR: 0.31, mass: 1450, torque: 200, redline: 5600, peakRpm: 2800, gears: [3.8, 2.1, 1.4, 1.0, 0.8], final: 4.1, drive: 'fwd', steerMax: 0.55, grip: 1.0, brake: 0.95, cd: 1.05, tank: 50, color: '#e8e8e6', engineNote: 1 },
@@ -251,7 +252,7 @@ function loft(st: Station[], n: number, pickMat: (v: number, slope: number) => n
 let LOD = 1
 
 /** Passenger cell: windows, painted pillars and roof all lie on one smooth surface. Groups: paint, glass, black trim. */
-function greenhouse(cab: [number, number][], belt: number, W: number, coupe: boolean): THREE.BufferGeometry {
+function greenhouse(cab: [number, number][], belt: number, W: number, coupe: boolean, profile = cab): THREE.BufferGeometry {
   const [zA0, zA1, zB0, zB1] = cab.map((p) => p[0])
   const N = LOD ? 56 : 36
   const bz = zA0 + (zB1 - zA0) * (coupe ? 0.44 : 0.5)
@@ -263,7 +264,7 @@ function greenhouse(cab: [number, number][], belt: number, W: number, coupe: boo
   const zl = [...zs].sort((a, b) => a - b)
   const top = (z: number) => {
     let sum = 0
-    for (let k = -3; k <= 3; k++) sum += polyY(cab, Math.max(zA0 + 0.001, Math.min(zB1 - 0.001, z + k * 0.045)))?.[1] ?? belt
+    for (let k = -3; k <= 3; k++) sum += polyY(profile, Math.max(zA0 + 0.001, Math.min(zB1 - 0.001, z + k * 0.045)))?.[1] ?? belt
     return sum / 7
   }
   const e = 0.4
@@ -435,6 +436,7 @@ const THEMES: Record<string, Theme> = {
   gtr: { dash: '#15161a', dashTop: '#0b0c0e', seat: '#a01c1c', liner: '#1a1a1c', carpet: '#0f0f10', accent: '#c9ccd1', needle: '#ff2a2a' },
   hilux: { dash: '#3a3d36', dashTop: '#25271f', seat: '#5a5d52', liner: '#bdbcab', carpet: '#2c2c26', accent: '#8a8d80', needle: '#ff7a1a' },
   ranger: { dash: '#2e3135', dashTop: '#1a1c1f', seat: '#43474d', liner: '#c4c4c0', carpet: '#232426', accent: '#3a6ea8', needle: '#ff6a1a' },
+  ioniq6: { dash: '#3c4247', dashTop: '#1f2326', seat: '#a9aba6', liner: '#d9dad6', carpet: '#2a2c2e', accent: '#4fd3e6', needle: '#4fd3e6' },
   transit: { dash: '#3a3d42', dashTop: '#24262a', seat: '#4a4d52', liner: '#d0d0cc', carpet: '#2a2a2a', accent: '#2b5fa8', needle: '#ff7a1a' },
 }
 const SPORTY = new Set(['m3', 'gtr', 'golf', 'megane', 'camaro', 'mustang'])
@@ -714,9 +716,10 @@ export function buildCarModel(spec: CarSpec, color?: string, withLights = false,
   const paintMat = paint(color ?? spec.color)
   const k = spec.kind
   const boxy = k === 'van' || k === 'bus'
-  const belt = boxy ? 0.78 : k === 'coupe' ? 0.78 : k === 'pickup' ? 1.02 : 0.74 * (H / 1.45)
-  const noseH = boxy ? H * 0.5 : k === 'coupe' ? 0.76 : k === 'pickup' ? 1.08 : belt - 0.04
-  const tailH = k === 'pickup' ? 1.05 : k === 'coupe' ? 0.9 : k === 'hatch' ? belt + 0.1 : belt + 0.02
+  const ev = spec.id === 'ioniq6'
+  const belt = ev ? 0.85 : boxy ? 0.78 : k === 'coupe' ? 0.78 : k === 'pickup' ? 1.02 : 0.74 * (H / 1.45)
+  const noseH = ev ? 0.66 : boxy ? H * 0.5 : k === 'coupe' ? 0.76 : k === 'pickup' ? 1.08 : belt - 0.04
+  const tailH = ev ? 0.96 : k === 'pickup' ? 1.05 : k === 'coupe' ? 0.9 : k === 'hatch' ? belt + 0.1 : belt + 0.02
   const front = L / 2,
     rear = -L / 2
   const gc = 0.26
@@ -724,6 +727,7 @@ export function buildCarModel(spec: CarSpec, color?: string, withLights = false,
   // lower body
   let lower: [number, number][]
   let cab: [number, number][]
+  let roofline: [number, number][] | undefined
   if (k === 'bus') {
     lower = [
       [rear, 0.5],
@@ -793,6 +797,36 @@ export function buildCarModel(spec: CarSpec, color?: string, withLights = false,
       [front - L * 0.37, H],
       [front - L * 0.225, belt],
     ]
+  } else if (ev) {
+    // streamliner: low rounded nose, one arch from the bonnet to a ducktail
+    lower = [
+      [rear + 0.12, gc],
+      [rear, 0.5],
+      [rear, tailH],
+      [rear + 0.7, tailH],
+      [0.4, belt],
+      [front - 0.95, belt - 0.015],
+      [front - 0.4, 0.765],
+      [front, noseH],
+      [front, 0.42],
+      [front - 0.12, gc],
+    ]
+    cab = [
+      [rear + 0.3, belt],
+      [-0.5, H],
+      [0.66, H],
+      [1.62, belt],
+    ]
+    roofline = []
+    const zp = 0.3,
+      za = cab[0][0],
+      zb = cab[3][0],
+      hh = H - belt
+    for (let i = 0; i <= 24; i++) {
+      const z = za + ((zb - za) * i) / 24
+      const d = z < zp ? ((zp - z) / (zp - za)) ** 2 : ((z - zp) / (zb - zp)) ** 1.85
+      roofline.push([z, belt + hh * (1 - d)])
+    }
   } else {
     // sedan / taxi / police
     lower = [
@@ -949,7 +983,7 @@ export function buildCarModel(spec: CarSpec, color?: string, withLights = false,
   const noseTop = lowerSt[lowerSt.length - 1].yt,
     tailTop = lowerSt[0].yt
   if (cab.length) {
-    const cabMesh = new THREE.Mesh(greenhouse(cab, belt, W, k === 'coupe'), [paintMat, glassMat, trimMat])
+    const cabMesh = new THREE.Mesh(greenhouse(cab, belt, W, k === 'coupe', roofline), [paintMat, glassMat, trimMat])
     cabMesh.castShadow = true
     body.add(cabMesh)
   } else {
@@ -984,7 +1018,7 @@ export function buildCarModel(spec: CarSpec, color?: string, withLights = false,
   const headMat = headMatTpl.clone()
   const brakeMat = new THREE.MeshStandardMaterial({ color: '#7a0808', emissive: new THREE.Color('#ff1010'), emissiveIntensity: 0.25, roughness: 0.15 })
   const bumper = (dir: number) => {
-    const g = new THREE.BoxGeometry(W * (classic ? 0.97 : 0.945), classic ? 0.13 : 0.24, 0.13, 18, 4, 1)
+    const g = new THREE.BoxGeometry(W * (classic ? 0.97 : ev ? 0.86 : 0.945), classic ? 0.13 : 0.24, 0.13, 18, 4, 1)
     const p = g.attributes.position as THREE.BufferAttribute
     const y0 = classic ? 0.42 : 0.4
     for (let i = 0; i < p.count; i++) {
@@ -1006,6 +1040,7 @@ export function buildCarModel(spec: CarSpec, color?: string, withLights = false,
   {
     const yL = noseTop - 0.035,
       wl = W * 0.425
+    if (!ev) {
     // grille between the lamps, lower air intake
     facePatch(1, -W * 0.25, W * 0.25, [yL - 0.13, yL - 0.02], [yL - 0.13, yL - 0.02], 0.006, trimMat, 8)
     for (let i = 0; i < 4; i++) facePatch(1, -W * 0.24, W * 0.24, [yL - 0.118 + i * 0.026, yL - 0.112 + i * 0.026], [yL - 0.118 + i * 0.026, yL - 0.112 + i * 0.026], 0.014, chromeMat, 30)
@@ -1014,10 +1049,36 @@ export function buildCarModel(spec: CarSpec, color?: string, withLights = false,
       for (const sx of [-1, 1]) facePatch(1, sx * W * 0.33, sx * W * 0.42, [0.32, 0.42], [0.34, 0.42], 0.05, trimMat, 5)
       facePatch(-1, -W * 0.36, W * 0.36, [0.27, 0.34], [0.27, 0.34], 0.05, trimMat, 8)
     }
+    } else {
+      // no grille on an electric car: a closed nose, a low cooling slot and upright air curtains in the corners
+      facePatch(1, -W * 0.36, W * 0.36, [0.3, 0.385], [0.3, 0.385], 0.052, glossBlack, 7)
+      facePatch(-1, -W * 0.38, W * 0.38, [0.27, 0.4], [0.27, 0.4], 0.05, glossBlack, 8)
+      for (const sx of [-1, 1]) facePatch(1, sx * W * 0.375, sx * W * 0.425, [0.34, 0.54], [0.36, 0.56], 0.03, glossBlack, 5)
+    }
     const badge = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.02, 20).rotateX(Math.PI / 2), chromeMat)
     badge.position.set(0, yL - 0.07, front + 0.012)
     body.add(badge)
     for (const sx of [-1, 1]) {
+      if (ev) {
+        // parametric pixels: slim lamps of small squares, and a line of them across the tail
+        facePatch(1, sx * W * 0.255, sx * W * 0.43, [yL - 0.12, yL - 0.02], [yL - 0.105, yL + 0.0], 0.008, glossBlack, 9)
+        for (let r = 0; r < 2; r++)
+          for (let q = 0; q < 6; q++) {
+            const x0 = sx * W * (0.265 + q * 0.026),
+              y0 = yL - 0.108 + r * 0.044 + q * 0.003
+            facePatch(1, x0, x0 + sx * W * 0.019, [y0, y0 + 0.032], [y0, y0 + 0.032], 0.016, headMat, 30)
+          }
+        for (let q = 0; q < 4; q++) facePatch(1, sx * W * 0.388, sx * W * 0.41, [0.37 + q * 0.042, 0.4 + q * 0.042], [0.37 + q * 0.042, 0.4 + q * 0.042], 0.04, headMat, 30)
+        const yT = tailTop - 0.05
+        if (sx > 0) facePatch(-1, -W * 0.435, W * 0.435, [yT - 0.12, yT - 0.008], [yT - 0.12, yT - 0.008], 0.008, glossBlack, 40)
+        for (let r = 0; r < 2; r++)
+          for (let q = 0; q < 14; q++) {
+            const x0 = sx * W * (0.008 + q * 0.0298),
+              y0 = yT - 0.106 + r * 0.043
+            facePatch(-1, x0, x0 + sx * W * 0.022, [y0, y0 + 0.032], [y0, y0 + 0.032], 0.016, brakeMat, 30)
+          }
+        sideStrip(sx, rear + 0.02, rear + 0.12, yT - 0.11, yT - 0.03, 0.006, brakeMat)
+      } else {
       const a = sx * W * 0.265,
         b = sx * wl
       facePatch(1, a, b, [yL - 0.12, yL - 0.02], classic ? [yL - 0.12, yL - 0.02] : [yL - 0.115, yL + 0.012], 0.008, glossBlack, classic ? 12 : 5)
@@ -1034,6 +1095,7 @@ export function buildCarModel(spec: CarSpec, color?: string, withLights = false,
       facePatch(-1, sx * W * inner, sx * wl, k === 'pickup' ? [yT - 0.3, yT] : [yT - 0.12, yT - 0.01], k === 'pickup' ? [yT - 0.3, yT] : [yT - 0.15, yT], 0.008, brakeMat, 8)
       sideStrip(sx, rear + 0.02, rear + (classic ? 0.06 : 0.2), yT - (k === 'pickup' ? 0.28 : 0.13), yT - 0.02, 0.006, brakeMat)
       if (!classic) facePatch(-1, sx * W * (inner + 0.02), sx * W * 0.4, [yT - 0.072, yT - 0.06], [yT - 0.08, yT - 0.066], 0.014, glossBlack, 20)
+      }
       // door mirrors
       const mg = new THREE.SphereGeometry(1, 12, 8).scale(0.085, 0.055, 0.045)
       const mirror = new THREE.Mesh(mg, paintMat)
@@ -1041,7 +1103,7 @@ export function buildCarModel(spec: CarSpec, color?: string, withLights = false,
       mirror.name = 'mirror'
       body.add(mirror)
     }
-    if (!classic && k !== 'pickup') facePatch(-1, -W * 0.2, W * 0.2, [tailTop - 0.12, tailTop - 0.105], [tailTop - 0.12, tailTop - 0.105], 0.01, chromeMat, 20)
+    if (!classic && !ev && k !== 'pickup') facePatch(-1, -W * 0.2, W * 0.2, [tailTop - 0.12, tailTop - 0.105], [tailTop - 0.12, tailTop - 0.105], 0.01, chromeMat, 20)
   }
   const pl = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.125), new THREE.MeshStandardMaterial({ map: plate(Math.floor(Math.random() * 10)), roughness: 0.5 }))
   pl.position.set(0, 0.45, rear - 0.052)
@@ -1081,7 +1143,7 @@ export function buildCarModel(spec: CarSpec, color?: string, withLights = false,
         for (let i = 0; i < cuts.length - 1; i++) sideStrip(sx, cuts[i] + 0.08, cuts[i] + 0.24, belt - 0.16, belt - 0.133, 0.016, classic ? chromeMat : paintMat)
         if (classic) sideStrip(sx, rear + 0.35, front - 0.35, belt - 0.22, belt - 0.2, 0.008, chromeMat)
       }
-      const tips = k === 'coupe' ? [0.3, 0.36] : sx > 0 ? [0.3] : []
+      const tips = ev ? [] : k === 'coupe' ? [0.3, 0.36] : sx > 0 ? [0.3] : []
       for (const f of tips) {
         const ex = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.16, 14, 1, true).rotateX(Math.PI / 2), chromeMat)
         ex.position.set(sx * W * f, 0.27, rear + 0.03)
@@ -1116,7 +1178,7 @@ export function buildCarModel(spec: CarSpec, color?: string, withLights = false,
       const bar = new THREE.Mesh(new THREE.TorusGeometry(W * 0.42, 0.03, 6, 16, Math.PI), chromeMat)
       bar.position.set(0, tailH + 0.06, rear + L * 0.38)
       body.add(bar)
-    } else if (k === 'sedan' || k === 'taxi') {
+    } else if ((k === 'sedan' || k === 'taxi') && !ev) {
       add(W * 0.5, 0.012, 0.012, chromeMat, 0, tailH + 0.005, rear + 0.5)
       for (const sx of [-1, 1]) add(0.02, 0.03, 0.12, chromeMat, sx * (W * 0.46), belt + 0.01, front - 0.62)
     }
@@ -1150,7 +1212,16 @@ export function buildCarModel(spec: CarSpec, color?: string, withLights = false,
     const id = spec.id
     const fz = front + 0.005
     const stripeCol = std(id === 'camaro' ? '#101010' : '#f4f4f4', 0.4, 0.2)
-    if (id === 'm3') {
+    if (ev) {
+      // ducktail lip, sills and rear diffuser fins in black, flush door handles
+      add3(W * 0.76, 0.028, 0.26, paintMat, 0, tailH + 0.035, rear + 0.2, 0.2)
+      add3(W * 0.7, 0.012, 0.06, blk, 0, tailH + 0.066, rear + 0.09, 0.2)
+      for (const x of [-0.36, -0.12, 0.12, 0.36]) add3(0.02, 0.1, 0.2, blk, x, 0.29, rear + 0.1)
+      for (const sx of [-1, 1]) {
+        sideStrip(sx, -0.95, 0.95, 0.3, 0.42, 0.008, blk)
+        sideStrip(sx, -0.95, 0.95, 0.42, 0.428, 0.012, chr)
+      }
+    } else if (id === 'm3') {
       for (const sx of [-1, 1]) facePatch(1, sx * 0.02, sx * 0.24, [noseTop - 0.2, noseTop - 0.04], [noseTop - 0.18, noseTop - 0.04], 0.02, blk, 5)
     } else if (id === 'gtr') {
       for (const sx of [-1, 1]) add3(0.2, 0.012, 0.5, blk, sx * 0.35, noseH + 0.01, front - 0.9)
@@ -1278,7 +1349,7 @@ export function buildCarModel(spec: CarSpec, color?: string, withLights = false,
       disc.position.x = -sx * 0.01
       spin.add(disc)
       const nSp = k === 'coupe' ? 10 : k === 'bus' ? 8 : classic ? 12 : 5
-      const wS = nSp > 6 ? 0.1 : 0.2
+      const wS = ev ? 0.42 : nSp > 6 ? 0.1 : 0.2 // the electric car has broad aero blades
       for (let s = 0; s < nSp; s++) {
         const g = new THREE.BoxGeometry(0.03, R * wS, R * 0.58, 1, 1, 2)
         const p = g.attributes.position as THREE.BufferAttribute
@@ -1339,6 +1410,11 @@ export function buildCarModel(spec: CarSpec, color?: string, withLights = false,
     const acc = new THREE.MeshStandardMaterial({ color: theme.accent, roughness: 0.35, metalness: 0.6 })
     box(cabinW * 0.86, 0.014, 0.012, acc, 0, dashTop - 0.2, dashBackZ - 0.008)
     box(0.012, 0.1, 0.012, acc, 0.0, dashTop - 0.09, dashBackZ - 0.008)
+  }
+  if (ev) {
+    // two joined 12 inch displays
+    box(0.66, 0.17, 0.014, cabinMats.dashTop, 0.08, dashTop + 0.1, dashBackZ + 0.03, -0.1)
+    box(0.3, 0.14, 0.004, new THREE.MeshBasicMaterial({ color: '#16384f', toneMapped: false }), -0.08, dashTop + 0.1, dashBackZ + 0.02, -0.1)
   }
   // centre stack: screen-less radio + vents, console between the seats
   box(0.2, 0.12, 0.04, cabinMats.dashTop, 0, dashTop - 0.12, dashBackZ - 0.005)

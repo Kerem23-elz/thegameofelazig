@@ -32,6 +32,10 @@ export interface Shop {
   /** mall counters: brand catalog and greetings replace the per-kind defaults */
   items?: import('./shopdata').Item[]
   greet?: string[]
+  /** chain under an apartment block: fittings and colours of its room */
+  look?: import('./chains').Chain['look']
+  bg?: string
+  fg?: string
   /** footprint: the door counts anywhere along its walls (shopping malls) */
   poly?: number[]
 }

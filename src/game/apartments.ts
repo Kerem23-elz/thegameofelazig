@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { surface } from '../graphics/surfaces'
 import { cardFoliage } from './props'
+import { signMaterial } from './signage'
 import { Collector, nightMats, plain, type Ctx } from './landmarkmodels'
 
 const TILE = 1.6 // metres covered by one surface texture
@@ -119,7 +120,7 @@ function hipRoof(c: Collector, m: THREE.Material, W: number, L: number, y: numbe
 }
 
 /**
- * Huzurlu Sokak No: 7. Eight storeys over a terracotta basement; off-white plaster, brown timber windows in terracotta
+ * Kaya Apartmanı (Huzurlu Sokak No: 7), the player's home. Eight storeys over a terracotta basement; off-white plaster, brown timber windows in terracotta
  * reveals, stepped corner blocks, and a half-round glass stair tower with an arched head under a wide terracotta eave.
  * The street front follows the photo window by window. Sides, back and roof are not in the photo: they continue its rhythm.
  */
@@ -314,6 +315,8 @@ export function huzurlu7(k: Ctx) {
     for (let b = -2; b <= 2; b++) block(c, iron, x + b * 0.13 - 0.01, x + b * 0.13 + 0.01, BASE + 0.35, BASE + 1.4, F + 0.115, F + 0.135)
   }
   for (const x of [-0.07, 0.04]) block(c, steel, x, x + 0.03, BASE + 0.62, BASE + 0.95, F + 0.13, F + 0.17)
+  // name plate over the door
+  c.add(new THREE.PlaneGeometry(2.1, 0.42), signMaterial('Kaya Apartmanı', 'home'), new THREE.Matrix4().makeTranslation(0, BASE + 1.83, F + 0.05))
   const rail = (x0: number, y0: number, x1: number, y1: number, z: number) => {
     const n = Math.max(1, Math.round((x1 - x0) / 0.14))
     for (let i = 0; i <= n; i++) {

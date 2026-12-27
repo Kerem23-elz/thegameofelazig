@@ -261,6 +261,13 @@ export class Pedestrians {
     d = Math.atan2(Math.sin(d), Math.cos(d))
     p.yaw += d * Math.min(1, 8 * dt)
   }
+  /** players from other computers, moved by multi.ts */
+  guests: Ped[] = []
+  guest(): Ped {
+    const p = this.blank()
+    this.guests.push(p)
+    return p
+  }
   private blank(): Ped {
     return { active: false, x: 0, z: 0, y: 0, yaw: 0, speed: 1.3, phase: 0, scale: 1, shirt: 0, pants: 0, skin: 0, hair: 0, scarf: -1, coat: false, female: false, sleeves: false, a: -1, b: -1, t: 0, side: 1, road: -1, plaza: null, tx: 0, tz: 0, wait: 0, down: -1, vx: 0, vz: 0, fade: 1, move: 0 }
   }
@@ -591,7 +598,7 @@ export class Pedestrians {
   private draw() {
     for (const k of Object.keys(this.meshes) as Names[]) this.n[k] = 0
     let hiLeft = HI_MAX - 1
-    const list = [...this.peds.slice(0, Math.min(this.count, this.peds.length)), ...this.visNpcs, ...this.cops, this.hero]
+    const list = [...this.peds.slice(0, Math.min(this.count, this.peds.length)), ...this.visNpcs, ...this.cops, ...this.guests, this.hero]
     for (const p of list) {
       if (!p.active) continue
       const s = p.scale

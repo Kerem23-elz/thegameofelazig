@@ -4,6 +4,7 @@ import { Icon } from './Icon'
 import { PLAYER_CARS, SPECS } from '../game/carmodel'
 import { CharacterPanel } from './Character'
 import { STATIONS } from '../game/audio'
+import { MultiPanel } from './Multi'
 import { CATS, catOf, kindTr } from '../game/poicat'
 
 export function Loading({ hud }: { hud: Hud }) {
@@ -35,6 +36,7 @@ const INFO: Record<string, { tag: string; blurb: string; stats: number[] }> = {
   m3: { tag: 'Sedan canavarı', blurb: 'Arkadan itişli, 7800 devire çıkan çığlık.', stats: [90, 90, 78] },
   camaro: { tag: 'Kas', blurb: 'V8 gürültüsü ve bitmeyen tork.', stats: [92, 92, 66] },
   gtr: { tag: 'Godzilla', blurb: 'AWD. Yağmurda bile yola yapışır.', stats: [97, 98, 96] },
+  ioniq6: { tag: 'Elektrikli', blurb: 'Çift motorlu, sessiz ve rüzgâr gibi. Senin için ücretsiz.', stats: [94, 95, 86] },
   ranger: { tag: 'Çiftlik', blurb: '4×4 pikap. Yokuş, çamur, kar fark etmez.', stats: [58, 58, 62] },
   transit: { tag: 'Yük', blurb: 'Geniş kasa, bol yük. Yokuşta bile çeker.', stats: [48, 44, 54] },
 }
@@ -168,6 +170,7 @@ function Help() {
         <li><kbd>M</kbd> harita · <kbd>K</kbd> telefon · <kbd>N</kbd> radyo</li>
         <li><kbd>F</kbd> istasyonda yakıt/onarım · <kbd>R</kbd> aracı düzelt</li>
         <li><kbd>T</kbd> zamanı ilerlet · <kbd>Y</kbd> yağmur · <kbd>P</kbd> duraklat</li>
+        <li><kbd>J</kbd> çok oyunculuda hazır sözler</li>
       </ul>
       <h3>Dokunmatik (yatay)</h3>
       <ul>
@@ -180,11 +183,11 @@ function Help() {
   )
 }
 
-type View = 'home' | 'cars' | 'settings' | 'help' | 'about' | 'char'
+type View = 'home' | 'cars' | 'settings' | 'help' | 'about' | 'char' | 'multi'
 
 export function Menu({ game, hud }: { game: Game; hud: Hud }) {
   const [sel, setSel] = useState(0)
-  const [view, setView] = useState<View>('home')
+  const [view, setView] = useState<View>(() => (new URLSearchParams(location.search).has('oda') ? 'multi' : 'home'))
   useEffect(() => {
     game.setCar(CARS[sel].id)
   }, [sel, game])
@@ -216,6 +219,9 @@ export function Menu({ game, hud }: { game: Game; hud: Hud }) {
         <nav className="menu-nav">
           <button className="primary" onClick={() => setView('cars')}>
             <span><Icon name="play" size={18} /></span> Oyuna Başla
+          </button>
+          <button onClick={() => setView('multi')}>
+            <span><Icon name="globe" size={18} /></span> Çok Oyunculu
           </button>
           <button onClick={() => setView('char')}>
             <span><Icon name="user" size={18} /></span> Karakter
@@ -264,12 +270,13 @@ export function Menu({ game, hud }: { game: Game; hud: Hud }) {
           </button>
         </div>
       )}
-      {(view === 'settings' || view === 'help' || view === 'about' || view === 'char') && (
+      {(view === 'settings' || view === 'help' || view === 'about' || view === 'char' || view === 'multi') && (
         <div className="car-panel wide-panel">
           <button className="back" onClick={() => setView('home')}>
             <Icon name="left" size={16} /> Ana menü
           </button>
           {view === 'settings' && <SettingsPanel game={game} />}
+          {view === 'multi' && <MultiPanel game={game} onPlay={() => setView('cars')} />}
           {view === 'char' && <CharacterPanel game={game} />}
           {view === 'help' && <Help />}
           {view === 'about' && (
@@ -289,7 +296,7 @@ export function Menu({ game, hud }: { game: Game; hud: Hud }) {
 }
 
 export function Pause({ game }: { game: Game; hud: Hud }) {
-  const [tab, setTab] = useState<'main' | 'settings'>('main')
+  const [tab, setTab] = useState<'main' | 'settings' | 'multi'>('main')
   return (
     <div className="screen pause">
       <div className="pause-card">
@@ -298,6 +305,9 @@ export function Pause({ game }: { game: Game; hud: Hud }) {
           <>
             <button className="go" onClick={() => game.setPaused(false)}>
               DEVAM ET
+            </button>
+            <button className="wide" onClick={() => setTab('multi')}>
+              <Icon name="globe" size={16} /> Çok oyunculu
             </button>
             <button className="wide" onClick={() => setTab('settings')}>
               <Icon name="sliders" size={16} /> Ayarlar
@@ -311,7 +321,7 @@ export function Pause({ game }: { game: Game; hud: Hud }) {
             <button className="back" onClick={() => setTab('main')}>
               <Icon name="left" size={16} /> Geri
             </button>
-            <SettingsPanel game={game} compact />
+            {tab === 'multi' ? <MultiPanel game={game} onPlay={() => game.setPaused(false)} /> : <SettingsPanel game={game} compact />}
           </>
         )}
       </div>

@@ -10,8 +10,8 @@ const DECL = (14 * Math.PI) / 180
 export const EXPOSURE = 1.05
 const HAZE = {
   morning: { c: new THREE.Color('#b8c6d4'), d: 0.0018 },
-  noon: { c: new THREE.Color('#cce0f5'), d: 0.001 },
-  sunset: { c: new THREE.Color('#e08a5e'), d: 0.0015 },
+  noon: { c: new THREE.Color('#aec5dc'), d: 0.001 },
+  sunset: { c: new THREE.Color('#d6a083'), d: 0.0012 },
   night: { c: new THREE.Color('#080d1a'), d: 0.0022 },
 }
 
@@ -307,6 +307,8 @@ export class SkySystem {
     let den = lerp(lerp(low.d, HAZE.noon.d, high), HAZE.night.d, this.night)
     fc.lerp(this.tmpC.set('#7d8791').multiplyScalar(lerp(0.12, 1, day)), rainK * 0.8)
     den += rainK * 0.0009
+    // haze lies in the valley: from high above the city the view is clear
+    den *= lerp(1, 0.28, smoothstep(60, 420, cam.position.y - focus.y))
     fc.addScalar(this.flash * 0.35)
     this.fog.color.copy(fc)
     this.fog.density = den

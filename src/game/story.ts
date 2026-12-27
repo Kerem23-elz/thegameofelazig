@@ -23,7 +23,7 @@ export interface Chapter {
 
 export const CHAPTERS: Chapter[] = [
   { title: 'Yeni Şehir', intro: 'Elazığ’a taşındın. Cebinde az para, önünde koca bir şehir var. Önce ilk işini yap.', goal: 'Telefondan 1 görev tamamla', need: 1, value: (s) => s.missions, reward: 300, outro: 'İlk kazancın cebinde. Şehir seni tanımaya başladı.' },
-  { title: 'Kaya Apartmanı', intro: 'Cumhuriyet Meydanı’ndaki Kaya Apartmanı artık evin. Anahtarı eline al.', goal: 'Evine gir (E, ev kapısında)', need: 1, value: (s) => s.homeVisits, reward: 200, outro: 'Küçük ama sıcak. Burası senin üssün.' },
+  { title: 'Kaya Apartmanı', intro: 'Belediyenin ilerisindeki Kaya Apartmanı artık evin. Anahtarı eline al.', goal: 'Evine gir (E, ev kapısında)', need: 1, value: (s) => s.homeVisits, reward: 200, outro: 'Küçük ama sıcak. Burası senin üssün.' },
   { title: 'Esnafla Tanış', intro: 'Mahallede tanıdık yüz lazım. Bakkala, eczaneye, kafeye uğra.', goal: 'Dükkânlardan 3 alışveriş yap', need: 3, value: (s) => s.buys, reward: 250, outro: 'Artık esnaf seni "komşu" diye çağırıyor.' },
   { title: 'Uzun Bir Gün', intro: 'Yorgunsun. Evde yatağa uzanmanın vakti geldi.', goal: 'Evinde uyu (E, yatakta)', need: 1, value: (s) => s.sleeps, reward: 200, outro: 'Sabah taptaze uyandın. Şehir seni bekliyor.' },
   { title: 'Martı TAG’de İlk Gün', intro: 'Şehirde taksiye çok talep var. Martı TAG ile yolcu taşı.', goal: '3 taksi yolculuğu yap', need: 3, value: (s) => s.trips, reward: 600, outro: 'Yolcular memnun. Puanın yükseliyor.' },

@@ -106,6 +106,7 @@ const band = `
 </div></section>`
 
 // ---------- index ----------
+const WHATSAPP = 'https://whatsapp.com/channel/0029Vb9umarIt5s1RhYKnD2g'
 const SH = (n) => `/shots/${n}.jpg`
 const home = `
 <section class="hero">
@@ -123,7 +124,7 @@ const home = `
       <a class="btn lg" href="/indir.html">${ic('download')} İndir</a>
     </div>
     <div class="meta">
-      <div><b>15</b>sürülebilir araç</div>
+      <div><b>16</b>sürülebilir araç</div>
       <div><b>10.000+</b>bina · 11 yerleşim</div>
       <div><b>18</b>modifiye parçası</div>
       <div><b>24 saat</b>gün-gece döngüsü</div>
@@ -142,7 +143,7 @@ const home = `
   </div>
 
   <div class="row rev rv">
-    <div class="shot"><img loading="lazy" src="${SH('orbitcar')}" alt="Modifiye edilmiş spor araba" /><span class="tag">${ic('car')} 15 araç · 18 modifiye parçası</span></div>
+    <div class="shot"><img loading="lazy" src="${SH('orbitcar')}" alt="Modifiye edilmiş spor araba" /><span class="tag">${ic('car')} 16 araç · 18 modifiye parçası</span></div>
     <div><span class="num">02</span><h3>Direksiyona geç, memleketi gez</h3><p>Galeriden yeni araç al, atölyede motor, turbo, fren ve lastiğini yükselt; boya, jant, spoiler ve neon ile kendine göre yap.</p>
       <ul class="ticks"><li>${ic('check')}<span>Her aracın kendi kokpiti ve direksiyonu tutan ellerin</span></li><li>${ic('check')}<span>Teknik, konfor, görünüş ve iç mekân ayarları</span></li><li>${ic('check')}<span>Takip, kokpit ve serbest kamera</span></li></ul></div>
   </div>
@@ -156,7 +157,7 @@ const home = `
   <div class="row rev rv">
     <div class="shot"><img loading="lazy" src="${SH('shop')}" alt="Market içi" /><span class="tag">${ic('store')} Dükkân içleri</span></div>
     <div><span class="num">04</span><h3>Esnafa uğra, hâl hatır sor</h3><p>Market, eczane, fırın, kafe, lokanta, banka ve giyim mağazalarının içi var. Tezgâha git, esnafla bir selam ver, alışverişini yap. Elazığ'da kimse kapıdan eli boş dönmez.</p>
-      <ul class="ticks"><li>${ic('check')}<span>Yedi farklı dükkân türü, her birinin kendi düzeni</span></li><li>${ic('check')}<span>Taksi, kurye ve VIP transfer görevleri</span></li><li>${ic('check')}<span>Sekiz bölümlük hikâye ve dokuz uzun vadeli hedef</span></li></ul></div>
+      <ul class="ticks"><li>${ic('check')}<span>Yedi farklı dükkân türü, her birinin kendi düzeni</span></li><li>${ic('check')}<span>Taksi, kurye ve VIP transfer görevleri</span></li><li>${ic('check')}<span>Çok oyunculu: oda kur, bağlantıyı gönder, 8 kişiye kadar birlikte gez</span></li><li>${ic('check')}<span>Sekiz bölümlük hikâye ve dokuz uzun vadeli hedef</span></li></ul></div>
   </div>
 </div></section>
 
@@ -171,6 +172,17 @@ const home = `
     <a href="/galeri.html"><img loading="lazy" src="${SH('finale')}" alt="Şehir panoraması" /><span>Şehir panoraması</span></a>
   </div>
   <div style="margin-top:30px"><a class="btn" href="/galeri.html">${ic('layers')} Tüm galeriyi gör</a></div>
+</div></section>
+<section class="sec"><div class="wrap">
+  <div class="wa rv">
+    <a class="qr" href="${WHATSAPP}" target="_blank" rel="noopener noreferrer"><img src="/site/whatsapp-qr.svg" width="240" height="240" alt="WhatsApp kanalı karekodu" /></a>
+    <div>
+      <span class="eyebrow">WhatsApp kanalı</span>
+      <h2>Yeni araç, yeni sokak: ilk haber kanalda.</h2>
+      <p>Telefonunun kamerasını karekoda tut ya da düğmeye dokun. Aynı karekodu oyunda şehrin reklam panolarında da görürsün.</p>
+      <a class="btn lg wabtn" href="${WHATSAPP}" target="_blank" rel="noopener noreferrer">Kanala katıl</a>
+    </div>
+  </div>
 </div></section>
 ${band}
 ${filmDialog}`
@@ -189,7 +201,7 @@ const about = `
 </section>
 <div class="wrap doc">
   <aside class="toc" aria-label="İçindekiler">
-    <a href="#sehir" class="on">Şehir ve harita</a><a href="#yapitlar">110 yapıt</a><a href="#surus">Sürüş ve araçlar</a><a href="#modifiye">Modifiye</a><a href="#hasar">Hasar sistemi</a><a href="#gorev">Görev ve hikâye</a><a href="#karakter">Karakter</a><a href="#kontroller">Kontroller</a><a href="#teknik">Teknik bilgiler</a><a href="#sss">Sık sorulanlar</a>
+    <a href="#sehir" class="on">Şehir ve harita</a><a href="#yapitlar">110 yapıt</a><a href="#surus">Sürüş ve araçlar</a><a href="#cokoyunculu">Çok oyunculu</a><a href="#modifiye">Modifiye</a><a href="#hasar">Hasar sistemi</a><a href="#gorev">Görev ve hikâye</a><a href="#karakter">Karakter</a><a href="#kontroller">Kontroller</a><a href="#teknik">Teknik bilgiler</a><a href="#sss">Sık sorulanlar</a>
   </aside>
   <div class="legal">
     <section id="sehir" class="rv"><h2>${ic('map')} Şehir ve harita</h2>
@@ -200,9 +212,13 @@ const about = `
       <p>Haritayı <kbd>M</kbd> ile açıp yer arayabilir, yol tarifi alabilirsin. Mahalle adları ekranın üstünde belirir.</p></section>
 
     <section id="surus" class="rv"><h2>${ic('car')} Sürüş ve araçlar</h2>
-      <p>On beş araç sürebilirsin: sedan ve hatchback'ler, spor otomobiller, pikaplar, minibüs ve Martı TAG taksi. Her aracın ağırlığı, torku, yol tutuşu ve fren gücü farklıdır; yokuşta ve virajda fark edersin.</p>
+      <p>On altı araç sürebilirsin: sedan ve hatchback'ler, spor otomobiller, pikaplar, minibüs ve Martı TAG taksi. Her aracın ağırlığı, torku, yol tutuşu ve fren gücü farklıdır; yokuşta ve virajda fark edersin.</p>
       <p>Takip kamerası, kokpit ve serbest kamera arasında geçiş yapabilirsin. Kokpitte direksiyonu tutan ellerini görürsün; her araç kendi torpido ve direksiyon tasarımına sahiptir. Galeriden yeni araç alırsın, araçların hepsi menüde ve galeride aynı listedir.</p>
       <img class="fig" loading="lazy" src="${SH('cockpit')}" alt="Kokpit görünümü" /></section>
+
+    <section id="cokoyunculu" class="rv"><h2>${ic('globe')} Çok oyunculu</h2>
+      <p>Ana menüdeki <b>Çok Oyunculu</b> ile herkese açık bir odaya gir ya da arkadaşların için oda kurup kodunu veya bağlantısını gönder. Aynı şehirde en çok 8 kişi birbirinin aracını ve karakterini görür, hazır sözlerle selamlaşır. Hesap gerekmez.</p>
+      <p>Trafik, görevler ve para herkesin kendi oyununda kalır; saat ve hava oda sahibine göre ortaktır. Oda sahibi çıkarsa oda kapanır. Okul ya da iş yeri gibi bazı ağlar oyuncuların doğrudan bağlanmasını engelleyebilir.</p></section>
 
     <section id="yapitlar" class="rv"><h2>${ic('castle')} 110 yapıt, gerçeğine benzetildi</h2>
       <p>Haritadan seçtiğimiz yüz yapıtı tek tek elle modelledik. Her birinin kendi silüeti, malzemesi ve ayrıntısı var: Harput Kalesi kayanın üstünde, Harput Ulu Camii eğri tuğla minaresi ve gri düz çatısıyla, Şefik Gül Evi çıkmalı ahşap katıyla.</p>
@@ -346,13 +362,17 @@ const privacy = `
   <div class="head"><span class="eyebrow">Gizlilik</span><h1 class="t">Gizlilik Politikası</h1><p>Son güncelleme: ${new Date().toISOString().slice(0, 10)}</p></div>
   <div class="legal">
     <h2>Kısaca</h2>
-    <p>The Game Of Elazığ ücretsiz bir tarayıcı oyunudur; hesap, kayıt ya da ödeme istemez. Oyun ilerlemeniz yalnızca cihazınızda durur ve bize gönderilmez. Buna karşılık site iki üçüncü taraf hizmetiyle bağlantılıdır: reklam için Google AdSense ve bina cepheleri için Mapillary. Bu hizmetlerin hangi verileri alabileceği aşağıda açıklanmıştır.</p>
+    <p>The Game Of Elazığ ücretsiz bir tarayıcı oyunudur; hesap, kayıt ya da ödeme istemez. Oyun ilerlemeniz yalnızca cihazınızda durur ve bize gönderilmez. Buna karşılık site üçüncü taraf hizmetleriyle bağlantılıdır: reklam için Google AdSense, bina cepheleri için Mapillary ve yalnızca çok oyunculu modu açarsanız oyuncuları buluşturan PeerJS ile Google ve Cloudflare STUN sunucuları. Bu hizmetlerin hangi verileri alabileceği aşağıda açıklanmıştır.</p>
     <h2>Reklamlar (Google AdSense)</h2>
     <p>Site Google AdSense ile ilişkilendirilmiştir ve sayfalarda Google reklamları gösterilebilir. Reklam gösterildiğinde Google ve iş ortakları çerez ya da benzeri tanımlayıcılar kullanabilir; IP adresiniz, tarayıcı ve cihaz bilgileriniz ile reklam etkileşimleriniz Google tarafından işlenebilir. Üçüncü taraf satıcılar (Google dâhil), bu siteye ve başka sitelere önceki ziyaretlerinize dayalı reklamlar sunmak için çerez kullanabilir. Kişiselleştirilmiş reklamları <a href="https://adssettings.google.com" target="_blank" rel="noopener noreferrer">Google Reklam Ayarları</a> sayfasından kapatabilirsiniz. Ayrıntılar: <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener noreferrer">Google, iş ortağı sitelerden gelen bilgileri nasıl kullanır</a>.</p>
     <h2>Bina cepheleri (Mapillary)</h2>
     <p>Bu özellik açık olduğunda oyun, arabanızın ya da karakterinizin oyun haritasındaki yerinin çevresi için Mapillary'den (Meta) sokak fotoğrafı ister ve binaları bu fotoğraflardan ölçerek modeller. Gönderilen konum oyun içindeki konumdur; gerçek konumunuza erişilmez ve konum izni istenmez. Her internet isteğinde olduğu gibi IP adresiniz ve tarayıcı bilgileriniz Mapillary'ye ulaşır. Fotoğraf listesi ve ölçüler tekrar istenmesin diye tarayıcınızda (IndexedDB) saklanır; fotoğrafların kendisi oyunda gösterilmez. Ayrıntılar: <a href="https://www.mapillary.com/privacy" target="_blank" rel="noopener noreferrer">Mapillary gizlilik politikası</a>.</p>
+    <h2>Çok oyunculu mod (isteğe bağlı)</h2>
+    <p>Bu mod yalnızca siz bir odaya girerseniz çalışır. Oyuncuların tarayıcıları birbirine doğrudan (WebRTC ile) bağlanır; bunun için oda kodu ve bağlantı bilgileri herkese açık PeerJS buluşturma sunucusundan geçer, IP adresinizi öğrenmek için de Google ve Cloudflare'in STUN sunucularına istek gider. Bu nedenle <b>IP adresiniz bu hizmetlere ulaşır ve bağlandığınız oyuncunun cihazı tarafından görülebilir</b>. Oyunculara yazdığınız takma ad, aracınız, karakterinizin görünüşü ve oyun haritasındaki konumunuz iletilir; gerçek konumunuz iletilmez. Serbest yazışma ve ses yoktur, yalnızca hazır sözler vardır. Bu bilgiler bizim tarafımızdan kaydedilmez. Takma ad olarak gerçek adınızı kullanmayın. Çocukların bu modu bir büyüğün bilgisiyle kullanmasını öneririz.</p>
+    <h2>WhatsApp kanalı</h2>
+    <p>Ana sayfadaki ve oyundaki karekod WhatsApp'a (Meta) giden bir bağlantıdır. Siz bağlantıyı açmadıkça WhatsApp'a veri gönderilmez; açtığınızda WhatsApp'ın kendi gizlilik koşulları geçerlidir.</p>
     <h2>Cihazınızda saklanan veriler</h2>
-    <p>Oyun ilerlemeniz (para, banka bakiyesi, araçlar, modifiyeler, görev durumu ve ayarlar) tarayıcınızın yerel depolamasında (localStorage) tutulur ve bize gönderilmez. Bu veriyi ve Mapillary önbelleğini tarayıcınızdaki site verilerini silerek istediğiniz zaman kaldırabilirsiniz.</p>
+    <p>Oyun ilerlemeniz (para, banka bakiyesi, araçlar, modifiyeler, görev durumu, ayarlar ve çok oyunculu takma adınız) tarayıcınızın yerel depolamasında (localStorage) tutulur ve bize gönderilmez. Bu veriyi ve Mapillary önbelleğini tarayıcınızdaki site verilerini silerek istediğiniz zaman kaldırabilirsiniz.</p>
     <h2>Kamera (isteğe bağlı)</h2>
     <p>Karakter oluşturma ekranındaki yüz tarama özelliği kameranıza erişmek için izin ister. Bu özellik isteğe bağlıdır. Görüntü yalnızca cihazınızda işlenir, kaydedilmez ve hiçbir yere gönderilmez. İzni dilediğiniz zaman tarayıcı ayarlarından geri alabilirsiniz.</p>
     <h2>Çevrimdışı önbellek</h2>
@@ -362,7 +382,7 @@ const privacy = `
     <h2>Çocuklar</h2>
     <p>Oyun her yaştan oyuncuya uygundur ve biz çocuklardan bilerek kişisel veri toplamayız. Reklamlar için yukarıdaki AdSense bölümü geçerlidir.</p>
     <h2>Haklarınız</h2>
-    <p>Sunucularımızda kişisel verinizi tutmadığımız için silinecek ya da düzeltilecek bir kayıt yoktur. Cihazınızdaki oyun verisini dilediğiniz zaman silebilirsiniz. Google ve Mapillary'nin işlediği veriler için bu şirketlerin kendi sayfalarındaki yolları kullanabilirsiniz. 6698 sayılı KVKK ve ilgili mevzuat kapsamındaki sorularınız için aşağıdaki geliştirici sayfası üzerinden bize ulaşabilirsiniz.</p>
+    <p>Sunucularımızda kişisel verinizi tutmadığımız için silinecek ya da düzeltilecek bir kayıt yoktur. Cihazınızdaki oyun verisini dilediğiniz zaman silebilirsiniz. Google, Mapillary ve diğer hizmetlerin işlediği veriler için bu şirketlerin kendi sayfalarındaki yolları kullanabilirsiniz. 6698 sayılı KVKK ve ilgili mevzuat kapsamındaki sorularınız için aşağıdaki geliştirici sayfası üzerinden bize ulaşabilirsiniz.</p>
     <h2>Değişiklikler</h2>
     <p>Bu politika değiştiğinde yeni hâli bu sayfada, güncelleme tarihiyle birlikte yayımlanır.</p>
     <h2>İletişim</h2>
@@ -370,7 +390,7 @@ const privacy = `
   </div>
 </div></section>`
 
-fs.writeFileSync('index.html', page('home', 'The Game Of Elazığ · Gerçek Elazığ\'da 3D açık dünya sürüş oyunu', 'Gerçek Elazığ haritasında 3D açık dünya sürüş oyunu. 15 araç, modifiye, hasar sistemi, taksi görevleri ve dükkân içleri. Tarayıcıda oyna ya da telefona yükle.', home))
+fs.writeFileSync('index.html', page('home', 'The Game Of Elazığ · Gerçek Elazığ\'da 3D açık dünya sürüş oyunu', 'Gerçek Elazığ haritasında 3D açık dünya sürüş oyunu. 16 araç, modifiye, hasar sistemi, taksi görevleri ve dükkân içleri. Tarayıcıda oyna ya da telefona yükle.', home))
 fs.writeFileSync('hakkinda.html', page('about', 'Oyun Hakkında · The Game Of Elazığ', 'The Game Of Elazığ nedir? Şehir, araçlar, modifiye, hasar sistemi, görevler, karakter ve kontroller.', about, SH('mosque')))
 fs.writeFileSync('galeri.html', page('gallery', 'Galeri · The Game Of Elazığ', 'Tanıtım filmi ve oyundan drone, sürüş ve iç mekân görüntüleri.', gallery, SH('finale')))
 fs.writeFileSync('indir.html', page('download', 'İndir · The Game Of Elazığ', 'Android, iPhone ve bilgisayara ana ekrana ekleyerek yükle. Mağaza ve APK gerekmez.', download, SH('duskgtr')))

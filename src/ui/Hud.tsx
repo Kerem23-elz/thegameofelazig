@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { Game, Hud } from '../game/engine'
+import { MultiHudView } from './Multi'
 import { Icon } from './Icon'
 
 const fmtClock = (h: number) => {
@@ -185,6 +186,7 @@ export function HudView({ game, hud }: { game: Game; hud: Hud }) {
           </div>
         </div>
       )}
+      {game.multi.hud.state === 'on' && <MultiHudView game={game} />}
       <div className="mini-wrap">
         <Minimap game={game} />
         <div className="mini-n" style={{ transform: `rotate(${(-hud.heading * 180) / Math.PI - 180}deg)` }}>
