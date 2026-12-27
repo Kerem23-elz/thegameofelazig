@@ -1,0 +1,330 @@
+{
+  "version": 0.6,
+  "generator": "Overpass API 0.7.62.11 87bfad18",
+  "osm3s": {
+    "timestamp_osm_base": "2026-12-23T13:56:13Z",
+    "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+  },
+  "elements": [
+
+{
+  "type": "node",
+  "id": 26486523,
+  "tags": {
+    "alt_name:el": "Ελαζίγ",
+    "alt_name:ku": "Xarpêt;Mezra",
+    "name": "Elâzığ",
+    "name:ar": "معمورة العزيز",
+    "name:bg": "Елязъг",
+    "name:ckb": "خارپێت",
+    "name:el": "Έλαζιγ",
+    "name:en": "Elazığ",
+    "name:fa": "الازیغ",
+    "name:he": "אלזי",
+    "name:hi": "एलाज़िग",
+    "name:hy": "Խարբերդ",
+    "name:ja": "エラズー",
+    "name:ka": "ელაზიღი",
+    "name:ko": "엘라즈으주",
+    "name:ku": "Xarpêt",
+    "name:ml": "എലാസിഗ്",
+    "name:ru": "Элязыг",
+    "name:sr": "Елазиг",
+    "name:tr": "Elazığ",
+    "name:tr:suffix": "Belediyesi",
+    "name:uk": "Елязи",
+    "name:zh": "埃拉泽省",
+    "name:zza": "Xarpêt",
+    "place": "city",
+    "population": "578789",
+    "salb:id": "TUR029",
+    "salb:name": "Elazig",
+    "source": "Wikipedia (tr)",
+    "wikidata": "Q174060",
+    "wikimedia_commons": "Category:Elazığ",
+    "wikipedia": "tr:Elazığ"
+  }
+},
+{
+  "type": "node",
+  "id": 392880985,
+  "tags": {
+    "alt_name": "Harput Mah.;Harput Mahallesi",
+    "name": "Harput",
+    "name:hy": "Արշամշատ",
+    "name:ku": "Xarpêt",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 1492204851,
+  "tags": {
+    "alt_name": "Nuranlı",
+    "name": "Nuralı",
+    "name:zza": "Nuraliye",
+    "place": "village",
+    "wikidata": "Q6583220",
+    "wikipedia": "tr:Nuralı, Elâzığ"
+  }
+},
+{
+  "type": "node",
+  "id": 6588188805,
+  "tags": {
+    "name": "Ataşehir Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 6588915975,
+  "tags": {
+    "name": "Sürsürü Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 6590340636,
+  "tags": {
+    "name": "Cumhuriyet Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 6590340666,
+  "tags": {
+    "name": "Olgunlar Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 6590542989,
+  "tags": {
+    "name": "Kültür Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 6590543016,
+  "tags": {
+    "name": "Nail Bey Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 6590543027,
+  "tags": {
+    "name": "Akpınar Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 6590543044,
+  "tags": {
+    "name": "Sarayatik Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 6590543073,
+  "tags": {
+    "name": "Rüstem Paşa Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 6590585883,
+  "tags": {
+    "name": "Sanayi Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 6591013160,
+  "tags": {
+    "name": "Mustafa Paşa Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 6591266321,
+  "tags": {
+    "name": "Çarşı Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 6621919148,
+  "tags": {
+    "name": "Salı Baba Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9072252292,
+  "tags": {
+    "is_in": "Turkey, Elazığ, Elazığ Merkez",
+    "name": "Sugözü",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9072252295,
+  "tags": {
+    "name": "Çaydaçıra Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9072263564,
+  "tags": {
+    "name": "Safran",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459407715,
+  "tags": {
+    "name": "Karşıyaka Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459407716,
+  "tags": {
+    "name": "Kızılay Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433717,
+  "tags": {
+    "name": "Çatal Çeşme Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433718,
+  "tags": {
+    "name": "Doğu Kent Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433719,
+  "tags": {
+    "name": "Ulu Kent Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433720,
+  "tags": {
+    "name": "Yıldız Bağları Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433721,
+  "tags": {
+    "name": "Kırklar Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433722,
+  "tags": {
+    "name": "Aksaray Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433723,
+  "tags": {
+    "name": "Hicret Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433724,
+  "tags": {
+    "name": "Fevzi Çakmak Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433725,
+  "tags": {
+    "name": "Esen Tepe Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433726,
+  "tags": {
+    "name": "Üniversite Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433727,
+  "tags": {
+    "name": "Yeni Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433728,
+  "tags": {
+    "name": "İzzet Paşa Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433729,
+  "tags": {
+    "name": "Rızaiye Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433730,
+  "tags": {
+    "name": "İcadiye Mah.",
+    "place": "suburb"
+  }
+}
+
+  ]
+}

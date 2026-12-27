@@ -1,0 +1,18 @@
+function golalanGolcugu(k: Ctx) {
+  const { c, rnd } = k
+  const M = ROCKS()
+  c.cyl(27, 27, 0.2, 0, -0.35, 0, waterMat(), 40)
+  for (let i = 0; i < 22; i++) {
+    const a = (i / 22) * 6.283
+    rock(c, M[i % 4], 1.1 + rnd(), 0.5 + rnd() * 0.4, 1.1 + rnd(), Math.cos(a) * (19.5 + rnd() * 1.5), -0.1, Math.sin(a) * (19.5 + rnd() * 1.5), 800 + i)
+  }
+  deck(c, 2.2, 15, 0, 0.3, 12.5, 0)
+  railPosts(c, -1.1, 5, -1.1, 20, 7, 0.3)
+  railPosts(c, 1.1, 5, 1.1, 20, 7, 0.3)
+  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) c.cyl(0.1, 0.1, 3, 8 + x * 2.2, 0, 27 + z * 2.2, wood(), 6)
+  c.hip(6.6, 6.6, 1.6, 8, 3, 27, plain('#8a4b34', 0.8))
+  c.box(5, 0.15, 5, 8, 0.5, 27, wood(), wood())
+  for (const [x, z, s] of [[-22, -8, 1.3], [24, 4, 1.4], [-18, 20, 1.2], [18, 22, 1], [0, -24, 1.5], [-25, 8, 1.2]] as [number, number, number][]) leafTree(c, x, z, s)
+  c.sign(k.name, 8, 1.1, -5, 2.2, 24, 0)
+}
+

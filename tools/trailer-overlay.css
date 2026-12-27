@@ -1,0 +1,116 @@
+/* The Game Of Elazığ — trailer motion graphics layer
+   Sinematik, minimal. Ekranın ~%85'i şeffaf kalır. */
+
+:root {
+  --white: #ffffff;
+  --bordo: #8b0000;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --head: 'Syncopate', 'Syne', sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body { width: 100%; height: 100%; background: transparent; overflow: hidden; }
+
+/* Önizleme için arka plan (B tuşu). Gerçek kayıtta kapalıdır, katman şeffaftır. */
+body.demo-bg {
+  background:
+    radial-gradient(120% 80% at 70% 20%, #f3c58a 0%, #b9764f 28%, #4a3a52 60%, #14161f 100%);
+}
+body.demo-bg::after {
+  content: ''; position: fixed; inset: 0; pointer-events: none;
+  background: linear-gradient(to top, rgba(0,0,0,.55), transparent 45%);
+}
+
+/* 1920x1080 sahne, pencereye göre ölçeklenir */
+#stage {
+  position: fixed; left: 50%; top: 50%;
+  width: 1920px; height: 1080px;
+  transform-origin: center center;
+  transform: translate(-50%, -50%) scale(var(--s, 1));
+  color: var(--white);
+  font-family: var(--mono);
+  z-index: 2;
+}
+
+/* ---------- Sahne başlığı (ortada) ---------- */
+.scene {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; pointer-events: none; visibility: hidden;
+}
+
+/* clip-path maskesi: yazı görünmez bir çizgiden yukarı doğru çıkar */
+.mask { overflow: hidden; display: block; }
+.mask > .in { display: block; transform: translateY(0); clip-path: inset(100% 0 0 0); }
+
+.kicker {
+  font: 400 15px/1 var(--mono);
+  letter-spacing: .5em; text-transform: uppercase;
+  color: var(--white); opacity: .85;
+  padding-bottom: 6px;
+}
+.kicker b { color: var(--white); font-weight: 400; border-bottom: 1px solid var(--bordo); padding-bottom: 3px; }
+
+.title {
+  font: 700 76px/1.08 var(--head);
+  letter-spacing: .08em; text-transform: uppercase;
+  color: var(--white);
+  padding: 8px 0 12px;
+}
+.title.sm { font-size: 58px; }
+
+.sub {
+  margin-top: 18px;
+  font: 400 17px/1.4 var(--mono);
+  letter-spacing: .28em; text-transform: uppercase;
+  color: rgba(255,255,255,.78);
+}
+
+.hair {
+  display: block; width: 120px; height: 1px; margin: 26px auto 0;
+  background: var(--white); transform-origin: left center; transform: scaleX(0);
+  position: relative;
+}
+.hair::after { content: ''; position: absolute; left: 0; top: 0; height: 1px; width: 36px; background: var(--bordo); box-shadow: 0 0 0 .5px var(--bordo); }
+
+/* ---------- Alt köşe telemetri çizgileri ---------- */
+.tele {
+  position: absolute; bottom: 64px; width: 420px;
+  font: 400 12px/1 var(--mono); letter-spacing: .2em; text-transform: uppercase;
+  color: rgba(255,255,255,.88); opacity: 0;
+}
+.tele.l { left: 72px; }
+.tele.r { right: 72px; text-align: right; }
+.tele .line { display: block; height: 1px; width: 100%; background: rgba(255,255,255,.55); transform: scaleX(0); transform-origin: left center; margin-bottom: 14px; position: relative; }
+.tele.r .line { transform-origin: right center; }
+.tele .line::after { content: ''; position: absolute; top: 0; left: 0; width: 28px; height: 1px; background: var(--bordo); outline: .5px solid var(--bordo); }
+.tele.r .line::after { left: auto; right: 0; }
+.tele .row { display: flex; justify-content: space-between; gap: 20px; height: 16px; overflow: hidden; }
+.tele.r .row { flex-direction: row-reverse; }
+.tele .row span { display: block; clip-path: inset(100% 0 0 0); }
+.tele .k { opacity: .6; }
+
+/* ---------- Harita arası (ince çizgi) ---------- */
+#mapscene { visibility: hidden; position: absolute; inset: 0; pointer-events: none; }
+#mapscene .veil { position: absolute; inset: 0; background: rgba(6, 8, 14, .55); opacity: 0; }
+#mapscene svg { position: absolute; left: 50%; top: 50%; width: 1100px; height: 620px; transform: translate(-50%, -52%); overflow: visible; }
+#mapscene .road { fill: none; stroke: rgba(255,255,255,.9); stroke-width: 1; vector-effect: non-scaling-stroke; }
+#mapscene .link { fill: none; stroke: var(--bordo); stroke-width: 1; vector-effect: non-scaling-stroke; }
+#mapscene .node { fill: #fff; }
+#mapscene .ring { fill: none; stroke: rgba(255,255,255,.8); stroke-width: 1; vector-effect: non-scaling-stroke; }
+#mapscene .lbl { font: 400 12px var(--mono); letter-spacing: .22em; fill: #fff; text-transform: uppercase; }
+#mapscene .lbl.main { font-size: 13px; }
+#mapscene .mtitle { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); text-align: center; }
+#mapscene .stats { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); display: flex; gap: 90px; }
+#mapscene .stat { text-align: center; }
+#mapscene .stat .n { font: 700 46px/1 var(--head); letter-spacing: .06em; color: #fff; }
+#mapscene .stat .t { margin-top: 12px; font: 400 12px var(--mono); letter-spacing: .3em; text-transform: uppercase; color: rgba(255,255,255,.75); }
+#mapscene .stat i { display: block; width: 28px; height: 1px; background: var(--bordo); margin: 14px auto 0; transform: scaleX(0); }
+
+/* ---------- Önizleme kontrolleri (kayıtta gizlenir) ---------- */
+#ui { position: fixed; left: 16px; top: 16px; z-index: 10; display: flex; gap: 8px; font: 12px var(--mono); }
+#ui button { background: rgba(0,0,0,.55); color: #fff; border: 1px solid rgba(255,255,255,.35); padding: 7px 12px; cursor: pointer; letter-spacing: .12em; }
+#ui button:hover { border-color: #fff; }
+body.rec #ui { display: none; }

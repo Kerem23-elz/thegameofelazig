@@ -1,0 +1,25 @@
+function hazarGolu(k: Ctx) {
+  const { c, rnd } = k
+  const M = ROCKS()
+  c.cyl(46, 46, 0.4, 0, -0.35, 0, waterMat(), 56)
+  for (let i = 0; i < 34; i++) {
+    const a = (i / 34) * Math.PI * 2
+    const r = 33 + rnd() * 2.5
+    rock(c, M[i % 4], 1 + rnd() * 1.4, 0.5 + rnd() * 0.5, 1 + rnd() * 1.4, Math.cos(a) * r, -0.1, Math.sin(a) * r, 900 + i)
+  }
+  deck(c, 3, 32, 0, 0.35, 20, 0)
+  railPosts(c, -1.5, 4, -1.5, 36, 14, 0.35)
+  railPosts(c, 1.5, 4, 1.5, 36, 14, 0.35)
+  for (let i = 0; i < 6; i++) c.cyl(0.14, 0.14, 2, i % 2 ? 1.3 : -1.3, -1.4, 6 + i * 5.5, wood(), 6)
+  for (const [x, z, r] of [[-14, -8, 0.5], [12, -16, -0.7], [-6, 8, 0.2]] as [number, number, number][]) {
+    c.add(new THREE.BoxGeometry(1.6, 0.5, 4.2), plain('#f2f0ea', 0.6), c.place(x, -0.15, z, r))
+    c.add(new THREE.BoxGeometry(1.5, 0.1, 4), plain('#c94b3a', 0.7), c.place(x, 0.2, z, r))
+  }
+  // lakeside cafe on the bank
+  c.box(10, 3.6, 7, 14, 0, 42, facadeMat('plaster', '#efe4cc'), plain('#a4472f', 0.8))
+  c.gable(7.4, 10.8, 2, 14, 3.6, 42, plain('#a4472f', 0.8), Math.PI / 2, 0.5)
+  c.box(10.6, 0.14, 2.2, 14, 2.9, 46.2, wood(), wood())
+  for (const [x, z, s] of [[-18, 40, 1.3], [-6, 46, 1.1], [32, 32, 1.2], [30, 44, 1.4], [-34, 28, 1.5], [-40, 8, 1.3], [38, 12, 1.4]] as [number, number, number][]) leafTree(c, x, z, s)
+  c.sign(k.name, 11, 1.4, -4, 2.4, 38, 0)
+}
+
