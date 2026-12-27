@@ -1,0 +1,511 @@
+// Fully procedural audio: engine, tyres, wind, rain, sirens and an in-car radio playing a Hicaz-makam station.
+export interface AudioState {
+  rpm: number
+  throttle: number
+  speed: number
+  slip: number
+  rain: number
+  note: number
+  offroad: boolean
+  sirenGain: number
+  radio: number // 0 off, 1,2 stations
+  engineOn: boolean
+  crash?: number
+  scrape: number
+}
+
+export const STATIONS = ['Radyo Kapalı', 'Elazığ FM · Hicaz Saz', 'Fırat Wave · 98.7']
+
+export class GameAudio {
+  ctx!: AudioContext
+  private master!: GainNode
+  private engOsc: OscillatorNode[] = []
+  private engGain!: GainNode
+  private intake!: GainNode
+  private intakeF!: BiquadFilterNode
+  private engFilter!: BiquadFilterNode
+  private noiseBuf!: AudioBuffer
+  private wind!: GainNode
+  private windF!: BiquadFilterNode
+  private skid!: GainNode
+  private skidF!: BiquadFilterNode
+  private rainG!: GainNode
+  private siren!: GainNode
+  private sirenOsc!: OscillatorNode
+  private radioGain!: GainNode
+  private radioBus!: GainNode
+  private delay!: DelayNode
+  ready = false
+  private station = 0
+  private step = 0
+  private nextT = 0
+  private timer = 0
+  private hornOsc: OscillatorNode[] = []
+  private hornGain!: GainNode
+  private melodyPos = 0
+  private chordIdx = 0
+  private muted = false
+
+  init() {
+    if (this.ready) return
+    const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+    this.ctx = new AC()
+    const c = this.ctx
+    this.master = c.createGain()
+    this.master.gain.value = 0.7
+    const comp = c.createDynamicsCompressor()
+    this.master.connect(comp).connect(c.destination)
+
+    // noise
+    this.noiseBuf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate)
+    const d = this.noiseBuf.getChannelData(0)
+    let b0 = 0
+    for (let i = 0; i < d.length; i++) {
+      const w = Math.random() * 2 - 1
+      b0 = 0.97 * b0 + 0.03 * w
+      d[i] = w * 0.6 + b0 * 3
+    }
+    const noise = (): AudioBufferSourceNode => {
+      const s = c.createBufferSource()
+      s.buffer = this.noiseBuf
+      s.loop = true
+      s.start()
+      return s
+    }
+
+    // engine
+    this.engFilter = c.createBiquadFilter()
+    this.engFilter.type = 'lowpass'
+    this.engFilter.frequency.value = 600
+    this.engFilter.Q.value = 0.8
+    this.engGain = c.createGain()
+    this.engGain.gain.value = 0
+    // rich harmonic spectrum (firing pulses), detuned pair + sub, soft-clipped for growl
+    const re = new Float32Array(16),
+      im = new Float32Array(16)
+    for (let h = 1; h < 16; h++) im[h] = (1 / Math.pow(h, 1.15)) * (h % 2 === 0 ? 1.15 : 0.9)
+    const wave = c.createPeriodicWave(re, im)
+    const shaper = c.createWaveShaper()
+    const curve = new Float32Array(1024)
+    for (let i = 0; i < 1024; i++) {
+      const x = (i / 1023) * 2 - 1
+      curve[i] = Math.tanh(x * 2.2) * 0.8
+    }
+    shaper.curve = curve
+    shaper.oversample = '2x'
+    for (const [mult, g, det] of [
+      [1, 0.55, 0],
+      [1, 0.4, 7],
+      [0.5, 0.5, 0],
+      [2, 0.12, 3],
+    ] as const) {
+      const o = c.createOscillator()
+      o.setPeriodicWave(wave)
+      o.detune.value = det
+      const og = c.createGain()
+      og.gain.value = g
+      o.connect(og).connect(shaper)
+      o.start()
+      this.engOsc.push(o)
+      ;(o as unknown as { _m: number })._m = mult
+    }
+    shaper.connect(this.engFilter)
+    // exhaust / intake breath
+    const en = noise()
+    const enF = c.createBiquadFilter()
+    enF.type = 'bandpass'
+    enF.frequency.value = 400
+    enF.Q.value = 0.7
+    this.intake = c.createGain()
+    this.intake.gain.value = 0
+    en.connect(enF).connect(this.intake).connect(this.master)
+    this.intakeF = enF
+    this.engFilter.connect(this.engGain).connect(this.master)
+
+    // wind
+    const wn = noise()
+    this.windF = c.createBiquadFilter()
+    this.windF.type = 'bandpass'
+    this.windF.frequency.value = 500
+    this.windF.Q.value = 0.5
+    this.wind = c.createGain()
+    this.wind.gain.value = 0
+    wn.connect(this.windF).connect(this.wind).connect(this.master)
+
+    // tyre squeal
+    const sn = noise()
+    this.skidF = c.createBiquadFilter()
+    this.skidF.type = 'bandpass'
+    this.skidF.frequency.value = 1500
+    this.skidF.Q.value = 6
+    this.skid = c.createGain()
+    this.skid.gain.value = 0
+    sn.connect(this.skidF).connect(this.skid).connect(this.master)
+
+    // rain
+    const rn = noise()
+    const rf = c.createBiquadFilter()
+    rf.type = 'highpass'
+    rf.frequency.value = 1800
+    this.rainG = c.createGain()
+    this.rainG.gain.value = 0
+    rn.connect(rf).connect(this.rainG).connect(this.master)
+
+    // police siren
+    this.sirenOsc = c.createOscillator()
+    this.sirenOsc.type = 'triangle'
+    this.sirenOsc.frequency.value = 800
+    this.siren = c.createGain()
+    this.siren.gain.value = 0
+    this.sirenOsc.connect(this.siren).connect(this.master)
+    this.sirenOsc.start()
+
+    // horn
+    this.hornGain = c.createGain()
+    this.hornGain.gain.value = 0
+    for (const f of [415, 523]) {
+      const o = c.createOscillator()
+      o.type = 'sawtooth'
+      o.frequency.value = f
+      const lp = c.createBiquadFilter()
+      lp.type = 'lowpass'
+      lp.frequency.value = 1500
+      o.connect(lp).connect(this.hornGain)
+      o.start()
+      this.hornOsc.push(o)
+    }
+    this.hornGain.connect(this.master)
+
+    // radio bus
+    this.radioBus = c.createGain()
+    this.radioBus.gain.value = 0.0
+    this.delay = c.createDelay(1)
+    this.delay.delayTime.value = 0.31
+    const fb = c.createGain()
+    fb.gain.value = 0.34
+    const dlp = c.createBiquadFilter()
+    dlp.type = 'lowpass'
+    dlp.frequency.value = 2600
+    this.delay.connect(dlp).connect(fb).connect(this.delay)
+    this.radioGain = c.createGain()
+    this.radioGain.gain.value = 0.55
+    this.radioBus.connect(this.radioGain).connect(this.master)
+    dlp.connect(this.radioGain)
+    this.ready = true
+    this.timer = window.setInterval(() => this.schedule(), 30)
+  }
+
+  resume() {
+    this.ctx?.resume()
+  }
+  private vol = 0.7
+  setVolume(v: number) {
+    this.vol = v
+    if (this.ready) this.master.gain.value = this.muted ? 0 : v
+  }
+  setMuted(m: boolean) {
+    this.muted = m
+    if (this.ready) this.master.gain.value = m ? 0 : this.vol
+  }
+
+  setStation(n: number) {
+    this.station = n
+    this.step = 0
+    this.nextT = this.ctx ? this.ctx.currentTime + 0.1 : 0
+    if (this.ready) this.radioBus.gain.setTargetAtTime(n ? 1 : 0, this.ctx.currentTime, 0.2)
+  }
+
+  update(s: AudioState, dt: number) {
+    if (!this.ready) return
+    const t = this.ctx.currentTime
+    const on = s.engineOn ? 1 : 0
+    const base = (s.rpm / 60) * 2
+    this.engOsc.forEach((o) => o.frequency.setTargetAtTime(base * (o as unknown as { _m: number })._m * (s.note > 1.5 ? 0.62 : 1), t, 0.04))
+    this.engFilter.frequency.setTargetAtTime(380 + s.rpm * 0.45 + s.throttle * 700, t, 0.06)
+    this.intake.gain.setTargetAtTime(on * (0.01 + s.throttle * 0.05), t, 0.06)
+    this.intakeF.frequency.setTargetAtTime(300 + s.rpm * 0.25, t, 0.08)
+    this.engGain.gain.setTargetAtTime(on * (0.09 + s.throttle * 0.12 + (s.rpm / 8000) * 0.04), t, 0.05)
+    const v = Math.min(1, s.speed / 55)
+    this.wind.gain.setTargetAtTime(v * v * 0.35, t, 0.1)
+    this.windF.frequency.setTargetAtTime(350 + v * 1600, t, 0.1)
+    const sk = Math.max(0, Math.min(1, (s.slip - 0.16) * 2.4)) * Math.min(1, s.speed / 8)
+    this.skid.gain.setTargetAtTime(sk * (s.offroad ? 0.06 : 0.12), t, 0.04)
+    this.skidF.frequency.setTargetAtTime(s.offroad ? 700 : 1300 + s.speed * 18, t, 0.1)
+    this.rainG.gain.setTargetAtTime(s.rain * 0.16, t, 0.5)
+    const sweep = 780 + 360 * Math.sin(t * 5.2)
+    this.sirenOsc.frequency.setTargetAtTime(sweep, t, 0.02)
+    this.siren.gain.setTargetAtTime(s.sirenGain * 0.09, t, 0.1)
+    if (s.crash && s.crash > 0.5) this.thud(Math.min(1, s.crash / 14))
+    this.radioGain.gain.setTargetAtTime(0.5, t, 0.3)
+    void dt
+  }
+
+  horn(on: boolean) {
+    if (!this.ready) return
+    this.hornGain.gain.setTargetAtTime(on ? 0.14 : 0, this.ctx.currentTime, 0.015)
+  }
+
+  thud(k: number) {
+    if (!this.ready) return
+    const c = this.ctx
+    const t = c.currentTime
+    const s = c.createBufferSource()
+    s.buffer = this.noiseBuf
+    const f = c.createBiquadFilter()
+    f.type = 'lowpass'
+    f.frequency.value = 400 + k * 1800
+    const g = c.createGain()
+    g.gain.setValueAtTime(0.5 * k + 0.05, t)
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.35 + k * 0.4)
+    s.connect(f).connect(g).connect(this.master)
+    s.start(t, Math.random())
+    s.stop(t + 1)
+    const o = c.createOscillator()
+    o.frequency.setValueAtTime(110, t)
+    o.frequency.exponentialRampToValueAtTime(35, t + 0.3)
+    const og = c.createGain()
+    og.gain.setValueAtTime(0.7 * k, t)
+    og.gain.exponentialRampToValueAtTime(0.001, t + 0.35)
+    o.connect(og).connect(this.master)
+    o.start(t)
+    o.stop(t + 0.4)
+  }
+
+  thunder() {
+    if (!this.ready) return
+    const c = this.ctx,
+      t = c.currentTime
+    const s = c.createBufferSource()
+    s.buffer = this.noiseBuf
+    const f = c.createBiquadFilter()
+    f.type = 'lowpass'
+    f.frequency.setValueAtTime(900, t)
+    f.frequency.exponentialRampToValueAtTime(90, t + 3)
+    const g = c.createGain()
+    g.gain.setValueAtTime(0.0001, t)
+    g.gain.exponentialRampToValueAtTime(0.9, t + 0.15)
+    g.gain.exponentialRampToValueAtTime(0.001, t + 3.5)
+    s.connect(f).connect(g).connect(this.master)
+    s.start(t, Math.random())
+    s.stop(t + 4)
+  }
+
+  /** short filtered noise burst: the building block of every combat sound */
+  private burst(type: BiquadFilterType, f0: number, f1: number, vol: number, len: number, q = 0.8) {
+    if (!this.ready) return
+    const c = this.ctx,
+      t = c.currentTime
+    const s = c.createBufferSource()
+    s.buffer = this.noiseBuf
+    const f = c.createBiquadFilter()
+    f.type = type
+    f.Q.value = q
+    f.frequency.setValueAtTime(f0, t)
+    f.frequency.exponentialRampToValueAtTime(f1, t + len)
+    const g = c.createGain()
+    g.gain.setValueAtTime(vol, t)
+    g.gain.exponentialRampToValueAtTime(0.001, t + len)
+    s.connect(f).connect(g).connect(this.master)
+    s.start(t, Math.random())
+    s.stop(t + len + 0.05)
+  }
+  private thump(f0: number, f1: number, vol: number, len: number) {
+    if (!this.ready) return
+    const c = this.ctx,
+      t = c.currentTime
+    const o = c.createOscillator()
+    o.frequency.setValueAtTime(f0, t)
+    o.frequency.exponentialRampToValueAtTime(f1, t + len)
+    const g = c.createGain()
+    g.gain.setValueAtTime(vol, t)
+    g.gain.exponentialRampToValueAtTime(0.001, t + len)
+    o.connect(g).connect(this.master)
+    o.start(t)
+    o.stop(t + len + 0.05)
+  }
+  shot(pitch: number, vol: number) {
+    this.burst('lowpass', 7000 * pitch, 500, 0.9 * vol, 0.16)
+    this.burst('bandpass', 1500 * pitch, 260, 0.45 * vol, 0.45) // echo off the buildings
+    this.thump(210 * pitch, 45, 0.8 * vol, 0.13)
+  }
+  punch(k: number) {
+    this.burst('lowpass', 1500, 200, 0.5 * k, 0.09)
+    this.thump(150, 50, 0.7 * k, 0.12)
+  }
+  whoosh() {
+    this.burst('bandpass', 500, 1500, 0.16, 0.16, 1.5)
+  }
+  click(pitch = 1) {
+    this.burst('highpass', 2600 * pitch, 1800 * pitch, 0.22, 0.045)
+  }
+  boom() {
+    this.burst('lowpass', 2600, 60, 1.1, 1.5)
+    this.thump(90, 24, 1.1, 0.9)
+  }
+  private rotorG: GainNode | null = null
+  /** helicopter: noise chopped at blade-pass frequency; 0 turns it off */
+  rotor(vol: number) {
+    if (!this.ready || (!vol && !this.rotorG)) return
+    const c = this.ctx
+    if (!this.rotorG) {
+      const s = c.createBufferSource()
+      s.buffer = this.noiseBuf
+      s.loop = true
+      const f = c.createBiquadFilter()
+      f.type = 'lowpass'
+      f.frequency.value = 480
+      const chop = c.createGain()
+      chop.gain.value = 0.5
+      const lfo = c.createOscillator()
+      lfo.type = 'sawtooth'
+      lfo.frequency.value = 13
+      const d = c.createGain()
+      d.gain.value = 0.5
+      lfo.connect(d).connect(chop.gain)
+      this.rotorG = c.createGain()
+      this.rotorG.gain.value = 0
+      s.connect(f).connect(chop).connect(this.rotorG).connect(this.master)
+      s.start()
+      lfo.start()
+    }
+    this.rotorG.gain.setTargetAtTime(vol, c.currentTime, 0.1)
+  }
+
+  chime(up = true) {
+    if (!this.ready) return
+    const c = this.ctx,
+      t = c.currentTime
+    const notes = up ? [659, 784, 988, 1319] : [392, 330, 262]
+    notes.forEach((f, i) => {
+      const o = c.createOscillator()
+      o.type = 'triangle'
+      o.frequency.value = f
+      const g = c.createGain()
+      g.gain.setValueAtTime(0.0001, t + i * 0.09)
+      g.gain.exponentialRampToValueAtTime(0.18, t + i * 0.09 + 0.02)
+      g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.09 + 0.4)
+      o.connect(g).connect(this.master)
+      o.start(t + i * 0.09)
+      o.stop(t + i * 0.09 + 0.5)
+    })
+  }
+
+  // ---------- radio ----------
+  private env(g: GainNode, t: number, a: number, d: number, peak: number) {
+    g.gain.setValueAtTime(0.0001, t)
+    g.gain.exponentialRampToValueAtTime(peak, t + a)
+    g.gain.exponentialRampToValueAtTime(0.0008, t + a + d)
+  }
+  private tone(t: number, f: number, dur: number, type: OscillatorType, vol: number, cut = 3000, send = 0.5) {
+    const c = this.ctx
+    const o = c.createOscillator()
+    o.type = type
+    o.frequency.setValueAtTime(f, t)
+    const lp = c.createBiquadFilter()
+    lp.type = 'lowpass'
+    lp.frequency.setValueAtTime(cut, t)
+    lp.frequency.exponentialRampToValueAtTime(Math.max(300, cut * 0.25), t + dur)
+    const g = c.createGain()
+    this.env(g, t, 0.006, dur, vol)
+    o.connect(lp).connect(g)
+    g.connect(this.radioBus)
+    const sg = c.createGain()
+    sg.gain.value = send
+    g.connect(sg).connect(this.delay)
+    o.start(t)
+    o.stop(t + dur + 0.05)
+  }
+  private noiseHit(t: number, dur: number, freq: number, vol: number, type: BiquadFilterType = 'bandpass') {
+    const c = this.ctx
+    const s = c.createBufferSource()
+    s.buffer = this.noiseBuf
+    const f = c.createBiquadFilter()
+    f.type = type
+    f.frequency.value = freq
+    f.Q.value = 1.2
+    const g = c.createGain()
+    this.env(g, t, 0.002, dur, vol)
+    s.connect(f).connect(g).connect(this.radioBus)
+    s.start(t, Math.random())
+    s.stop(t + dur + 0.05)
+  }
+  private kick(t: number) {
+    const o = this.ctx.createOscillator()
+    o.frequency.setValueAtTime(150, t)
+    o.frequency.exponentialRampToValueAtTime(42, t + 0.14)
+    const g = this.ctx.createGain()
+    this.env(g, t, 0.003, 0.26, 0.9)
+    o.connect(g).connect(this.radioBus)
+    o.start(t)
+    o.stop(t + 0.35)
+  }
+  private dum(t: number) {
+    const o = this.ctx.createOscillator()
+    o.frequency.setValueAtTime(180, t)
+    o.frequency.exponentialRampToValueAtTime(95, t + 0.1)
+    const g = this.ctx.createGain()
+    this.env(g, t, 0.002, 0.22, 0.75)
+    o.connect(g).connect(this.radioBus)
+    o.start(t)
+    o.stop(t + 0.3)
+    this.noiseHit(t, 0.05, 700, 0.15)
+  }
+
+  private schedule() {
+    if (!this.ready || !this.station) return
+    const c = this.ctx
+    while (this.nextT < c.currentTime + 0.14) {
+      if (this.station === 1) this.stepHicaz(this.nextT, this.step)
+      else this.stepWave(this.nextT, this.step)
+      const bpm = this.station === 1 ? 100 : 102
+      this.nextT += 60 / bpm / 4
+      this.step++
+    }
+  }
+
+  private stepHicaz(t: number, s: number) {
+    const D = 146.83
+    const scale = [0, 1, 4, 5, 7, 8, 10, 12, 13, 16, 17, 19]
+    const hz = (n: number) => D * Math.pow(2, n / 12)
+    const st = s % 16
+    // darbuka (9/8-ish feel in 4/4): dum tek ka pattern
+    if ([0, 6, 10].includes(st)) this.dum(t)
+    if ([4, 12, 14].includes(st)) this.noiseHit(t, 0.06, 3200, 0.22)
+    if ([2, 8, 15].includes(st)) this.noiseHit(t, 0.035, 5200, 0.12)
+    // drone + saz melody
+    if (st === 0) {
+      this.tone(t, D / 2, 60 / 100 * 4, 'sine', 0.25, 600, 0.1)
+      this.tone(t, D, 60 / 100 * 4, 'sawtooth', 0.05, 500, 0.2)
+    }
+    const phrase = Math.floor(s / 16) % 4
+    if (st % 2 === 0 || (st % 4 === 3 && phrase % 2)) {
+      if (Math.random() < 0.82) {
+        const dir = Math.random() < 0.5 ? -1 : 1
+        let jump = Math.random() < 0.7 ? 1 : 2
+        if (phrase === 3 && st > 10) jump = -Math.abs(jump)
+        this.melodyPos = Math.max(2, Math.min(scale.length - 2, this.melodyPos + dir * jump))
+        if (phrase === 0 && st === 0) this.melodyPos = 4
+        const n = scale[this.melodyPos]
+        const f = hz(n + 12)
+        this.tone(t, f, 0.34, 'sawtooth', 0.17, 3600, 0.6)
+        if (Math.random() < 0.28) this.tone(t + 0.07, hz(scale[Math.min(scale.length - 1, this.melodyPos + 1)] + 12), 0.2, 'sawtooth', 0.1, 3400, 0.6)
+      }
+    }
+  }
+
+  private stepWave(t: number, s: number) {
+    const st = s % 16
+    const bar = Math.floor(s / 16) % 4
+    if (st % 4 === 0) this.kick(t)
+    if (st === 4 || st === 12) this.noiseHit(t, 0.16, 1800, 0.3)
+    if (st % 2 === 0) this.noiseHit(t, 0.04, 9000, 0.1, 'highpass')
+    const roots = [55, 43.65, 49, 41.2]
+    const r = roots[bar]
+    const arp = [1, 1.5, 2, 1.5, 1.2, 1.5, 2.4, 1.5]
+    if (st % 2 === 0) this.tone(t, r * 2 * arp[(st / 2) % 8], 0.22, 'sawtooth', 0.16, 1600, 0.35)
+    if (st === 0) {
+      for (const m of [1, 1.2, 1.5, 1.8]) this.tone(t, r * 4 * m, 60 / 102 * 4, 'sawtooth', 0.04, 1200, 0.5)
+    }
+    if (st % 8 === 3 && Math.random() < 0.6) this.tone(t, r * 8 * [1, 1.2, 1.5, 1.8, 2][Math.floor(Math.random() * 5)], 0.4, 'square', 0.07, 2600, 0.8)
+  }
+}

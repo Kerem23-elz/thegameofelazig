@@ -1,0 +1,411 @@
+{
+  "version": 0.6,
+  "generator": "Overpass API 0.7.62.11 87bfad18",
+  "osm3s": {
+    "timestamp_osm_base": "2026-12-23T14:10:23Z",
+    "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+  },
+  "elements": [
+
+{
+  "type": "node",
+  "id": 26486523,
+  "lat": 38.6747164,
+  "lon": 39.2227135,
+  "tags": {
+    "alt_name:el": "Ελαζίγ",
+    "alt_name:ku": "Xarpêt;Mezra",
+    "name": "Elâzığ",
+    "name:ar": "معمورة العزيز",
+    "name:bg": "Елязъг",
+    "name:ckb": "خارپێت",
+    "name:el": "Έλαζιγ",
+    "name:en": "Elazığ",
+    "name:fa": "الازیغ",
+    "name:he": "אלזי",
+    "name:hi": "एलाज़िग",
+    "name:hy": "Խարբերդ",
+    "name:ja": "エラズー",
+    "name:ka": "ელაზიღი",
+    "name:ko": "엘라즈으주",
+    "name:ku": "Xarpêt",
+    "name:ml": "എലാസിഗ്",
+    "name:ru": "Элязыг",
+    "name:sr": "Елазиг",
+    "name:tr": "Elazığ",
+    "name:tr:suffix": "Belediyesi",
+    "name:uk": "Елязи",
+    "name:zh": "埃拉泽省",
+    "name:zza": "Xarpêt",
+    "place": "city",
+    "population": "578789",
+    "salb:id": "TUR029",
+    "salb:name": "Elazig",
+    "source": "Wikipedia (tr)",
+    "wikidata": "Q174060",
+    "wikimedia_commons": "Category:Elazığ",
+    "wikipedia": "tr:Elazığ"
+  }
+},
+{
+  "type": "node",
+  "id": 392880985,
+  "lat": 38.7046229,
+  "lon": 39.2521174,
+  "tags": {
+    "alt_name": "Harput Mah.;Harput Mahallesi",
+    "name": "Harput",
+    "name:hy": "Արշամշատ",
+    "name:ku": "Xarpêt",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 1492204851,
+  "lat": 38.7163320,
+  "lon": 39.1706280,
+  "tags": {
+    "alt_name": "Nuranlı",
+    "name": "Nuralı",
+    "name:zza": "Nuraliye",
+    "place": "village",
+    "wikidata": "Q6583220",
+    "wikipedia": "tr:Nuralı, Elâzığ"
+  }
+},
+{
+  "type": "node",
+  "id": 2008223243,
+  "lat": 38.6538972,
+  "lon": 39.2147782,
+  "tags": {
+    "alt_name": "Ova",
+    "name": "Elazığ Ovası",
+    "place": "locality"
+  }
+},
+{
+  "type": "node",
+  "id": 6588188805,
+  "lat": 38.6605826,
+  "lon": 39.1765747,
+  "tags": {
+    "name": "Ataşehir Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 6588915975,
+  "lat": 38.6668219,
+  "lon": 39.1986456,
+  "tags": {
+    "name": "Sürsürü Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 6590340636,
+  "lat": 38.6689865,
+  "lon": 39.1765427,
+  "tags": {
+    "name": "Cumhuriyet Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 6590340666,
+  "lat": 38.6662459,
+  "lon": 39.2087305,
+  "tags": {
+    "name": "Olgunlar Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 6590542989,
+  "lat": 38.6736328,
+  "lon": 39.2118574,
+  "tags": {
+    "name": "Kültür Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 6590543016,
+  "lat": 38.6742740,
+  "lon": 39.2194646,
+  "tags": {
+    "name": "Nail Bey Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 6590543027,
+  "lat": 38.6700405,
+  "lon": 39.2197000,
+  "tags": {
+    "name": "Akpınar Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 6590543044,
+  "lat": 38.6702379,
+  "lon": 39.2249156,
+  "tags": {
+    "name": "Sarayatik Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 6590543073,
+  "lat": 38.6708660,
+  "lon": 39.2283646,
+  "tags": {
+    "name": "Rüstem Paşa Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 6590585883,
+  "lat": 38.6668175,
+  "lon": 39.2456814,
+  "tags": {
+    "name": "Sanayi Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 6591013160,
+  "lat": 38.6717367,
+  "lon": 39.2354418,
+  "tags": {
+    "name": "Mustafa Paşa Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 6591266321,
+  "lat": 38.6734749,
+  "lon": 39.2256699,
+  "tags": {
+    "name": "Çarşı Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 6621919148,
+  "lat": 38.6684218,
+  "lon": 39.2524110,
+  "tags": {
+    "name": "Salı Baba Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9072252292,
+  "lat": 38.7006444,
+  "lon": 39.2839540,
+  "tags": {
+    "is_in": "Turkey, Elazığ, Elazığ Merkez",
+    "name": "Sugözü",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9072252295,
+  "lat": 38.6806850,
+  "lon": 39.1706639,
+  "tags": {
+    "name": "Çaydaçıra Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9072263564,
+  "lat": 38.6904557,
+  "lon": 39.2013166,
+  "tags": {
+    "name": "Safran",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459407715,
+  "lat": 38.6608389,
+  "lon": 39.2537975,
+  "tags": {
+    "name": "Karşıyaka Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459407716,
+  "lat": 38.6613746,
+  "lon": 39.2483400,
+  "tags": {
+    "name": "Kızılay Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433717,
+  "lat": 38.6688862,
+  "lon": 39.2580536,
+  "tags": {
+    "name": "Çatal Çeşme Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433718,
+  "lat": 38.6781653,
+  "lon": 39.2571334,
+  "tags": {
+    "name": "Doğu Kent Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433719,
+  "lat": 38.6945056,
+  "lon": 39.2611498,
+  "tags": {
+    "name": "Ulu Kent Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433720,
+  "lat": 38.6883038,
+  "lon": 39.2305520,
+  "tags": {
+    "name": "Yıldız Bağları Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433721,
+  "lat": 38.6768038,
+  "lon": 39.2444256,
+  "tags": {
+    "name": "Kırklar Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433722,
+  "lat": 38.6606340,
+  "lon": 39.2304486,
+  "tags": {
+    "name": "Aksaray Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433723,
+  "lat": 38.6634382,
+  "lon": 39.2172460,
+  "tags": {
+    "name": "Hicret Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433724,
+  "lat": 38.6843952,
+  "lon": 39.2179174,
+  "tags": {
+    "name": "Fevzi Çakmak Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433725,
+  "lat": 38.6931201,
+  "lon": 39.2113689,
+  "tags": {
+    "name": "Esen Tepe Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433726,
+  "lat": 38.6797602,
+  "lon": 39.2071115,
+  "tags": {
+    "name": "Üniversite Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433727,
+  "lat": 38.6775937,
+  "lon": 39.2172978,
+  "tags": {
+    "name": "Yeni Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433728,
+  "lat": 38.6762016,
+  "lon": 39.2215610,
+  "tags": {
+    "name": "İzzet Paşa Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433729,
+  "lat": 38.6787834,
+  "lon": 39.2257266,
+  "tags": {
+    "name": "Rızaiye Mah.",
+    "place": "suburb"
+  }
+},
+{
+  "type": "node",
+  "id": 9459433730,
+  "lat": 38.6751398,
+  "lon": 39.2268974,
+  "tags": {
+    "name": "İcadiye Mah.",
+    "place": "suburb"
+  }
+}
+
+  ]
+}

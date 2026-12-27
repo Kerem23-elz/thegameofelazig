@@ -1,0 +1,1315 @@
+/**
+ * WorldVisualOverhaul
+ * -------------------
+ * One central module that layers extra visual fidelity on top of the existing renderer without
+ * adding any model or texture file. Everything is shader injection + a few pooled meshes.
+ *
+ *  1. Procedural detail injection (onBeforeCompile): world-space triplanar micro noise, ground-relative
+ *     contact darkening / dust (cheap AO look), wetness + puddles, road wheel tracks and asphalt patches.
+ *  2. Aerial perspective: exponential *height* fog + distance tint, patched into three's fog chunks.
+ *  3. Post chain: lens pass (speed radial blur, chromatic aberration, anamorphic flare, speed vignette),
+ *     optional SMAA, bloom retune. (three r188 no longer ships GTAO/SSAO passes; contact darkening is done in
+ *     the material injection above instead of a second geometry pass.) Selective bloom itself is the existing HDR-threshold bloom
+ *     (only emissive lamps exceed the threshold) — this module only exposes its tuning.
+ *  4. Sun shadow: tightened, texel-snapped follow box (radius is live-adjustable).
+ *  5. Fake volumetric light cones for headlights and nearby street lamps, dynamic skid marks,
+ *     a live tweak panel (F2) and a small API (`window.__overhaul`).
+ *
+ * Integration (engine): `this.overhaul = new WorldVisualOverhaul({...host})`, `overhaul.update(dt)` once per
+ * frame (after the sky update, before post.render), `overhaul.resize(w,h)`, `overhaul.dispose()`.
+ */
+import * as THREE from 'three'
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
+import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js'
+import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js'
+import type { PostFX } from '../graphics/postProcessing'
+import { reliefTexture } from '../graphics/surfaces'
+import { puddleRoughnessMap, SKY_REFLECTION } from '../graphics/weatherMaterials'
+import { shared } from './shared'
+import type { SkySystem } from './sky'
+import type { Vehicle } from './vehicle'
+import type { Heightfield } from './data'
+
+export interface OverhaulHost {
+  scene: THREE.Scene
+  camera: THREE.PerspectiveCamera
+  renderer: THREE.WebGLRenderer
+  post: PostFX
+  sky: SkySystem
+  /** root whose materials receive the procedural injection (terrain, roads, buildings, props) */
+  worldRoot: THREE.Object3D
+  hf: Heightfield
+  /** flat [x,y,z,...] street-lamp head positions */
+  lamps: ArrayLike<number>
+  player: () => Vehicle
+  vehicles: () => Vehicle[]
+  quality: () => 'low' | 'medium' | 'high' | 'ultra'
+  /** false while in menus / interiors where road effects make no sense */
+  active?: () => boolean
+}
+
+export interface OverhaulSettings {
+  micro: number // 0..2   procedural micro detail
+  dust: number // 0..2   contact darkening + dust
+  wet: number // 0..1   manual wetness floor (rain adds on top)
+  fog: number // 0.2..6  fog density multiplier
+  bloom: number // 0.3..3 bloom strength multiplier
+  flare: number // 0..2   anamorphic flare
+  rays: number // 0..2   light shafts (god rays)
+  blur: number // 0..2   speed radial blur
+  lens: number // 0..2   chromatic aberration + speed vignette
+  cones: number // 0..2   volumetric cone intensity
+  shadow: number // 60..200 shadow follow radius (metres)
+  grade: number // 0..2 cinematic grade
+  grain: number // 0..2 film grain
+  sharp: number // 0..2 sharpening
+  haze: number // 0..2 sun in-scatter haze
+  skid: boolean
+  smaa: boolean
+  ao: boolean // depth-based ambient occlusion (high / ultra)
+  aoPower: number // 0..2
+  panel: boolean
+}
+
+const DEFAULTS: OverhaulSettings = { micro: 1, dust: 1, wet: 0, fog: 1, bloom: 1, flare: 0, rays: 1, blur: 1, lens: 1, cones: 1, shadow: 120, grade: 1, grain: 1, sharp: 1, haze: 1, skid: true, smaa: false, ao: true, aoPower: 1, panel: false }
+const STORE = 'ov:settings:v2'
+
+// ---------------------------------------------------------------------------------------------
+// shared uniforms (one object -> every patched material reads the same live values)
+// ---------------------------------------------------------------------------------------------
+const OVU = {
+  uOvWet: { value: 0 },
+  uOvMicro: { value: 1 },
+  uOvDust: { value: 1 },
+  uOvSky: { value: new THREE.Color(0.5, 0.6, 0.7) },
+  uOvG: { value: new THREE.Vector4(0, 0, 1024, 0) }, // xy centre, z size, w base height
+  uOvGT: { value: null as THREE.Texture | null },
+  uOvSunDir: { value: new THREE.Vector3(0, 1, 0) },
+  uOvSunCol: { value: new THREE.Color(0, 0, 0) },
+  uOvBounce: { value: new THREE.Color(0, 0, 0) }, // sunlight thrown back up by the street
+  uOvRel: { value: null as THREE.Texture | null },
+  uOvPudT: { value: null as THREE.Texture | null },
+  uRefl: shared.uRefl,
+  uCloud: shared.uCloud,
+  uSkyCap: shared.uSkyCap,
+}
+
+const GLSL_COMMON = /* glsl */ `
+varying vec3 vOvW;
+`
+const GLSL_FRAG_COMMON = /* glsl */ `
+varying vec3 vOvW;
+uniform float uOvWet, uOvMicro, uOvDust;
+uniform vec3 uOvSky;
+uniform vec4 uOvG;
+uniform sampler2D uOvGT, uOvRel, uOvPudT;
+uniform vec3 uOvBounce;
+#ifndef REFL_DECL
+#define REFL_DECL
+uniform float uRefl, uCloud, uSkyCap;
+#endif
+// lattice is wrapped first: world coordinates reach tens of thousands and would exhaust float precision (visible as a woven pattern)
+float ovHash(vec2 p){ p = mod(p, 289.0); vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float ovVN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+  return mix(mix(ovHash(i), ovHash(i+vec2(1.,0.)), f.x), mix(ovHash(i+vec2(0.,1.)), ovHash(i+vec2(1.,1.)), f.x), f.y); }
+float ovTri(vec3 p, vec3 w){ return ovVN(p.zy)*w.x + ovVN(p.xz)*w.y + ovVN(p.xy)*w.z; }
+`
+const GLSL_SURFACE = /* glsl */ `
+float ovD = length(vOvW - cameraPosition);
+float ovLod = 1.0 - smoothstep(70.0, 280.0, ovD);
+vec3 ovFn = cross(dFdx(vViewPosition), dFdy(vViewPosition)); // camera-relative: precise far from the origin
+ovFn /= max(length(ovFn), 1e-6);
+ovFn = (vec4(ovFn, 0.0) * viewMatrix).xyz;
+vec3 ovW3 = pow(abs(ovFn), vec3(4.0)); ovW3 /= (ovW3.x + ovW3.y + ovW3.z + 1e-5);
+float ovUp = abs(ovFn.y);
+float ovN1 = ovTri(vOvW * 1.3, ovW3);
+float ovN2 = mix(0.5, ovTri(vOvW * 5.7, ovW3), 1.0 - smoothstep(45.0, 160.0, ovD));
+float ovN3 = mix(0.5, ovTri(vOvW * 21.0, ovW3), 1.0 - smoothstep(10.0, 45.0, ovD));
+float ovMicro = (ovN1 - 0.5) * 0.16 + (ovN2 - 0.5) * 0.14 + (ovN3 - 0.5) * 0.16 * ovLod;
+vec3 ovRel = vec3(0.0);
+#if OV_KIND == 0
+{
+  // plaster relief from three sides, 2 m per tile, plus rain streaks running down the walls
+  float ovRk = 1.0 - smoothstep(30.0, 110.0, ovD);
+  if (ovRk > 0.0) {
+    vec3 rp = vOvW - floor(cameraPosition / 64.0) * 64.0;
+    vec4 ra = texture2D(uOvRel, rp.zy * 0.5), rb = texture2D(uOvRel, rp.xz * 0.5), rc = texture2D(uOvRel, rp.xy * 0.5);
+    vec2 ga = ra.rg - 0.502, gb = rb.rg - 0.502, gc = rc.rg - 0.502;
+    ovRel = (vec3(0.0, ga.y, ga.x) * ovW3.x + vec3(gb.x, 0.0, gb.y) * ovW3.y + vec3(gc.x, gc.y, 0.0) * ovW3.z) * ovRk * uOvMicro;
+    float rh = dot(vec3(ra.b, rb.b, rc.b), ovW3);
+    diffuseColor.rgb *= 1.0 + (rh - 0.5) * 0.34 * ovRk * uOvMicro;
+  }
+  // clay tiles on every pitched warm-coloured roof: courses along the slope, barrel rows down it
+  float ovTile = smoothstep(0.5, 0.6, ovUp) * (1.0 - smoothstep(0.972, 0.985, ovUp)) * smoothstep(1.35, 1.6, diffuseColor.r / max(diffuseColor.b, 0.001));
+  float ovTk = ovTile * (1.0 - smoothstep(25.0, 90.0, ovD));
+  if (ovTile > 0.01) {
+    vec3 on = ovFn.y < 0.0 ? -ovFn : ovFn;
+    vec2 dn = normalize(on.xz + 1e-5);
+    vec2 tp = vOvW.xz - floor(cameraPosition.xz / 64.0) * 64.0;
+    float tu = dot(tp, vec2(-dn.y, dn.x)) / 0.26, tv = dot(tp, dn) / max(on.y, 0.3) / 0.36;
+    float cu = fract(tu), cv = fract(tv);
+    float id = ovHash(floor(vec2(tu, tv)) + 91.0);
+    diffuseColor.rgb *= mix(1.0, (0.74 + 0.5 * id) * mix(0.55, 1.05, smoothstep(0.0, 0.16, cv)) * (0.72 + 0.4 * sin(cu * 3.14159)), ovTk);
+    diffuseColor.rgb *= mix(1.0, 0.86, ovTile * (1.0 - ovTk));
+    ovRel = mix(ovRel, vec3(-dn.y, 0.0, dn.x) * -cos(cu * 3.14159) * 0.5 - vec3(dn.x, 0.0, dn.y) * 0.18, ovTk);
+  }
+  vec2 sq = vec2(vOvW.x + vOvW.z - floor((cameraPosition.x + cameraPosition.z) / 64.0) * 64.0, vOvW.y);
+  float st = texture2D(uOvRel, vec2(sq.x * 0.125, sq.y * 0.0625)).a;
+  diffuseColor.rgb *= 1.0 - smoothstep(0.5, 0.85, st) * 0.12 * (1.0 - ovUp) * uOvDust * (1.0 - smoothstep(120.0, 320.0, ovD));
+}
+#endif
+#if OV_KIND == 3
+  // car paint: orange peel in roughness only, no colour speckle
+#else
+diffuseColor.rgb *= 1.0 + ovMicro * uOvMicro * (OV_KIND == 2 ? 0.6 : 1.0);
+#endif
+roughnessFactor = clamp(roughnessFactor + (ovN2 - 0.5) * 0.35 * uOvMicro * ovLod, 0.04, 1.0);
+
+float ovH = 50.0, ovGm = 0.0;
+{
+  vec2 ovq = (vOvW.xz - uOvG.xy) / uOvG.z + 0.5;
+  float ovE = max(abs(ovq.x - 0.5), abs(ovq.y - 0.5));
+  if (ovE < 0.5) { ovH = vOvW.y - (uOvG.w + texture2D(uOvGT, ovq).r); ovGm = 1.0 - smoothstep(0.40, 0.5, ovE); }
+}
+#if OV_KIND == 0
+  float ovBase = (1.0 - smoothstep(0.0, 3.2, ovH)) * ovGm * (1.0 - ovUp * 0.55);
+  diffuseColor.rgb *= 1.0 - ovBase * 0.42 * uOvDust * (0.65 + 0.35 * ovN2);
+  float ovDust = smoothstep(0.65, 0.95, ovUp) * ovGm * (1.0 - smoothstep(0.0, 6.0, ovH));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.55, 0.45) * (0.5 + 0.5 * ovN1), ovDust * 0.10 * uOvDust);
+#endif
+
+float ovWet = uOvWet;
+float ovPud = 0.0;
+#if OV_KIND < 2
+  float ovBlob = 0.42 + 0.3 * texture2D(uOvPudT, vOvW.xz / 17.0).r;
+  ovPud = smoothstep(0.65, 0.7, ovBlob + (ovN3 - 0.5) * 0.02) * smoothstep(0.75, 0.95, ovUp) * smoothstep(0.05, 0.5, ovWet) * (1.0 - smoothstep(60.0, 160.0, ovD));
+#ifdef WET_ROAD
+  ovPud = wrPud; // the road fills its own hollows (weatherMaterials)
+#endif
+#endif
+
+#if OV_KIND == 1 && defined(USE_MAP)
+  {
+    float ru = vMapUv.x, rv = vMapUv.y;
+    float ovL2 = 1.0 - smoothstep(50.0, 200.0, ovD);
+    float lane = fract(ru * 2.0);
+    float tr = 1.0 - smoothstep(0.035, 0.085, abs(abs(lane - 0.5) - 0.23));
+    tr *= smoothstep(0.02, 0.1, ru) * smoothstep(0.98, 0.9, ru) * ovL2;
+    float trk = tr * (0.55 + 0.45 * ovVN(vec2(ru * 34.0, rv * 0.35)));
+    float oil = smoothstep(0.78, 0.9, ovVN(vec2(ru * 14.0, rv * 0.18))) * tr;
+    // dry asphalt stays matt: low sun must not turn it into patches of mirror
+    roughnessFactor = max(roughnessFactor, mix(0.8, 0.04, smoothstep(0.02, 0.3, ovWet)));
+    diffuseColor.rgb *= 1.0 - trk * 0.22 - oil * 0.22;
+    roughnessFactor = mix(roughnessFactor, roughnessFactor * mix(0.92, 0.62, ovWet), trk);
+    vec2 pc = floor(vOvW.xz / 7.0); vec2 pl = fract(vOvW.xz / 7.0);
+    if (ovHash(pc + 3.1) > 0.82) {
+      vec2 ctr = vec2(ovHash(pc + 7.7), ovHash(pc + 11.3)) * 0.5 + 0.25;
+      vec2 sz = vec2(0.10 + 0.16 * ovHash(pc + 5.5), 0.08 + 0.2 * ovHash(pc + 9.1));
+      vec2 dd = abs(pl - ctr) - sz; float m = max(dd.x, dd.y);
+      float inside = 1.0 - smoothstep(-0.006, 0.006, m);
+      float seam = 1.0 - smoothstep(0.0, 0.012, abs(m));
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * (0.78 + 0.4 * ovHash(pc + 1.7)), inside * 0.9 * ovL2);
+      roughnessFactor = mix(roughnessFactor, 0.82, inside * ovL2);
+      diffuseColor.rgb *= 1.0 - seam * 0.3 * ovL2;
+    }
+  }
+#endif
+
+#if OV_KIND == 3
+  {
+    float ovSplash = (1.0 - smoothstep(0.0, 0.85, ovH)) * ovGm;
+    float ovDirt = ovSplash * (0.45 + 0.55 * ovN2) * (0.5 + 0.5 * ovWet) * uOvDust;
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.22, 0.18, 0.13), clamp(ovDirt, 0.0, 0.65) * 0.7);
+    roughnessFactor = mix(roughnessFactor, 0.75, clamp(ovDirt, 0.0, 0.65));
+    float bead = smoothstep(0.62, 0.7, ovTri(vOvW * 38.0, ovW3)) * ovWet * ovUp;
+    roughnessFactor = mix(roughnessFactor, 0.03, bead);
+  }
+#else
+diffuseColor.rgb *= mix(1.0, 0.76, ovWet * 0.85);
+diffuseColor.rgb *= 1.0 - ovPud * 0.22;
+#endif
+#if OV_KIND != 3
+roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.45 + 0.04, ovWet * 0.7);
+#endif
+roughnessFactor = mix(roughnessFactor, 0.06, ovPud);
+`
+
+const patched = new WeakSet<THREE.Material>()
+
+function patchMaterial(m: THREE.MeshStandardMaterial) {
+  if (patched.has(m)) return
+  patched.add(m)
+  for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t && t.anisotropy < 8) t.anisotropy = 8
+  const tag = (m.userData.ov as string | undefined) ?? 'world'
+  const kind = tag === 'car' ? 3 : tag === 'terrain' ? 2 : tag === 'road' ? 1 : 0
+  const prev = m.onBeforeCompile
+  const baseKey = m.customProgramCacheKey() // taken before onBeforeCompile is wrapped
+  m.onBeforeCompile = (sh, r) => {
+    prev.call(m, sh, r)
+    if (!sh.vertexShader.includes('#include <project_vertex>') || !sh.fragmentShader.includes('#include <roughnessmap_fragment>')) return
+    Object.assign(sh.uniforms, OVU)
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\n' + GLSL_COMMON)
+      .replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+        { vec4 ow = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          ow = instanceMatrix * ow;
+        #endif
+          vOvW = (modelMatrix * ow).xyz; }`,
+      )
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#define OV_KIND ${kind}\n#define OV_SUN\n#include <common>\n` + GLSL_FRAG_COMMON)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + GLSL_SURFACE)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n  normal = normalize(normal + (viewMatrix * vec4((vec3(ovN2, ovN3, ovN1) - 0.5) * 0.05 * uOvMicro * ovLod, 0.0)).xyz - (viewMatrix * vec4(ovRel, 0.0)).xyz * 0.9 * smoothstep(0.3, 0.6, roughnessFactor));`)
+      .replace('#include <lights_fragment_maps>', '#ifndef WET_ROAD\n' + SKY_REFLECTION('ovPud * 0.55') + '\n#else\n#include <lights_fragment_maps>\n#endif')
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        { float ovF = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 3.0);
+          totalEmissiveRadiance += uOvSky * ovPud * (0.03 + 0.1 * ovF);
+        #if OV_KIND == 0 || OV_KIND == 3
+          totalEmissiveRadiance += diffuseColor.rgb * uOvBounce * (1.0 - 0.75 * ovUp) * exp(-max(ovH, 0.0) / 8.0) * ovGm;
+        #endif
+        }`,
+      )
+  }
+  m.customProgramCacheKey = () => baseKey + '|ov' + kind
+  m.needsUpdate = true
+}
+
+// ---------------------------------------------------------------------------------------------
+// aerial-perspective fog (global three.js chunk patch, restored on dispose)
+// ---------------------------------------------------------------------------------------------
+const chunkBackup: Record<string, string> = {}
+function installFogChunks(): boolean {
+  const C = THREE.ShaderChunk as unknown as Record<string, string>
+  const need = ['fog_pars_vertex', 'fog_vertex', 'fog_pars_fragment', 'fog_fragment']
+  if (need.some((k) => !C[k]) || C.fog_fragment.includes('vOvFogP')) return false
+  if (!C.fog_fragment.includes('FOG_EXP2') || !C.fog_vertex.includes('mvPosition')) return false
+  for (const k of need) chunkBackup[k] = C[k]
+  C.fog_pars_vertex = C.fog_pars_vertex.replace('varying float vFogDepth;', 'varying float vFogDepth;\n\tvarying vec3 vOvFogP;')
+  C.fog_vertex = C.fog_vertex.replace('vFogDepth = - mvPosition.z;', 'vFogDepth = - mvPosition.z;\n\tvOvFogP = transpose(mat3(viewMatrix)) * mvPosition.xyz;')
+  C.fog_pars_fragment = C.fog_pars_fragment.replace('varying float vFogDepth;', 'varying float vFogDepth;\n\tvarying vec3 vOvFogP;\n#ifdef OV_SUN\n\tuniform vec3 uOvSunDir;\n\tuniform vec3 uOvSunCol;\n#endif')
+  C.fog_fragment = /* glsl */ `
+#ifdef USE_FOG
+	#ifdef FOG_EXP2
+		float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
+		{
+			float ovDy = vOvFogP.y;
+			float ovB = 0.00085;
+			float ovBy = ovB * ovDy;
+			float ovInt = abs(ovBy) < 1e-4 ? 1.0 : (1.0 - exp(-ovBy)) / ovBy;
+			float ovTau = vFogDepth * 0.000052 * exp(-ovB * (cameraPosition.y - 1080.0)) * ovInt;
+			float ovF = 1.0 - exp(-ovTau);
+			fogFactor = 1.0 - (1.0 - fogFactor) * (1.0 - ovF);
+			// mountains on the horizon keep their shape and shading instead of turning into flat paper cut-outs
+			fogFactor *= 1.0 - 0.45 * smoothstep(1100.0, 4500.0, vFogDepth);
+			vec3 ovFc = mix(fogColor, fogColor * vec3(0.9, 0.97, 1.1), ovF);
+#ifdef OV_SUN
+			float ovS = max(dot(normalize(vOvFogP), uOvSunDir), 0.0);
+			ovFc += uOvSunCol * (pow(ovS, 8.0) * 0.16 + pow(ovS, 64.0) * 0.45) * fogFactor;
+#endif
+			gl_FragColor.rgb = mix(gl_FragColor.rgb, ovFc, fogFactor);
+		}
+	#else
+		float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
+		gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
+	#endif
+#endif
+`
+  return true
+}
+function restoreFogChunks() {
+  const C = THREE.ShaderChunk as unknown as Record<string, string>
+  for (const k of Object.keys(chunkBackup)) {
+    C[k] = chunkBackup[k]
+    delete chunkBackup[k]
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// lens pass: speed radial blur + chromatic aberration + anamorphic flare + speed vignette
+// ---------------------------------------------------------------------------------------------
+const LensShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    uSpeed: { value: 0 },
+    uBlur: { value: 1 },
+    uLens: { value: 1 },
+    uFlare: { value: 1 },
+    uRays: { value: 1 },
+    uRayLo: { value: 1 },
+    uSun: { value: new THREE.Vector2(0.5, 0.5) },
+    uSunTint: { value: new THREE.Color(1.0, 0.86, 0.62) },
+    uRayTaps: { value: 20 },
+    uThr: { value: 3 },
+    uTaps: { value: 8 },
+    uAspect: { value: 1 },
+    uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
+  },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse; uniform float uSpeed, uBlur, uLens, uFlare, uThr, uAspect, uRays, uRayLo; uniform int uTaps, uRayTaps; uniform vec2 uSun; uniform vec3 uSunTint; uniform vec2 uTexel;
+    varying vec2 vUv;
+    float lum(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+    // HDR buffers can hold Inf/NaN (overflowed highlights): one bad texel must not smear black across the frame
+    vec3 safe(vec3 v){ return (v.r >= 0.0 && v.g >= 0.0 && v.b >= 0.0 && v.r < 48.0 && v.g < 48.0 && v.b < 48.0) ? v : (v.r != v.r || v.g != v.g || v.b != v.b) ? vec3(0.0) : clamp(v, 0.0, 48.0); }
+    void main(){
+      vec2 c = vUv - 0.5; float r = length(c * vec2(uAspect, 1.0));
+      float sp = uSpeed;
+      float ca = (0.0006 + sp * 0.0026) * uLens * r * r * 4.0;
+      float bl = sp * 0.045 * uBlur * smoothstep(0.12, 0.85, r);
+      vec3 col;
+      if (bl > 0.0004) {
+        col = vec3(0.0);
+        for (int i = 0; i < 6; i++) {
+          float t = float(i) / 5.0;
+          vec2 p = vUv - c * bl * t;
+          col.r += texture2D(tDiffuse, p - c * ca).r;
+          col.g += texture2D(tDiffuse, p).g;
+          col.b += texture2D(tDiffuse, p + c * ca).b;
+        }
+        col /= 6.0;
+      } else {
+        col = vec3(texture2D(tDiffuse, vUv - c * ca).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv + c * ca).b);
+      }
+      if (uFlare > 0.001) {
+        vec3 fl = vec3(0.0); float wsum = 0.0;
+        for (int k = 1; k <= 12; k++) {
+          if (k > uTaps) break;
+          float fk = float(k); vec2 o = vec2(fk * 3.0 * uTexel.x, 0.0);
+          float w = exp(-fk * fk * 0.035);
+          vec3 a = safe(texture2D(tDiffuse, vUv + o).rgb), b = safe(texture2D(tDiffuse, vUv - o).rgb);
+          fl += (a * max(lum(a) - uThr, 0.0) + b * max(lum(b) - uThr, 0.0)) * w; wsum += w;
+        }
+        col += fl / max(wsum, 1.0) * vec3(0.30, 0.52, 1.0) * uFlare * 0.55;
+      }
+      if (uRays > 0.002 && uRayTaps > 0) {
+        // light shafts: march from this pixel toward the sun, gathering bright sky that is not blocked by buildings or trees
+        vec2 d = (uSun - vUv); float dl = length(d * vec2(uAspect, 1.0));
+        vec2 stp = d / float(uRayTaps) * 0.92;
+        vec2 p = vUv; float dec = 1.0; vec3 acc = vec3(0.0);
+        for (int i = 0; i < 28; i++) {
+          if (i >= uRayTaps) break;
+          p += stp;
+          vec3 sm = safe(texture2D(tDiffuse, p).rgb);
+          float l = lum(sm);
+          acc += min(sm, vec3(3.0)) * smoothstep(uRayLo, uRayLo * 2.5, l) * dec;
+          dec *= 0.94;
+        }
+        float fall = exp(-dl * 1.6);
+        col += min(acc / float(uRayTaps) * uSunTint * uRays * fall * 0.15, vec3(0.13));
+      }
+      // the lens is sharpest in the middle and goes a touch soft towards the corners
+      float soft = smoothstep(0.42, 1.0, r) * 1.7 * uLens;
+      if (soft > 0.05) {
+        vec2 q = uTexel * soft;
+        col = col * 0.4 + (texture2D(tDiffuse, vUv + q).rgb + texture2D(tDiffuse, vUv - q).rgb + texture2D(tDiffuse, vUv + vec2(q.x, -q.y)).rgb + texture2D(tDiffuse, vUv + vec2(-q.x, q.y)).rgb) * 0.15;
+      }
+      col *= 1.0 - sp * 0.20 * uLens * smoothstep(0.35, 0.95, r);
+      gl_FragColor = vec4(col, 1.0);
+    }`,
+}
+
+const FinalShader = {
+  uniforms: { tDiffuse: { value: null as THREE.Texture | null }, uGrade: { value: 1 }, uGrain: { value: 1 }, uSharp: { value: 1 }, uTime: { value: 0 }, uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) } },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse; uniform float uGrade, uGrain, uSharp, uTime; uniform vec2 uTexel; varying vec2 vUv;
+    float h21(vec2 p){ p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
+    void main(){
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, uTexel.y)).rgb, s = texture2D(tDiffuse, vUv - vec2(0.0, uTexel.y)).rgb;
+      vec3 e = texture2D(tDiffuse, vUv + vec2(uTexel.x, 0.0)).rgb, w = texture2D(tDiffuse, vUv - vec2(uTexel.x, 0.0)).rgb;
+      vec3 mn = min(min(n, s), min(e, w)), mx = max(max(n, s), max(e, w));
+      vec3 sh = clamp(c + (c * 4.0 - n - s - e - w) * 0.14 * uSharp, mn - 0.04, mx + 0.04);
+      c = max(sh, 0.0);
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      vec3 g = c;
+      g = mix(vec3(l), g, 1.0 + 0.06 * uGrade);
+      g = (g - 0.5) * (1.0 + 0.10 * uGrade) + 0.5;
+      g += vec3(-0.004, 0.0, 0.006) * uGrade * (1.0 - smoothstep(0.0, 0.4, l));
+      g *= mix(vec3(1.0), vec3(1.025, 1.0, 0.965), smoothstep(0.5, 1.0, l) * uGrade);
+      c = clamp(g, 0.0, 1.0);
+      float gr = h21(vUv * 1800.0 + fract(uTime) * 97.0) + h21(vUv * 1300.0 - fract(uTime * 1.7) * 61.0) - 1.0;
+      c += gr * (0.018 * uGrain) * (1.0 - 0.6 * l) + (h21(vUv * 900.0) - 0.5) / 255.0;
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// screen-space ambient occlusion (hemisphere SSAO on the MSAA-resolved depth texture, bilateral blur)
+// ---------------------------------------------------------------------------------------------
+const AO_VERT = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`
+const AO_DEPTH = /* glsl */ `
+  uniform sampler2D tDepth; uniform mat4 uProj, uProjInv; uniform float uReversed;
+  vec3 ovVP(vec2 uv){ float d = textureLod(tDepth, uv, 0.0).r; float z = uReversed > 0.5 ? d : d * 2.0 - 1.0; vec4 p = uProjInv * vec4(uv * 2.0 - 1.0, z, 1.0); return p.xyz / p.w; }
+  bool ovSky(vec2 uv){ float d = textureLod(tDepth, uv, 0.0).r; return uReversed > 0.5 ? d <= 1e-7 : d >= 0.99999; }
+`
+class AOPass extends Pass {
+  private aoRT: THREE.WebGLRenderTarget
+  private tmpRT: THREE.WebGLRenderTarget
+  private aoMat: THREE.ShaderMaterial
+  private blurMat: THREE.ShaderMaterial
+  private compMat: THREE.ShaderMaterial
+  private quad = new FullScreenQuad()
+  radius = 1.3
+  power = 1
+  samples = 12
+  constructor(private camera: THREE.PerspectiveCamera, private scale: number, w: number, h: number) {
+    super()
+    const mk = () => new THREE.WebGLRenderTarget(Math.max(2, Math.floor(w * scale)), Math.max(2, Math.floor(h * scale)), { type: THREE.UnsignedByteType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false })
+    this.aoRT = mk()
+    this.tmpRT = mk()
+    const common = { tDepth: { value: null as THREE.Texture | null }, uProj: { value: new THREE.Matrix4() }, uProjInv: { value: new THREE.Matrix4() }, uReversed: { value: 0 } }
+    this.aoMat = new THREE.ShaderMaterial({
+      uniforms: { ...common, uRes: { value: new THREE.Vector2(w, h) }, uRadius: { value: 1.3 }, uN: { value: 12 } },
+      vertexShader: AO_VERT,
+      fragmentShader: /* glsl */ `
+        ${AO_DEPTH}
+        uniform vec2 uRes; uniform float uRadius; uniform int uN; varying vec2 vUv;
+        float ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+        void main(){
+          if (ovSky(vUv)) { gl_FragColor = vec4(1.0); return; }
+          vec3 P = ovVP(vUv); vec2 t = 1.0 / uRes;
+          vec3 Pr = ovVP(vUv + vec2(t.x, 0.0)), Pl = ovVP(vUv - vec2(t.x, 0.0)), Pu = ovVP(vUv + vec2(0.0, t.y)), Pd = ovVP(vUv - vec2(0.0, t.y));
+          vec3 dx = abs(Pr.z - P.z) < abs(P.z - Pl.z) ? Pr - P : P - Pl;
+          vec3 dy = abs(Pu.z - P.z) < abs(P.z - Pd.z) ? Pu - P : P - Pd;
+          vec3 N = normalize(cross(dx, dy));
+          if (dot(N, -P) < 0.0) N = -N;
+          vec3 T = normalize(abs(N.y) < 0.9 ? cross(N, vec3(0.0, 1.0, 0.0)) : cross(N, vec3(1.0, 0.0, 0.0)));
+          vec3 B = cross(N, T);
+          float ang = ign(gl_FragCoord.xy) * 6.2831853;
+          float rad = uRadius * (0.6 + 0.4 * smoothstep(2.0, 40.0, -P.z));
+          float bias = 0.04 + 0.0025 * (-P.z);
+          float occ = 0.0;
+          for (int i = 0; i < 32; i++) {
+            if (i >= uN) break;
+            float fi = (float(i) + 0.5) / float(uN);
+            float a = ang + float(i) * 2.399963;
+            float r = sqrt(fi);
+            vec3 L = vec3(cos(a) * r, sin(a) * r, sqrt(max(1.0 - fi, 0.02)));
+            float sc = mix(0.12, 1.0, fi * fi);
+            vec3 S = P + (T * L.x + B * L.y + N * L.z) * rad * sc;
+            vec4 c = uProj * vec4(S, 1.0);
+            vec2 uv = c.xy / c.w * 0.5 + 0.5;
+            if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || ovSky(uv)) continue;
+            float z = ovVP(uv).z;
+            float rc = smoothstep(0.0, 1.0, rad / max(abs(P.z - z), 1e-3));
+            occ += (z >= S.z + bias ? 1.0 : 0.0) * rc;
+          }
+          float ao = 1.0 - occ / float(uN);
+          gl_FragColor = vec4(vec3(ao), 1.0);
+        }`,
+      depthTest: false,
+      depthWrite: false,
+    })
+    this.blurMat = new THREE.ShaderMaterial({
+      uniforms: { ...common, tAO: { value: null as THREE.Texture | null }, uDir: { value: new THREE.Vector2(1, 0) } },
+      vertexShader: AO_VERT,
+      fragmentShader: /* glsl */ `
+        ${AO_DEPTH}
+        uniform sampler2D tAO; uniform vec2 uDir; varying vec2 vUv;
+        void main(){
+          if (ovSky(vUv)) { gl_FragColor = vec4(1.0); return; }
+          float z0 = ovVP(vUv).z; float sum = 0.0, ws = 0.0;
+          for (int i = -4; i <= 4; i++) {
+            vec2 uv = vUv + uDir * float(i);
+            float z = ovVP(uv).z;
+            float w = exp(-float(i * i) * 0.12) * exp(-abs(z - z0) / (0.03 * abs(z0) + 0.06));
+            sum += textureLod(tAO, uv, 0.0).r * w; ws += w;
+          }
+          gl_FragColor = vec4(vec3(sum / max(ws, 1e-4)), 1.0);
+        }`,
+      depthTest: false,
+      depthWrite: false,
+    })
+    this.compMat = new THREE.ShaderMaterial({
+      uniforms: { ...common, tDiffuse: { value: null as THREE.Texture | null }, tAO: { value: null as THREE.Texture | null }, uPower: { value: 1 } },
+      vertexShader: AO_VERT,
+      fragmentShader: /* glsl */ `
+        ${AO_DEPTH}
+        uniform sampler2D tDiffuse, tAO; uniform float uPower; varying vec2 vUv;
+        void main(){
+          vec4 c = texture2D(tDiffuse, vUv);
+          if (!ovSky(vUv)) {
+            // distance softens: far streets lose their hard pixels
+            float fz = -ovVP(vUv).z;
+            float cr = smoothstep(120.0, 700.0, fz) * 1.5;
+            if (cr > 0.05) {
+              vec2 px = cr / vec2(textureSize(tDiffuse, 0));
+              vec3 b = c.rgb; float bw = 1.0;
+              for (int i = 0; i < 6; i++) {
+                float a = float(i) * 1.0472;
+                vec2 uv = vUv + vec2(cos(a), sin(a)) * px;
+                float w = step(100.0, -ovVP(uv).z); // never pull a near edge into the blur
+                b += min(texture2D(tDiffuse, uv).rgb, vec3(4.0)) * w; bw += w;
+              }
+              c.rgb = b / bw;
+            }
+            float ao = texture2D(tAO, vUv).r;
+            float dist = -ovVP(vUv).z;
+            float lum = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+            float k = uPower * (1.0 - smoothstep(80.0, 260.0, dist)) * (1.0 - 0.55 * smoothstep(1.5, 6.0, lum));
+            c.rgb *= mix(1.0, ao * ao, clamp(k, 0.0, 1.0));
+          }
+          gl_FragColor = c;
+        }`,
+      depthTest: false,
+      depthWrite: false,
+    })
+  }
+  setSize(w: number, h: number) {
+    const W = Math.max(2, Math.floor(w * this.scale)),
+      H = Math.max(2, Math.floor(h * this.scale))
+    this.aoRT.setSize(W, H)
+    this.tmpRT.setSize(W, H)
+    this.aoMat.uniforms.uRes.value.set(W, H)
+  }
+  render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget) {
+    const depth = readBuffer.depthTexture
+    if (!depth) {
+      // no depth available: pass the image through untouched
+      this.compMat.uniforms.tDiffuse.value = readBuffer.texture
+    }
+    const rev = (renderer.capabilities as unknown as { reversedDepthBuffer?: boolean }).reversedDepthBuffer ? 1 : 0
+    for (const m of [this.aoMat, this.blurMat, this.compMat]) {
+      m.uniforms.tDepth.value = depth
+      m.uniforms.uProj.value.copy(this.camera.projectionMatrix)
+      m.uniforms.uProjInv.value.copy(this.camera.projectionMatrixInverse)
+      m.uniforms.uReversed.value = rev
+    }
+    if (depth) {
+      this.aoMat.uniforms.uRadius.value = this.radius
+      this.aoMat.uniforms.uN.value = this.samples
+      const draw = (mat: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null) => {
+        this.quad.material = mat
+        renderer.setRenderTarget(target)
+        this.quad.render(renderer)
+      }
+      draw(this.aoMat, this.aoRT)
+      this.blurMat.uniforms.tAO.value = this.aoRT.texture
+      this.blurMat.uniforms.uDir.value.set(1 / this.aoRT.width, 0)
+      draw(this.blurMat, this.tmpRT)
+      this.blurMat.uniforms.tAO.value = this.tmpRT.texture
+      this.blurMat.uniforms.uDir.value.set(0, 1 / this.aoRT.height)
+      draw(this.blurMat, this.aoRT)
+      this.compMat.uniforms.tAO.value = this.aoRT.texture
+    }
+    this.compMat.uniforms.tDiffuse.value = readBuffer.texture
+    this.compMat.uniforms.uPower.value = depth ? this.power : 0
+    this.quad.material = this.compMat
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer)
+    if (this.clear) renderer.clear()
+    this.quad.render(renderer)
+  }
+  dispose() {
+    this.aoRT.dispose()
+    this.tmpRT.dispose()
+    this.aoMat.dispose()
+    this.blurMat.dispose()
+    this.compMat.dispose()
+    this.quad.dispose()
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// volumetric cone material (additive, fresnel faded, distance falloff)
+// ---------------------------------------------------------------------------------------------
+function coneMaterial(axis: THREE.Vector3, len: number, color: string): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { uI: { value: 0 }, uLen: { value: len }, uAxis: { value: axis }, uCol: { value: new THREE.Color(color) }, uTime: { value: 0 } },
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    fog: false,
+    vertexShader: `
+      #ifdef USE_INSTANCING
+      #endif
+      uniform vec3 uAxis; uniform float uLen; varying float vT; varying vec3 vN; varying vec3 vV;
+      void main(){
+        vT = clamp(dot(position, uAxis) / uLen, 0.0, 1.0);
+        vec3 nn = normal;
+        #ifdef USE_INSTANCING
+          mat4 im = modelViewMatrix * instanceMatrix;
+        #else
+          mat4 im = modelViewMatrix;
+        #endif
+        vec4 mv = im * vec4(position, 1.0);
+        vN = normalize(mat3(im) * nn); vV = -mv.xyz;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      uniform float uI, uTime; uniform vec3 uCol; varying float vT; varying vec3 vN; varying vec3 vV;
+      void main(){
+        float d = abs(dot(vN, vV)) / max(length(vN) * length(vV), 1e-4);
+        float f = d * sqrt(d);
+        float om = clamp(1.0 - vT, 0.0, 1.0);
+        float fall = om * sqrt(om) * smoothstep(0.0, 0.05, vT) * smoothstep(0.0, 0.12, om);
+        float a = uI * f * fall * (0.9 + 0.1 * sin(uTime * 3.0 + vT * 9.0));
+        a = (a > 0.0 && a < 8.0) ? a : 0.0;
+        gl_FragColor = vec4(uCol * a, 1.0);
+      }`,
+  })
+}
+
+interface ConeSet {
+  cones: THREE.Mesh[]
+}
+
+// ---------------------------------------------------------------------------------------------
+// ground height field (relative height of a fragment above terrain, for contact darkening)
+// ---------------------------------------------------------------------------------------------
+class GroundField {
+  readonly N = 128
+  readonly size = 1024
+  private tex: THREE.DataTexture
+  private f32: Float32Array | null
+  private f16: Uint16Array | null
+  cx = Infinity
+  cz = Infinity
+  constructor(private hf: Heightfield, floatLinear: boolean) {
+    const n = this.N * this.N
+    if (floatLinear) {
+      this.f32 = new Float32Array(n)
+      this.f16 = null
+      this.tex = new THREE.DataTexture(this.f32, this.N, this.N, THREE.RedFormat, THREE.FloatType)
+    } else {
+      this.f32 = null
+      this.f16 = new Uint16Array(n)
+      this.tex = new THREE.DataTexture(this.f16, this.N, this.N, THREE.RedFormat, THREE.HalfFloatType)
+    }
+    this.tex.minFilter = this.tex.magFilter = THREE.LinearFilter
+    this.tex.wrapS = this.tex.wrapT = THREE.ClampToEdgeWrapping
+    this.tex.generateMipmaps = false
+  }
+  get texture() {
+    return this.tex
+  }
+  /** re-bakes when the focus moved far enough; returns true on rebake */
+  update(x: number, z: number): boolean {
+    if (Math.hypot(x - this.cx, z - this.cz) < 90) return false
+    this.cx = Math.round(x / 32) * 32
+    this.cz = Math.round(z / 32) * 32
+    const base = this.hf.at(this.cx, this.cz)
+    const N = this.N
+    for (let j = 0; j < N; j++) {
+      const wz = this.cz + (j / (N - 1) - 0.5) * this.size
+      for (let i = 0; i < N; i++) {
+        const wx = this.cx + (i / (N - 1) - 0.5) * this.size
+        const h = this.hf.at(wx, wz) - base
+        if (this.f32) this.f32[j * N + i] = h
+        else this.f16![j * N + i] = THREE.DataUtils.toHalfFloat(h)
+      }
+    }
+    this.tex.needsUpdate = true
+    OVU.uOvG.value.set(this.cx, this.cz, this.size, base)
+    return true
+  }
+  dispose() {
+    this.tex.dispose()
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// the module
+// ---------------------------------------------------------------------------------------------
+export class WorldVisualOverhaul {
+  settings: OverhaulSettings
+  private ground: GroundField
+  private lens: ShaderPass
+  private fin: ShaderPass
+  private aoPass?: AOPass
+  private smaaPass?: SMAAPass
+  private fogPatched: boolean
+  private speed01 = 0
+  private wetNow = 0
+  private adoptT = 0
+  private lampT = 0
+  private t = 0
+  private qCache: string = ''
+
+  // cones
+  private headMat: THREE.ShaderMaterial
+  private lampMat: THREE.ShaderMaterial
+  private headGeo: THREE.BufferGeometry
+  private lampGeo: THREE.BufferGeometry
+  private lampMesh: THREE.InstancedMesh
+  private coneSets = new WeakMap<Vehicle, ConeSet>()
+  private liveCones = new Set<THREE.Mesh>()
+  private allCones = new Set<THREE.Mesh>()
+  private tmpM = new THREE.Matrix4()
+  private tmpQ = new THREE.Quaternion()
+  private tmpV = new THREE.Vector3()
+  private tmpV2 = new THREE.Vector3()
+  private lampSel: number[] = []
+  private rayK = 0
+  private bounceC = new THREE.Color('#d8c9b0')
+
+  // skid marks
+  private skid: THREE.Mesh
+  private skidPos: Float32Array
+  private skidCol: Float32Array
+  private skidMax = 1600
+  private skidHead = 0
+  private skidCount = 0
+  private lastWheel: Array<[number, number] | null> = [null, null]
+  private skidDirty = false
+
+  // panel
+  private panelEl?: HTMLDivElement
+  private keyHandler: (e: KeyboardEvent) => void
+  private disposed = false
+
+  constructor(private h: OverhaulHost) {
+    this.settings = { ...DEFAULTS }
+    try {
+      const s = localStorage.getItem(STORE)
+      if (s) this.settings = { ...DEFAULTS, ...JSON.parse(s), panel: false, flare: 0 }
+    } catch {
+      /* ignore */
+    }
+    const gl = h.renderer.getContext()
+    const floatLinear = !!gl.getExtension('OES_texture_float_linear')
+    this.ground = new GroundField(h.hf, floatLinear)
+    OVU.uOvGT.value = this.ground.texture
+    OVU.uOvRel.value = reliefTexture()
+    OVU.uOvPudT.value = puddleRoughnessMap()
+    const cp = h.camera.position
+    this.ground.update(cp.x, cp.z)
+
+    this.fogPatched = installFogChunks()
+    this.adopt()
+    this.refreshFogMaterials()
+
+    // lens pass sits between bloom and the grade pass
+    this.lens = new ShaderPass(LensShader)
+    const comp = h.post.composer
+    const gradeIdx = comp.passes.indexOf(h.post.grade)
+    comp.insertPass(this.lens, gradeIdx >= 0 ? gradeIdx : comp.passes.length - 1)
+    const w = h.renderer.domElement.width,
+      hh = h.renderer.domElement.height
+    this.lens.uniforms.uTexel.value.set(1 / w, 1 / hh)
+    this.lens.uniforms.uAspect.value = w / hh
+
+    // final cinematic pass (after tone mapping / output): grade, sharpen, grain
+    this.fin = new ShaderPass(FinalShader)
+    comp.addPass(this.fin)
+    this.fin.uniforms.uTexel.value.set(1 / w, 1 / hh)
+
+    // headlight / lamp cones
+    this.headGeo = new THREE.ConeGeometry(7.5, 34, 28, 1, true).translate(0, -17, 0).rotateX(-Math.PI / 2) // apex at origin, +z
+    this.lampGeo = new THREE.ConeGeometry(4.6, 9, 24, 1, true).translate(0, -4.5, 0) // apex at origin, -y
+    this.headMat = coneMaterial(new THREE.Vector3(0, 0, 1), 34, '#fff1d0')
+    this.lampMat = coneMaterial(new THREE.Vector3(0, -1, 0), 9, '#ffd9a0')
+    this.lampMesh = new THREE.InstancedMesh(this.lampGeo, this.lampMat, 40)
+    this.lampMesh.frustumCulled = false
+    this.lampMesh.count = 0
+    this.lampMesh.renderOrder = 5
+    h.scene.add(this.lampMesh)
+
+    // skid marks (ring buffer of quads)
+    const idx: number[] = []
+    for (let i = 0; i < this.skidMax; i++) idx.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 2, i * 4 + 1, i * 4 + 3)
+    const g = new THREE.BufferGeometry()
+    this.skidPos = new Float32Array(this.skidMax * 12)
+    this.skidCol = new Float32Array(this.skidMax * 16)
+    g.setAttribute('position', new THREE.BufferAttribute(this.skidPos, 3).setUsage(THREE.DynamicDrawUsage))
+    g.setAttribute('color', new THREE.BufferAttribute(this.skidCol, 4).setUsage(THREE.DynamicDrawUsage))
+    g.setIndex(idx)
+    g.setDrawRange(0, 0)
+    this.skid = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, side: THREE.DoubleSide }))
+    this.skid.frustumCulled = false
+    this.skid.renderOrder = 2
+    h.scene.add(this.skid)
+
+    this.keyHandler = (e) => {
+      if (e.code === 'F2') {
+        e.preventDefault()
+        this.togglePanel()
+      }
+    }
+    window.addEventListener('keydown', this.keyHandler)
+    ;(window as unknown as { __overhaul?: WorldVisualOverhaul }).__overhaul = this
+    this.applyStatic()
+  }
+
+  // ---- public API -----------------------------------------------------------------------------
+  set<K extends keyof OverhaulSettings>(k: K, v: OverhaulSettings[K]) {
+    this.settings[k] = v
+    this.applyStatic()
+    this.persist()
+    this.syncPanel()
+  }
+  /** sun position by hour of day (0..24); also freezes/unfreezes the day cycle */
+  setHour(hour: number, freeze = true) {
+    this.h.sky.setHour(hour)
+    this.h.sky.paused = freeze
+  }
+  setRain(v: number) {
+    this.h.sky.rainTarget = Math.max(0, Math.min(1, v))
+  }
+  togglePanel(force?: boolean) {
+    const on = force ?? !this.panelEl
+    if (on) this.buildPanel()
+    else this.destroyPanel()
+  }
+
+  /** called by the engine after a quality change so passes follow the new tier */
+  applyQuality() {
+    this.applyStatic()
+  }
+
+  resize(w: number, h: number) {
+    this.lens.uniforms.uTexel.value.set(1 / w, 1 / h)
+    this.lens.uniforms.uAspect.value = w / h
+    this.fin.uniforms.uTexel.value.set(1 / w, 1 / h)
+    this.aoPass?.setSize(w, h)
+  }
+
+  // ---- internals ------------------------------------------------------------------------------
+  private persist() {
+    try {
+      const s = { ...this.settings, panel: false }
+      localStorage.setItem(STORE, JSON.stringify(s))
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /** settings that need explicit application (passes, shadow box) */
+  private applyStatic() {
+    const s = this.settings
+    OVU.uOvMicro.value = s.micro
+    OVU.uOvDust.value = s.dust
+    const q = this.h.quality()
+    this.lens.enabled = q !== 'low'
+    this.lens.uniforms.uTaps.value = q === 'high' || q === 'ultra' ? 12 : 8
+    // shadow box
+    const sc = this.h.sky.sun.shadow.camera
+    const R = Math.max(40, s.shadow)
+    if (sc.right !== R) {
+      sc.left = -R
+      sc.right = R
+      sc.top = R
+      sc.bottom = -R
+      sc.updateProjectionMatrix()
+    }
+    // depth-based AO: high + ultra only
+    const wantAo = s.ao && (q === 'high' || q === 'ultra')
+    if (wantAo && !this.aoPass) this.createAo(q)
+    if (this.aoPass) {
+      this.aoPass.enabled = wantAo
+      this.aoPass.power = s.aoPower
+      this.aoPass.samples = q === 'ultra' ? 20 : 12
+      this.aoPass.radius = q === 'ultra' ? 1.4 : 1.2
+    }
+    // SMAA
+    if (s.smaa && !this.smaaPass) {
+      try {
+        this.smaaPass = new (SMAAPass as unknown as new () => SMAAPass)()
+        this.h.post.composer.insertPass(this.smaaPass, this.h.post.composer.passes.indexOf(this.fin))
+      } catch (e) {
+        console.warn('[overhaul] SMAA unavailable', e)
+        this.settings.smaa = false
+      }
+    } else if (this.smaaPass) this.smaaPass.enabled = s.smaa
+    this.fin.enabled = q !== 'low'
+    this.qCache = q
+  }
+
+  private createAo(q: string) {
+    try {
+      const r = this.h.renderer.getSize(new THREE.Vector2())
+      const pr = this.h.renderer.getPixelRatio()
+      const p = new AOPass(this.h.camera, q === 'ultra' ? 1 : 0.5, r.x * pr, r.y * pr)
+      this.h.post.composer.insertPass(p, 1)
+      this.aoPass = p
+    } catch (e) {
+      console.warn('[overhaul] AO unavailable', e)
+      this.settings.ao = false
+    }
+  }
+
+  /** gather new world materials (cheap; runs every few seconds so late-built chunks are caught) */
+  private adopt() {
+    // low tier (phones): no per-pixel injection at all, keeps the stock shaders
+    if (this.h.quality() === 'low') return
+    this.h.worldRoot.traverse((o) => {
+      const mesh = o as THREE.Mesh
+      if (!mesh.isMesh) return
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+      for (const m of mats) {
+        const sm = m as THREE.MeshStandardMaterial
+        if (!sm || !sm.isMeshStandardMaterial || sm.transparent || sm.userData.noOv || sm.userData.ov === 'dirt') continue
+        patchMaterial(sm)
+      }
+    })
+    for (const v of this.h.vehicles()) {
+      v.group?.traverse((o) => {
+        const mesh = o as THREE.Mesh
+        if (!mesh.isMesh) return
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+        for (const m of mats) {
+          const sm = m as THREE.MeshStandardMaterial
+          if (sm && sm.isMeshStandardMaterial && sm.userData.ov === 'car' && !sm.transparent) patchMaterial(sm)
+        }
+      })
+    }
+  }
+
+  /** fog chunk was patched after some programs compiled: force recompile of fog users */
+  private refreshFogMaterials() {
+    if (!this.fogPatched) return
+    this.h.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh
+      if (!mesh.isMesh) return
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+      for (const m of mats) if (m && (m as THREE.Material & { fog?: boolean }).fog !== false) m.needsUpdate = true
+    })
+  }
+
+  update(dt: number) {
+    if (this.disposed) return
+    dt = Math.min(dt, 0.1)
+    this.t += dt
+    const h = this.h,
+      s = this.settings,
+      cam = h.camera.position
+    const p = h.player()
+    const active = h.active ? h.active() : true
+
+    this.adoptT -= dt
+    if (this.adoptT <= 0) {
+      this.adopt()
+      this.adoptT = 3
+    }
+    if (h.quality() !== this.qCache) this.applyStatic()
+    this.ground.update(cam.x, cam.z)
+
+    // wetness follows rain, dries slowly; manual floor from the panel
+    const target = Math.max(s.wet, Math.min(1, h.sky.rain * 1.5))
+    this.wetNow += (target - this.wetNow) * Math.min(1, dt * (target > this.wetNow ? 0.35 : 0.04))
+    OVU.uOvWet.value = this.wetNow
+    const fc = (h.scene.fog as THREE.FogExp2 | null)?.color
+    const day = 1 - h.sky.night
+    if (fc) OVU.uOvSky.value.copy(fc).multiplyScalar(0.2 + 0.4 * day)
+
+    // atmosphere: fog multiplier + extra IBL on wet roads
+    const fog = h.scene.fog as THREE.FogExp2 | null
+    if (fog && 'density' in fog) fog.density *= s.fog
+    h.scene.environmentIntensity *= 1 + this.wetNow * 0.8
+
+    // final pass + sun in-scatter
+    const fu = this.fin.uniforms
+    fu.uGrade.value = s.grade
+    fu.uGrain.value = s.grain
+    fu.uSharp.value = s.sharp
+    fu.uTime.value = this.t
+    const sun = h.sky.sun
+    OVU.uOvSunDir.value.copy(sun.position).sub(sun.target.position).normalize()
+    const sunUp = Math.max(0, OVU.uOvSunDir.value.y * 3)
+    OVU.uOvSunCol.value.copy(sun.color).multiplyScalar(Math.min(1, sunUp) * Math.min(1, sun.intensity / 3) * 0.28 * s.haze * (1 - h.sky.rain * 0.6))
+
+    // bounced light: the sunlit street warms the lower storeys and the car sides
+    OVU.uOvBounce.value.copy(sun.color).multiply(this.bounceC).multiplyScalar(sun.intensity * Math.min(1, sunUp) * 0.075)
+
+    // lens uniforms
+    const kmh = p ? p.speed * 3.6 : 0
+    const sp = Math.max(0, Math.min(1, (kmh - 70) / 170))
+    this.speed01 += (sp - this.speed01) * Math.min(1, dt * 3)
+    const lu = this.lens.uniforms
+    lu.uSpeed.value = active ? this.speed01 : 0
+    lu.uBlur.value = s.blur
+    lu.uLens.value = s.lens
+    lu.uFlare.value = s.flare
+    {
+      // project the sun to the screen; rays only when it is in front of the camera, above the horizon, and the weather is clear
+      const cam = h.camera
+      const sd = h.sky.sunDir
+      this.tmpV.copy(cam.position).addScaledVector(sd, 5000).applyMatrix4(cam.matrixWorldInverse)
+      const front = this.tmpV.z < 0
+      this.tmpV.copy(cam.position).addScaledVector(sd, 5000).project(cam)
+      const inView = front ? Math.max(0, 1 - Math.max(Math.abs(this.tmpV.x), Math.abs(this.tmpV.y)) * 0.55) : 0
+      const day = Math.max(0, Math.min(1, sd.y * 4)) * (1 - h.sky.night)
+      const goal = active ? s.rays * inView * day * (1 - h.sky.rain * 0.85) : 0
+      this.rayK += (goal - this.rayK) * Math.min(1, dt * 4)
+      lu.uRays.value = this.rayK
+      lu.uRayLo.value = 1.6 * h.sky.exposureK
+      lu.uSun.value.set(this.tmpV.x * 0.5 + 0.5, this.tmpV.y * 0.5 + 0.5)
+      lu.uRayTaps.value = h.quality() === 'low' ? 0 : h.quality() === 'medium' ? 12 : 22
+      lu.uSunTint.value.setRGB(1.0, 0.86 + 0.1 * (1 - day), 0.62 + 0.2 * (1 - day))
+    }
+    lu.uThr.value = Math.max(1.2, h.post.bloom.threshold * 0.8)
+    this.applyBloom()
+
+    // cones + skid
+    const nightK = h.sky.night
+    const fogBoost = 1 + (h.sky.rain * 1.2 + (fog ? Math.min(2, fog.density * 4000) : 0))
+    const low = h.quality() === 'low'
+    const coneI = low ? 0 : Math.max(0, Math.min(1, (nightK - 0.08) * 1.8)) * 0.2 * s.cones * fogBoost
+    this.updateHeadCones(coneI, active)
+    this.lampT -= dt
+    if (this.lampT <= 0) {
+      this.lampT = 0.35
+      this.selectLamps(!low && nightK > 0.15 && active && s.cones > 0)
+    }
+    this.lampMat.uniforms.uI.value = Math.min(0.2, coneI * 0.8)
+    this.lampMat.uniforms.uTime.value = this.t
+    this.headMat.uniforms.uTime.value = this.t
+    this.skid.visible = s.skid && !low
+    if (s.skid && !low && active && p) this.updateSkid(p)
+  }
+
+  private applyBloom() {
+    this.h.post.bloomScale = this.settings.bloom
+  }
+
+  // ---- headlight cones ------------------------------------------------------------------------
+  private updateHeadCones(intensity: number, active: boolean) {
+    const cam = this.h.camera.position
+    const seen = new Set<THREE.Mesh>()
+    if (active && intensity > 0.002) {
+      for (const v of this.h.vehicles()) {
+        const lights = v.model?.headLights
+        if (!lights || !lights.length || !v.group.visible) continue
+        if (lights[0].intensity <= 0) continue
+        const dx = v.x - cam.x,
+          dz = v.z - cam.z
+        if (dx * dx + dz * dz > 140 * 140) continue
+        let set = this.coneSets.get(v)
+        if (!set) {
+          set = { cones: [] }
+          for (const sl of lights) {
+            const cone = new THREE.Mesh(this.headGeo, this.headMat)
+            cone.frustumCulled = false
+            cone.renderOrder = 6
+            cone.position.copy(sl.position)
+            const dir = this.tmpV.copy(sl.target.position).sub(sl.position).normalize()
+            cone.quaternion.setFromUnitVectors(this.tmpV2.set(0, 0, 1), dir)
+            sl.parent?.add(cone)
+            this.allCones.add(cone)
+            set.cones.push(cone)
+          }
+          this.coneSets.set(v, set)
+        }
+        for (const c of set.cones) {
+          c.visible = true
+          seen.add(c)
+          this.liveCones.add(c)
+        }
+      }
+    }
+    for (const c of this.liveCones) if (!seen.has(c)) (c.visible = false), this.liveCones.delete(c)
+    this.headMat.uniforms.uI.value = intensity
+  }
+
+  // ---- street lamp cones ----------------------------------------------------------------------
+  private selectLamps(on: boolean) {
+    const m = this.lampMesh
+    if (!on) {
+      m.count = 0
+      return
+    }
+    const L = this.h.lamps,
+      cam = this.h.camera.position
+    const cand: Array<[number, number]> = []
+    for (let i = 0; i + 2 < L.length; i += 3) {
+      const dx = L[i] - cam.x,
+        dz = L[i + 2] - cam.z
+      const d2 = dx * dx + dz * dz
+      if (d2 < 95 * 95) cand.push([d2, i])
+    }
+    cand.sort((a, b) => a[0] - b[0])
+    const n = Math.min(40, cand.length)
+    for (let k = 0; k < n; k++) {
+      const i = cand[k][1]
+      this.tmpM.makeTranslation(L[i], L[i + 1] - 0.15, L[i + 2])
+      m.setMatrixAt(k, this.tmpM)
+    }
+    m.count = n
+    m.instanceMatrix.needsUpdate = true
+  }
+
+  // ---- skid marks -----------------------------------------------------------------------------
+  private updateSkid(v: Vehicle) {
+    const slipping = v.slip > 0.3 && v.speed > 5 && !v.offroad
+    const fx = Math.sin(v.psi),
+      fz = Math.cos(v.psi)
+    const rx = fz,
+      rz = -fx
+    const back = v.spec.length * 0.3,
+      side = v.spec.width * 0.38
+    for (let w = 0; w < 2; w++) {
+      if (!slipping) {
+        this.lastWheel[w] = null
+        continue
+      }
+      const sgn = w === 0 ? -1 : 1
+      const x = v.x - fx * back + rx * side * sgn,
+        z = v.z - fz * back + rz * side * sgn
+      const last = this.lastWheel[w]
+      if (!last) {
+        this.lastWheel[w] = [x, z]
+        continue
+      }
+      const dx = x - last[0],
+        dz = z - last[1]
+      const d = Math.hypot(dx, dz)
+      if (d < 0.5) continue
+      if (d > 6) {
+        this.lastWheel[w] = [x, z]
+        continue
+      }
+      const a = Math.max(0.25, Math.min(0.8, (v.slip - 0.28) * 1.7))
+      this.pushQuad(last[0], last[1], x, z, (-dz / d) * 0.11, (dx / d) * 0.11, a)
+      this.lastWheel[w] = [x, z]
+    }
+    if (this.skidDirty) {
+      const g = this.skid.geometry
+      g.attributes.position.needsUpdate = true
+      g.attributes.color.needsUpdate = true
+      g.setDrawRange(0, this.skidCount * 6)
+      this.skidDirty = false
+    }
+  }
+  private pushQuad(x0: number, z0: number, x1: number, z1: number, nx: number, nz: number, a: number) {
+    const hf = this.h.hf
+    const i = this.skidHead
+    const y0 = hf.at(x0, z0) + 0.05,
+      y1 = hf.at(x1, z1) + 0.05
+    const P = this.skidPos,
+      C = this.skidCol,
+      o = i * 12,
+      co = i * 16
+    P.set([x0 - nx, y0, z0 - nz, x0 + nx, y0, z0 + nz, x1 - nx, y1, z1 - nz, x1 + nx, y1, z1 + nz], o)
+    for (let k = 0; k < 4; k++) {
+      C[co + k * 4] = 0.02
+      C[co + k * 4 + 1] = 0.02
+      C[co + k * 4 + 2] = 0.02
+      C[co + k * 4 + 3] = a
+    }
+    this.skidHead = (i + 1) % this.skidMax
+    this.skidCount = Math.min(this.skidMax, this.skidCount + 1)
+    this.skidDirty = true
+  }
+
+  // ---- tweak panel (no external dependency) ---------------------------------------------------
+  private buildPanel() {
+    if (this.panelEl) return
+    const el = document.createElement('div')
+    el.style.cssText = 'position:fixed;right:12px;top:12px;z-index:99999;width:250px;max-height:90vh;overflow:auto;background:rgba(10,12,18,.86);color:#e8eef7;font:12px/1.3 system-ui,sans-serif;padding:10px 12px;border:1px solid rgba(255,255,255,.18);border-radius:8px;backdrop-filter:blur(6px)'
+    el.addEventListener('keydown', (e) => e.stopPropagation())
+    el.addEventListener('keyup', (e) => e.stopPropagation())
+    const sky = this.h.sky
+    const row = (label: string, min: number, max: number, step: number, get: () => number, set: (v: number) => void) => {
+      const w = document.createElement('label')
+      w.style.cssText = 'display:grid;grid-template-columns:1fr 52px;gap:2px 8px;margin:6px 0 0'
+      const t = document.createElement('span')
+      t.textContent = label
+      const val = document.createElement('span')
+      val.style.textAlign = 'right'
+      val.dataset.val = '1'
+      const inp = document.createElement('input')
+      inp.type = 'range'
+      inp.min = String(min)
+      inp.max = String(max)
+      inp.step = String(step)
+      inp.style.cssText = 'grid-column:1/3;width:100%'
+      inp.value = String(get())
+      val.textContent = Number(get()).toFixed(2)
+      inp.oninput = () => {
+        set(parseFloat(inp.value))
+        val.textContent = Number(inp.value).toFixed(2)
+      }
+      inp.dataset.get = '1'
+      ;(inp as unknown as { __get: () => number }).__get = get
+      w.append(t, val, inp)
+      el.append(w)
+    }
+    const check = (label: string, get: () => boolean, set: (v: boolean) => void) => {
+      const w = document.createElement('label')
+      w.style.cssText = 'display:flex;gap:8px;margin:7px 0 0;align-items:center'
+      const c = document.createElement('input')
+      c.type = 'checkbox'
+      c.checked = get()
+      c.onchange = () => set(c.checked)
+      w.append(c, document.createTextNode(label))
+      el.append(w)
+    }
+    const head = document.createElement('div')
+    head.style.cssText = 'font-weight:700;letter-spacing:.08em;margin-bottom:2px'
+    head.textContent = 'WORLD VISUAL OVERHAUL · F2'
+    el.append(head)
+    row('Güneş saati', 0, 24, 0.05, () => sky.hour, (v) => this.setHour(v, true))
+    check('Gün döngüsü akışı', () => !sky.paused, (v) => (sky.paused = !v))
+    row('Yağmur', 0, 1, 0.01, () => sky.rainTarget, (v) => this.setRain(v))
+    row('Islaklık (taban)', 0, 1, 0.01, () => this.settings.wet, (v) => this.set('wet', v))
+    row('Sis yoğunluğu ×', 0.2, 6, 0.05, () => this.settings.fog, (v) => this.set('fog', v))
+    row('Mikro detay', 0, 2, 0.05, () => this.settings.micro, (v) => this.set('micro', v))
+    row('Toz / temas kararması', 0, 2, 0.05, () => this.settings.dust, (v) => this.set('dust', v))
+    row('Bloom ×', 0.3, 3, 0.05, () => this.settings.bloom, (v) => this.set('bloom', v))
+    row('Sinema renk tonu', 0, 2, 0.05, () => this.settings.grade, (v) => this.set('grade', v))
+    row('Film greni', 0, 2, 0.05, () => this.settings.grain, (v) => this.set('grain', v))
+    row('Keskinlik', 0, 2, 0.05, () => this.settings.sharp, (v) => this.set('sharp', v))
+    row('Güneş sis ışıması', 0, 2, 0.05, () => this.settings.haze, (v) => this.set('haze', v))
+    row('Anamorfik flare', 0, 2, 0.05, () => this.settings.flare, (v) => this.set('flare', v))
+    row('Süzme ışık (god rays)', 0, 2, 0.05, () => this.settings.rays, (v) => this.set('rays', v))
+    row('Hız motion blur', 0, 2, 0.05, () => this.settings.blur, (v) => this.set('blur', v))
+    row('Renk sapması / vinyet', 0, 2, 0.05, () => this.settings.lens, (v) => this.set('lens', v))
+    row('Hacimsel ışık konileri', 0, 2, 0.05, () => this.settings.cones, (v) => this.set('cones', v))
+    row('Gölge yarıçapı (m)', 60, 200, 5, () => this.settings.shadow, (v) => this.set('shadow', v))
+    check('Lastik izleri', () => this.settings.skid, (v) => this.set('skid', v))
+    check('Derinlik AO (yüksek/ultra)', () => this.settings.ao, (v) => this.set('ao', v))
+    row('AO gücü', 0, 2, 0.05, () => this.settings.aoPower, (v) => this.set('aoPower', v))
+    check('SMAA', () => this.settings.smaa, (v) => this.set('smaa', v))
+    document.body.append(el)
+    this.panelEl = el
+    this.settings.panel = true
+  }
+  private syncPanel() {
+    /* sliders are the source of edits; nothing to push back */
+  }
+  private destroyPanel() {
+    this.panelEl?.remove()
+    this.panelEl = undefined
+    this.settings.panel = false
+  }
+
+  // ---- teardown -------------------------------------------------------------------------------
+  dispose() {
+    if (this.disposed) return
+    this.disposed = true
+    window.removeEventListener('keydown', this.keyHandler)
+    this.destroyPanel()
+    const comp = this.h.post.composer
+    for (const p of [this.lens, this.fin, this.smaaPass, this.aoPass]) {
+      if (!p) continue
+      comp.removePass(p)
+      ;(p as unknown as { dispose?: () => void }).dispose?.()
+    }
+    for (const c of this.allCones) c.parent?.remove(c)
+    this.allCones.clear()
+    this.liveCones.clear()
+    this.h.scene.remove(this.lampMesh, this.skid)
+    this.lampMesh.dispose()
+    this.headGeo.dispose()
+    this.lampGeo.dispose()
+    this.headMat.dispose()
+    this.lampMat.dispose()
+    this.skid.geometry.dispose()
+    ;(this.skid.material as THREE.Material).dispose()
+    this.ground.dispose()
+    OVU.uOvGT.value = null
+    if (this.fogPatched) {
+      restoreFogChunks()
+      this.refreshFogMaterials()
+    }
+    const w = window as unknown as { __overhaul?: WorldVisualOverhaul }
+    if (w.__overhaul === this) delete w.__overhaul
+  }
+}

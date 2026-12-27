@@ -1,0 +1,3080 @@
+import * as THREE from 'three'
+import type { KerbCar } from './kerbcars'
+import { loadWorldData, type PlaceData, type PoiData } from './data'
+import { World } from './world'
+import { animateFlags } from './landmarks'
+import { SkySystem } from './sky'
+import { Particles } from './effects'
+import { PostFX } from '../graphics/postProcessing'
+import { Graphics, isTouch, pixelRatioFor } from '../graphics'
+import { WorldVisualOverhaul } from './overhaul'
+import { WorldStreamer } from './streaming'
+import { GameAudio, STATIONS } from './audio'
+import { PLAYER_CARS, SPECS } from './carmodel'
+import { CHAPTERS, GOALS, newStats, type GoalCtx, type Stats } from './story'
+import { UPGRADES, cycle, modSpec, newMods, priceOf, stateOf, type CarMods } from './mods'
+import { Vehicle, collideVehicles, type PhysicsCtx } from './vehicle'
+import { TrafficManager } from './traffic'
+import { Pedestrians } from './pedestrians'
+import { addPassenger, DEFAULT_LOOK, populateCar, type Look } from './humans'
+import { EXTRA_LANDMARKS } from './signature'
+import { CATALOG, FIRST, GREET, LAST, TALK, type Item } from './shopdata'
+import type { Shop } from './shops'
+import { HOME } from './home'
+import { buildShopInteriors, INTERIOR_KINDS, SHOP_IN, type ShopInterior } from './interiors'
+import { Combat, WEAPONS, WEAPON_ORDER, type WeaponId } from './combat'
+import type { AICar } from './traffic'
+import { MALL_IN } from './mallinterior'
+import { FLAT, buildFlat, type FlatInfo, type HouseDoor, type Loot } from './burglary'
+import { MapRenderer, type MapMarkers } from './map'
+import { clamp, damp, lerp } from './util'
+import type { Ped } from './pedestrians'
+import { KIT_SLEEVE } from './kit'
+
+export interface ShopView {
+  name: string
+  role: string
+  npc: string
+  greet: string
+  kind: string
+  items: { id: string; n: string; d: string; p: number; bank: boolean }[]
+  money: number
+  bank: number
+}
+
+export interface Hud {
+  mode: 'loading' | 'menu' | 'play' | 'pause'
+  speedKmh: number
+  gear: string
+  rpm01: number
+  fuel01: number
+  hp01: number
+  hour: number
+  rain: number
+  road: string
+  district: string
+  money: number
+  stars: number
+  evade: number
+  mission: { name: string; dist: number; time: number; reward: number } | null
+  waypointDist: number
+  prompt: string
+  radio: string
+  fps: number
+  notice: { id: number; text: string; kind: string } | null
+  overlay: '' | 'busted' | 'wasted' | 'dead'
+  hero: { hp: number; armor: number; weapon: string; id: string; clip: number; ammo: number; melee: boolean; reloading: boolean; aim: boolean; hit: boolean; lock: boolean } | null
+  carName: string
+  heading: number
+  lights: boolean
+  /** fronts modelled after street photos are on screen: Mapillary must be credited */
+  photoCredit: boolean
+  altitude: number
+  turn: { text: string; dist: number; dir: 'L' | 'R' | 'S' | 'E' } | null
+  loadP: number
+  loadMsg: string
+  foot: boolean
+  shop: ShopView | null
+  boost: number
+  sleeping: boolean
+  /** burglary in progress */
+  job: { noise: number; time: number; got: number; value: number } | null
+  picking: boolean
+}
+
+export interface Settings {
+  quality: 'low' | 'medium' | 'high' | 'ultra'
+  traffic: number
+  volume: number
+  fov: number
+  units: 'kmh' | 'mph'
+  showFps: boolean
+  showHints: boolean
+  motionFx: boolean
+  radioStart: number
+  touchSize: number
+  steerMode: 'stick' | 'wheel' | 'tilt' | 'buttons'
+  sens: number
+  tiltInvert: boolean
+  autoPerf: boolean
+}
+
+export interface Job {
+  fare?: PoiData
+  poi: PoiData
+  label: string
+  dist: number
+  reward: number
+  limit: number
+}
+export interface Step {
+  text: string
+  dist: number
+  x: number
+  z: number
+  dir: 'L' | 'R' | 'S' | 'E'
+}
+
+const SAVE = 'elazig-game-v1'
+
+/** furniture footprints in the burgled flat: x, z, width, depth */
+const FLAT_SOLID = [
+  [-2.4, 2.0, 2.5, 0.9],
+  [-2.4, 0.1, 1.1, 0.6],
+  [-2.4, -3.7, 2.4, 0.5],
+  [-4.9, -3.7, 0.9, 0.5],
+  [-4.6, 0.9, 1.3, 1.7],
+  [4.4, -2.8, 1.8, 2.2],
+  [3.1, -3.7, 0.5, 0.45],
+  [5.3, 1.6, 0.6, 1.7],
+  [2.4, 3.7, 1.2, 0.5],
+]
+
+export class Game {
+  hud: Hud = {
+    mode: 'loading',
+    speedKmh: 0,
+    gear: 'N',
+    rpm01: 0,
+    fuel01: 1,
+    hp01: 1,
+    hour: 17.6,
+    rain: 0,
+    road: '',
+    district: 'Elazığ',
+    money: 1500,
+    stars: 0,
+    evade: 0,
+    mission: null,
+    waypointDist: 0,
+    prompt: '',
+    radio: STATIONS[0],
+    fps: 60,
+    notice: null,
+    overlay: '',
+    hero: null,
+    carName: SPECS.sahin.name,
+    heading: 0,
+    lights: false,
+    photoCredit: false,
+    altitude: 0,
+    turn: null,
+    loadP: 0,
+    loadMsg: 'Başlıyor',
+    foot: false,
+    shop: null,
+    boost: 0,
+    sleeping: false, job: null, picking: false,
+  }
+  settings: Settings = { quality: 'medium', traffic: 45, volume: 0.7, fov: 62, units: 'kmh', showFps: false, showHints: true, motionFx: true, radioStart: 0, touchSize: 1, steerMode: 'stick', sens: 1, tiltInvert: false, autoPerf: true }
+  private listeners = new Set<() => void>()
+  renderer: THREE.WebGLRenderer
+  scene = new THREE.Scene()
+  camera = new THREE.PerspectiveCamera(62, 1, 0.6, 70000)
+  world!: World
+  sky!: SkySystem
+  post!: PostFX
+  overhaul?: WorldVisualOverhaul
+  graphics?: Graphics
+  streamer?: WorldStreamer
+  audio = new GameAudio()
+  player!: Vehicle
+  traffic!: TrafficManager
+  peds!: Pedestrians
+  map!: MapRenderer
+  smoke = new Particles(2600, false)
+  fire = new Particles(1400, true)
+  private ctx!: PhysicsCtx
+  private keys = new Set<string>()
+  private clock = new THREE.Clock()
+  private acc = 0
+  private steerIn = 0
+  private camMode = 0
+  private camPos = new THREE.Vector3()
+  private camDir = new THREE.Vector3(0, 0, 1)
+  private orbit = 0
+  private orbitPitch = 0
+  private orbitIdle = 0
+  private lookBack = false
+  private shake = 0
+  private fovBoost = 0
+  private fpsAcc = 0
+  private fpsN = 0
+  private hudTimer = 0
+  private noticeId = 0
+  private noticeT = 0
+  private raf = 0
+  private carId = 'sahin'
+  private menuAngle = 0
+  private lightsOn = false
+  private station = 0
+  private sirenT = 0
+  private horn = false
+  // gameplay
+  money = 1500
+  heat = 0
+  private heatCool = 0
+  private evade = 0
+  private bustT = 0
+  private overlayT = 0
+  private respawnT = 0
+  mission: { name: string; x: number; z: number; node: number; time: number; limit: number; reward: number } | null = null
+  waypoint: { x: number; z: number } | null = null
+  gps: number[] = []
+  private gpsT = 0
+  private marker!: THREE.Group
+  private gpsMesh!: THREE.Mesh
+  private places: PlaceData[] = []
+  private roadName = ''
+  private nameT = 0
+  private lastSafe = { x: 0, z: 0, psi: 0 }
+  private spawn = { x: 0, z: 0, psi: 0 }
+  private impactCool = 0
+  private tmp = new THREE.Vector3()
+  private disposed = false
+  private servicePrompt = false
+  touch = { steer: 0, thr: 0, brk: 0, hb: 0, mx: 0, my: 0 }
+  onFoot = false
+  combat!: Combat
+  /** cars the player left behind, newest last */
+  parked: Vehicle[] = []
+  private locked = false
+  private noLock = false
+  bank = 0
+  owned: string[] = ['sahin', 'egea', 'mustang', 'hilux', 'marti']
+  fare: { phase: 'pick' | 'drop'; drop: PoiData; who: string } | null = null
+  taxiTrips = 0
+  stats: Stats = newStats()
+  allMods: Record<string, CarMods> = {}
+  garageTab: 'cars' | 'mods' = 'cars'
+  curMods(): CarMods {
+    return (this.allMods[this.carId] ??= newMods())
+  }
+  private get armorK() {
+    return 1 - 0.25 * this.curMods().armor
+  }
+  private get suspK() {
+    return 1 - 0.35 * this.curMods().susp
+  }
+  look: Look = { ...DEFAULT_LOOK }
+  setLook(p: Partial<Look>) {
+    this.look = { ...this.look, ...p }
+    this.applyLook()
+    this.save()
+    this.emit()
+  }
+  applyLook() {
+    const l = this.look
+    const h = this.peds?.hero
+    if (h) {
+      Object.assign(h, { skinHex: l.skin, hairHex: l.hair, hairStyle: l.style, beard: l.beard, kit: l.kit, sleeves: l.kit === undefined, shirtHex: l.shirt, pantsHex: l.pants, shoeHex: l.shoe, female: l.female, scale: l.height * (l.female ? 0.95 : 1), scarf: -1 })
+    }
+    if (this.player) {
+      const out = this.onFoot
+      queueMicrotask(() => {
+        const d = this.player.occupants?.getObjectByName('driver')
+        if (d && out) d.visible = false
+      })
+      this.player.group.remove(...this.player.group.children.filter((c) => c.name === 'occupants'))
+      this.player.occupants = populateCar(this.player.group, this.player.spec, Math.random, 0, true, l)
+    }
+  }
+  chapter = 0
+  storyInfo() {
+    const c = CHAPTERS[this.chapter]
+    if (!c) return null
+    return { n: this.chapter + 1, of: CHAPTERS.length, title: c.title, intro: c.intro, goal: c.goal, need: c.need, have: Math.min(c.need, c.value(this.stats, this.taxiRating)), reward: c.reward }
+  }
+  goalsDone: string[] = []
+  goalCtx(): GoalCtx {
+    let tuned = 0
+    for (const m of Object.values(this.allMods)) tuned = Math.max(tuned, m.engine + m.turbo + m.brakes + m.tires + m.weight + m.tank + m.susp + m.armor + m.regen)
+    return { stats: this.stats, money: this.money, owned: this.owned.length, tuned, rating: this.taxiRating, trips: this.taxiTrips }
+  }
+  goalList() {
+    const c = this.goalCtx()
+    return GOALS.map((g) => ({ id: g.id, name: g.name, need: g.need, have: Math.min(g.need, g.value(c)), reward: g.reward, done: this.goalsDone.includes(g.id) }))
+  }
+  private storyT = 0
+  private storyTick(dt: number) {
+    this.storyT += dt
+    if (this.storyT < 1) return
+    this.storyT = 0
+    const gc = this.goalCtx()
+    for (const g of GOALS) {
+      if (!this.goalsDone.includes(g.id) && g.value(gc) >= g.need) {
+        this.goalsDone.push(g.id)
+        this.money += g.reward
+        this.notify(`Hedef tamam: ${g.name} · +₺${g.reward.toLocaleString('tr-TR')}`, 'good')
+        this.audio.chime()
+        this.save()
+      }
+    }
+    const c = CHAPTERS[this.chapter]
+    if (!c || c.value(this.stats, this.taxiRating) < c.need) return
+    this.money += c.reward
+    this.chapter++
+    this.notify(`Bölüm tamam: ${c.title} · +₺${c.reward}`, 'good')
+    this.audio.chime()
+    setTimeout(() => this.notify(c.outro, 'mission'), 2200)
+    const nx = CHAPTERS[this.chapter]
+    if (nx) setTimeout(() => this.notify(`Yeni bölüm: ${nx.title} · ${nx.goal}`, 'mission'), 6500)
+    this.save()
+  }
+  private farePax: THREE.Object3D | null = null
+  private dropPax() {
+    if (this.farePax) this.farePax.parent?.remove(this.farePax)
+    this.farePax = null
+  }
+  taxiRating = 5
+  inHome = false
+  /** burglary: the flat, the lock being picked, the bag of stolen goods and the current job */
+  private flat: FlatInfo | null = null
+  pick: { door: HouseDoor; t: number; step: number; miss: number; lo: number; w: number } | null = null
+  private job: { door: HouseDoor; noise: number; time: number; loud: number; got: number; value: number } | null = null
+  bag: { n: string; v: number }[] = []
+  private thief: { p: Ped; at: { x: number; z: number } } | null = null
+  private thiefT = 100
+  private room() {
+    return this.job ? FLAT : HOME
+  }
+  inShop: Shop | null = null
+  private shopRooms: Map<string, ShopInterior> | null = null
+  private shopBack = { x: 0, z: 0, yaw: 0 }
+  private homeBack = { x: 0, z: 0, yaw: 0 }
+  boost = 0
+  private shopOpen: Shop | null = null
+  private footYaw = 0
+  private footHold = 0
+  touchActive = false
+  mapFilters = new Set<string>()
+  mapSelected: { x: number; z: number } | null = null
+  jobs: Job[] = []
+  steps: Step[] = []
+  private stepIdx = 0
+
+  constructor(public canvas: HTMLCanvasElement) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', reversedDepthBuffer: true, stencil: false })
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75))
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    this.renderer.shadowMap.enabled = true
+    this.renderer.shadowMap.type = THREE.PCFShadowMap
+    this.camera.position.set(0, 80, 0)
+    window.addEventListener('keydown', this.onKey)
+    window.addEventListener('keyup', this.onKeyUp)
+    window.addEventListener('resize', this.onResize)
+    canvas.addEventListener('pointerdown', this.onPointer)
+    canvas.addEventListener('contextmenu', this.noMenu)
+    window.addEventListener('wheel', this.onWheel, { passive: true })
+    document.addEventListener('pointerlockchange', this.onLock)
+    window.addEventListener('pointermove', this.onPointerMove)
+    window.addEventListener('pointerup', this.onPointerUp)
+    window.addEventListener('blur', () => this.keys.clear())
+    try {
+      const s = JSON.parse(localStorage.getItem(SAVE) || '{}')
+      if (typeof s.money === 'number') this.money = Math.max(500, s.money)
+      if (typeof s.bank === 'number') this.bank = Math.max(0, s.bank)
+      if (typeof s.taxiTrips === 'number') this.taxiTrips = s.taxiTrips
+      if (s.stats) this.stats = { ...newStats(), ...s.stats }
+      if (Array.isArray(s.goals)) this.goalsDone = s.goals
+      if (s.look) this.look = { ...DEFAULT_LOOK, ...s.look }
+      if (Array.isArray(s.bag)) this.bag = s.bag
+      if (s.arms) this.savedArms = s.arms
+      if (s.mods) for (const k of Object.keys(s.mods)) this.allMods[k] = { ...newMods(), ...s.mods[k] }
+      if (typeof s.chapter === 'number') this.chapter = s.chapter
+      if (typeof s.taxiRating === 'number') this.taxiRating = s.taxiRating
+      if (Array.isArray(s.owned)) this.owned = Array.from(new Set(['sahin', 'egea', 'mustang', 'hilux', 'marti', ...s.owned]))
+      if (s.settings) this.settings = { ...this.settings, ...s.settings }
+      else if (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches) this.settings = { ...this.settings, quality: 'low', traffic: 14 }
+    } catch {
+      /* ignore */
+    }
+    // phones: one-time switch of old saves to the light tier (user can raise it again in settings)
+    try {
+      if (window.matchMedia?.('(pointer: coarse)').matches && !localStorage.getItem('mobopt2')) {
+        this.settings = { ...this.settings, quality: 'low', traffic: Math.min(this.settings.traffic, 14) }
+        this.mobFlag = true // persisted together with the first save, so a discarded instance does not consume it
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
+  // ---------- plumbing ----------
+  subscribe(fn: () => void) {
+    this.listeners.add(fn)
+    return () => this.listeners.delete(fn)
+  }
+  private emit() {
+    this.listeners.forEach((f) => f())
+  }
+  private notify(text: string, kind = 'info') {
+    this.noticeId++
+    this.hud.notice = { id: this.noticeId, text, kind }
+    this.noticeT = 4.2
+    this.emit()
+  }
+  private mobFlag = false
+  private savedArms: { o?: WeaponId[]; a?: Record<string, number>; c?: Record<string, number> } | null = null
+  private save() {
+    try {
+      if (this.mobFlag) {
+        localStorage.setItem('mobopt2', '1')
+        this.mobFlag = false
+      }
+      localStorage.setItem(SAVE, JSON.stringify({ money: Math.round(this.money), bank: Math.round(this.bank), arms: this.combat ? { o: [...this.combat.owned], a: this.combat.ammo, c: this.combat.clip } : (this.savedArms ?? undefined), owned: this.owned, goals: this.goalsDone, mods: this.allMods, look: this.look, bag: this.bag, stats: this.stats, chapter: this.chapter, taxiTrips: this.taxiTrips, taxiRating: this.taxiRating, settings: this.settings }))
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async load() {
+    const report = (p: number, msg: string) => {
+      this.hud.loadP = p
+      this.hud.loadMsg = msg
+      this.emit()
+    }
+    report(0.01, 'Elazığ verisi indiriliyor')
+    const data = await loadWorldData((p) => report(0.01 + p * 0.04, 'Elazığ verisi indiriliyor'))
+    this.places = data.places.filter((p) => ['suburb', 'neighbourhood', 'quarter', 'village', 'hamlet', 'town', 'city'].includes(p.k))
+    this.world = await World.build(data, (p, m) => report(0.05 + p * 0.85, m))
+    this.map = new MapRenderer(data)
+    const w = this.world
+    this.ctx = { hf: w.hf, roads: w.roadIndex, buildings: w.bIndex, wet: 0 }
+    report(0.92, 'Gökyüzü, hava durumu ve ışıklar')
+    this.scene.add(w.group)
+    this.streamer = new WorldStreamer(w.group)
+    this.streamer.setQuality(this.settings.quality, this.reach())
+    ;(window as unknown as { __stream?: WorldStreamer }).__stream = this.streamer
+    this.sky = new SkySystem(this.scene, this.renderer)
+    this.sky.onThunder = () => this.audio.thunder()
+    this.sky.update(0.016, this.camera, this.camera.position, { shadows: false })
+    this.sky.refreshEnv()
+    this.scene.add(this.smoke.points, this.fire.points)
+    this.marker = this.makeMarker()
+    this.marker.visible = false
+    this.scene.add(this.marker)
+    this.gpsMesh = this.makeGps()
+    this.scene.add(this.gpsMesh)
+
+    report(0.95, 'Trafik canlandırılıyor · taksiler, dolmuşlar, otobüsler')
+    this.traffic = new TrafficManager(this.ctx, w.graph)
+    this.traffic.count = this.settings.traffic
+    this.scene.add(this.traffic.group)
+    this.peds = new Pedestrians(w.hf, w.graph, w.data.roads, w.plazas)
+    this.applyLook()
+    this.peds.setNpcs(w.shopNpcs)
+    this.peds.setCount(this.settings.traffic * 1.7)
+    this.scene.add(this.peds.group)
+    this.peds.solid = w.bIndex
+    this.peds.avoid = (x, z) => {
+      for (const o of w.solids) {
+        const dx = x - o.x,
+          dz = z - o.z
+        const d = Math.hypot(dx, dz)
+        if (d < o.r + 0.3 && d > 0.001) return [o.x + (dx / d) * (o.r + 0.3), o.z + (dz / d) * (o.r + 0.3)]
+      }
+      return w.kerbCars.push(x, z, 0.3)
+    }
+    this.peds.lift = (x, z) => {
+      const c = w.roadIndex.surface(x, z)
+      return c >= 0 ? 0.165 + (5 - c) * 0.02 : 0.18
+    }
+    this.peds.onHeroHit = (sp) => this.combat.hurtHero(sp * 5)
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const g = this
+    this.combat = new Combat({
+      scene: this.scene,
+      camera: this.camera,
+      ctx: this.ctx,
+      audio: this.audio,
+      smoke: this.smoke,
+      fire: this.fire,
+      peds: this.peds,
+      traffic: this.traffic,
+      player: () => g.player,
+      parked: () => g.parked,
+      onFoot: () => g.onFoot,
+      armed: () => g.onFoot && !g.inShop && !g.inHome && !g.shopOpen && !g.hud.sleeping && !g.hud.overlay && g.hud.mode === 'play' && g.peds.hero.down < 0,
+      camYaw: () => g.footYaw + g.orbit,
+      camPitch: () => g.aimPitch(),
+      kick: (k) => (g.orbitPitch = clamp(g.orbitPitch - k, -0.75, 0.9)),
+      shake: (k) => (g.shake = Math.max(g.shake, k)),
+      heat: () => g.heat,
+      addHeat: (n, why) => g.addHeat(n, why),
+      explode: (v) => g.explode(v),
+      pay: (n) => {
+        g.money += n
+      },
+      notify: (t, k) => g.notify(t, k),
+      die: () => {
+        g.hud.overlay = 'dead'
+        g.overlayT = 3.6
+      },
+      bust: () => {
+        if (g.hud.overlay) return
+        g.hud.overlay = 'busted'
+        g.overlayT = 3
+      },
+    })
+    if (this.savedArms) {
+      for (const id of WEAPON_ORDER) if (this.savedArms.o?.includes(id)) this.combat.owned.add(id)
+      Object.assign(this.combat.ammo, this.savedArms.a)
+      Object.assign(this.combat.clip, this.savedArms.c)
+    }
+    // spawn near the heart of the city
+    const n0 = w.graph.nearest(0, 0, 3, 600)
+    const e0 = w.graph.adj[n0].find((e) => e.c <= 3) ?? w.graph.adj[n0][0]
+    const dx = w.graph.xs[e0.to] - w.graph.xs[n0],
+      dz = w.graph.zs[e0.to] - w.graph.zs[n0]
+    this.spawn = { x: w.graph.xs[n0] - (dz / Math.hypot(dx, dz)) * 1.8, z: w.graph.zs[n0] + (dx / Math.hypot(dx, dz)) * 1.8, psi: Math.atan2(dx, dz) }
+    this.setCar(this.carId)
+    this.traffic.init(this.spawn.x, this.spawn.z)
+    for (const a of this.traffic.cars) a.v.sync(0.016, this.ctx)
+
+    this.post = new PostFX(this.renderer, this.scene, this.camera, window.innerWidth, window.innerHeight)
+    this.onResize()
+    this.applyQuality()
+    this.overhaul = new WorldVisualOverhaul({ scene: this.scene, camera: this.camera, renderer: this.renderer, post: this.post, sky: this.sky, worldRoot: this.world.group, hf: this.world.hf, lamps: this.world.props.lamps, player: () => this.player, vehicles: () => [this.player, ...this.traffic.all().map((a) => a.v)], quality: () => this.settings.quality, active: () => !this.inShop && !this.inHome })
+    this.graphics = new Graphics({ scene: this.scene, renderer: this.renderer, camera: this.camera, sky: this.sky, post: this.post, overhaul: this.overhaul, streamer: this.streamer })
+    this.camPos.set(this.spawn.x + 14, 7, this.spawn.z + 14)
+    this.hud.mode = 'menu'
+    report(1, 'Hazır')
+    this.clock.start()
+    const loop = () => {
+      if (this.disposed) return
+      this.raf = requestAnimationFrame(loop)
+      this.frame()
+    }
+    loop()
+  }
+
+  touchFire(on: boolean) {
+    if (on) this.combat.press()
+    else this.combat.release()
+  }
+  touchAim() {
+    this.combat.aimHeld = !this.combat.aimHeld
+  }
+
+  setCar(id: string, at?: { x: number; z: number; psi: number }) {
+    this.carId = id
+    this.fare = null
+    this.dropPax()
+    const spec = SPECS[id]
+    if (this.player) {
+      this.scene.remove(this.player.group)
+    }
+    const md = this.curMods()
+    const eff = modSpec(spec, md)
+    const v = new Vehicle(eff, 'player', md.paint ?? undefined, true, { rim: md.rim, tint: md.tint, spoiler: md.spoiler, neon: md.neon, dash: md.dash, seat: md.seat, wheel: md.wheel, accent: md.accent })
+    v.place(at?.x ?? this.spawn.x, at?.z ?? this.spawn.z, at?.psi ?? this.spawn.psi, this.ctx)
+    v.fuel = eff.tank * (at ? 1 : 0.85)
+    this.player = v
+    v.occupants = populateCar(v.group, spec, Math.random, 0, true, this.look)
+    this.scene.add(v.group)
+    v.sync(0.016, this.ctx)
+    this.hud.carName = spec.name
+    this.emit()
+  }
+
+  startRun() {
+    this.onFoot = false
+    this.hud.foot = false
+    this.peds?.removeHero()
+    if (this.touchCapable()) {
+      document.documentElement.requestFullscreen?.().catch(() => undefined)
+    }
+    this.audio.init()
+    this.audio.resume()
+    this.audio.setMuted(false)
+    this.station = this.settings.radioStart
+    this.audio.setVolume(this.settings.volume)
+    this.audio.setStation(this.station)
+    this.hud.radio = STATIONS[this.station]
+    this.hud.mode = 'play'
+    this.sky.paused = false
+    this.player.place(this.spawn.x, this.spawn.z, this.spawn.psi, this.ctx)
+    this.camPos.copy(this.player.group.position).add(new THREE.Vector3(-Math.sin(this.spawn.psi) * 9, 4, -Math.cos(this.spawn.psi) * 9))
+    this.notify(`Elazığ'a hoş geldin · ${SPECS[this.carId].name}`, 'good')
+    this.refreshJobs()
+    this.newMission()
+    this.emit()
+  }
+
+  touchCapable() {
+    return window.matchMedia('(pointer: coarse)').matches
+  }
+
+  setPaused(p: boolean) {
+    if (this.hud.mode === 'loading' || this.hud.mode === 'menu') return
+    this.hud.mode = p ? 'pause' : 'play'
+    this.sky.paused = p
+    this.audio.setMuted(p)
+    this.emit()
+  }
+
+  updateSettings(p: Partial<Settings>) {
+    const q = this.settings.quality
+    this.settings = { ...this.settings, ...p }
+    this.audio.setVolume(this.settings.volume)
+    if (this.post) {
+      if (p.quality && p.quality !== q) this.applyQuality()
+      else if (p.traffic !== undefined) {
+        this.traffic.setCount(this.settings.traffic)
+        this.peds.setCount(this.settings.traffic * 1.7)
+      }
+    }
+    document.documentElement.style.setProperty('--touch-scale', String(this.settings.touchSize))
+    this.save()
+    this.emit()
+  }
+
+  resetProgress() {
+    this.money = 500
+    this.save()
+    this.hud.money = 500
+    this.emit()
+  }
+
+  private perfLow = 0
+  private perfHigh = 0
+  private before = 0 // fps before the last cut, to see whether it helped
+  private stuck = 0 // half-seconds during which smaller pictures are known not to help
+  private resScale = 1
+  /** share of the usual draw distance: a phone sees less far, and so does a computer whose processor cannot keep up */
+  private reach() {
+    return (isTouch() ? 0.6 : 1) * (this.stuck ? 0.65 : 0.7 + 0.3 * this.resScale)
+  }
+  /** called twice a second: when frames get slow the picture is drawn smaller at once, and grows back only after a calm while */
+  private adaptRes(fps: number) {
+    const q = this.settings.quality
+    const touch = isTouch()
+    // a phone always protects its frame rate; elsewhere the player may switch this off
+    if ((!touch && q !== 'ultra' && !this.settings.autoPerf) || this.hud.mode !== 'play' || !this.post) return
+    const want = touch || q !== 'ultra' ? 48 : 30
+    this.perfLow = fps < want ? this.perfLow + (fps < want * 0.6 ? 2 : 1) : 0
+    this.perfHigh = fps >= 57 ? this.perfHigh + 1 : 0
+    const min = q === 'ultra' ? 0.4 : touch ? 0.55 : 0.7
+    if (this.stuck > 0) this.stuck--
+    let next = this.resScale
+    if (this.before && this.perfLow >= 3 && fps < this.before * 1.08) {
+      // the processor is the bottleneck, not the picture size: give the sharpness back and leave it
+      next = Math.min(1, this.resScale + (this.before < want * 0.6 ? 0.2 : 0.1))
+      this.before = 0
+      this.stuck = 60
+    } else if (this.perfLow >= 3 && this.stuck > 0) return
+    else if (this.perfLow >= 3) next = Math.max(min, this.resScale - (fps < want * 0.6 ? 0.2 : 0.1))
+    else if (this.perfHigh >= 24) next = Math.min(1, this.resScale + 0.05)
+    else return
+    this.perfLow = this.perfHigh = 0
+    if (next === this.resScale) return
+    if (next < this.resScale) this.before = fps
+    this.resScale = next
+    // only the drawing size changes: shadows, traffic and materials are left alone so the switch itself is not felt
+    this.renderer.setPixelRatio(pixelRatioFor(q, next))
+    this.streamer?.setQuality(q, this.reach())
+    this.onResize()
+  }
+
+  applyQuality() {
+    const q = this.settings.quality
+    this.renderer.setPixelRatio(pixelRatioFor(q, this.resScale))
+    this.renderer.shadowMap.enabled = q !== 'low'
+    const touch = isTouch()
+    const sm = touch ? 1024 : q === 'high' || q === 'ultra' ? 4096 : 2048
+    if (this.sky.sun.shadow.mapSize.x !== sm) {
+      this.sky.sun.shadow.mapSize.set(sm, sm)
+      this.sky.sun.shadow.map?.dispose()
+      this.sky.sun.shadow.map = null
+    }
+    this.post.setSamples(touch ? 2 : q === 'ultra' ? 8 : 4)
+    this.overhaul?.applyQuality()
+    this.streamer?.setQuality(q, this.reach())
+    this.post.bloom.enabled = q !== 'low'
+    this.post.lite = q === 'low'
+    this.traffic.setCount(this.settings.traffic)
+        this.onResize()
+    this.save()
+  }
+
+  // ---------- input ----------
+  private onKey = (e: KeyboardEvent) => {
+    if (e.repeat && !['KeyH'].includes(e.code)) return
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(e.code)) e.preventDefault()
+    this.keys.add(e.code)
+    const mode = this.hud.mode
+    if (this.shopOpen && (e.code === 'Escape' || e.code === 'KeyE')) {
+      this.closeShop()
+      return
+    }
+    if (e.code === 'Escape' || e.code === 'KeyP') {
+      if (mode === 'play') this.setPaused(true)
+      else if (mode === 'pause') this.setPaused(false)
+    }
+    if (mode !== 'play') return
+    switch (e.code) {
+      case 'KeyE':
+        this.toggleFoot()
+        break
+      case 'KeyV':
+        this.cycleCamera()
+        break
+      case 'KeyN':
+        this.station = (this.station + 1) % STATIONS.length
+        this.audio.setStation(this.station)
+        this.hud.radio = STATIONS[this.station]
+        break
+      case 'KeyL':
+        this.lightsOn = !this.lightsOn
+        break
+      case 'KeyT':
+        this.sky.setHour(this.sky.hour + 3)
+        break
+      case 'KeyY':
+        this.sky.rainTarget = this.sky.rainTarget > 0.2 ? 0 : 1
+        this.notify(this.sky.rainTarget ? 'Yağmur başlıyor' : 'Hava açılıyor')
+        break
+      case 'Digit1':
+      case 'Digit2':
+      case 'Digit3':
+      case 'Digit4':
+      case 'Digit5':
+      case 'Digit6':
+        if (this.onFoot) this.combat.select(WEAPON_ORDER[Number(e.code[5]) - 1])
+        break
+      case 'KeyQ':
+        if (this.onFoot) this.combat.cycle(1)
+        break
+      case 'KeyC':
+        if (this.onFoot) this.combat.press()
+        break
+      case 'KeyR':
+        if (this.onFoot) {
+          this.combat.reload()
+          break
+        }
+        this.flipCar()
+        break
+      case 'KeyF':
+        this.service()
+        break
+      case 'Backspace':
+        this.cancelMission()
+        break
+      case 'KeyH':
+        this.audio.horn(true)
+        this.horn = true
+        break
+      case 'KeyB':
+        this.lookBack = true
+        break
+    }
+  }
+  private onKeyUp = (e: KeyboardEvent) => {
+    this.keys.delete(e.code)
+    if (e.code === 'KeyH') {
+      this.audio.horn(false)
+      this.horn = false
+    }
+    if (e.code === 'KeyB') this.lookBack = false
+    if (e.code === 'KeyC') this.combat?.release()
+  }
+  private dragging = false
+  private noMenu = (e: Event) => e.preventDefault()
+  private onLock = () => {
+    this.locked = document.pointerLockElement === this.canvas
+    if (!this.locked && this.combat) {
+      this.combat.release()
+      this.combat.aimHeld = false
+    }
+  }
+  private onWheel = (e: WheelEvent) => {
+    if (this.onFoot && this.hud.mode === 'play' && !this.shopOpen) this.combat.cycle(e.deltaY > 0 ? 1 : -1)
+  }
+  private onPointer = (e: PointerEvent) => {
+    if (this.onFoot && this.hud.mode === 'play' && !this.shopOpen && e.pointerType !== 'touch') {
+      // on foot the mouse aims: the first click captures it, after that left = attack, right = aim
+      if (!this.locked && !this.noLock) {
+        try {
+          const r = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined
+          r?.catch?.(() => (this.noLock = true))
+        } catch {
+          this.noLock = true
+        }
+        return
+      }
+      if (e.button === 2) this.combat.aimHeld = true
+      else if (e.button === 0) this.combat.press()
+      if (this.noLock && e.button === 2) this.dragging = true
+      return
+    }
+    this.dragging = true
+  }
+  private onPointerMove = (e: PointerEvent) => {
+    if ((!this.dragging && !this.locked) || this.hud.mode !== 'play') return
+    const k = this.onFoot && this.combat.aiming ? 0.45 : this.locked ? 0.55 : 1
+    this.orbit -= e.movementX * 0.005 * k
+    this.orbitPitch = clamp(this.orbitPitch + e.movementY * 0.004 * k, this.onFoot ? -0.75 : -0.2, 0.9)
+    this.orbitIdle = 0
+  }
+  private onPointerUp = (e: PointerEvent) => {
+    this.dragging = false
+    if (e.button === 2) {
+      if (this.combat) this.combat.aimHeld = false
+    } else this.combat?.release()
+  }
+  private onResize = () => {
+    const w = window.innerWidth,
+      h = window.innerHeight
+    this.renderer.setSize(w, h, false)
+    this.camera.aspect = w / h
+    this.camera.updateProjectionMatrix()
+    this.post?.resize(w * this.renderer.getPixelRatio(), h * this.renderer.getPixelRatio())
+    this.overhaul?.resize(w * this.renderer.getPixelRatio(), h * this.renderer.getPixelRatio())
+  }
+
+  private readControls() {
+    const k = this.keys
+    const gp = navigator.getGamepads?.()[0]
+    const down = (...c: string[]) => c.some((x) => k.has(x))
+    let thr = down('KeyW', 'ArrowUp') ? 1 : 0
+    let brk = down('KeyS', 'ArrowDown') ? 1 : 0
+    let steer = ((down('KeyA', 'ArrowLeft') ? 1 : 0) - (down('KeyD', 'ArrowRight') ? 1 : 0)) * Math.min(1, 0.55 + 0.45 * this.settings.sens)
+    let hb = down('Space') ? 1 : 0
+    if (gp) {
+      thr = Math.max(thr, gp.buttons[7]?.value ?? 0)
+      brk = Math.max(brk, gp.buttons[6]?.value ?? 0)
+      if (Math.abs(gp.axes[0]) > 0.1) steer = -gp.axes[0]
+      hb = Math.max(hb, gp.buttons[0]?.pressed ? 1 : 0)
+    }
+    if (this.touchActive) {
+      thr = Math.max(thr, this.touch.thr)
+      brk = Math.max(brk, this.touch.brk)
+      hb = Math.max(hb, this.touch.hb)
+      if (Math.abs(this.touch.steer) > 0.02) steer = Math.max(-1, Math.min(1, this.touch.steer * this.settings.sens))
+    }
+    return { thr, brk, steer, hb }
+  }
+
+  // ---------- on foot ----------
+  private nearCar(): boolean {
+    const v = this.player
+    return !v.dead && Math.hypot(this.peds.hero.x - v.x, this.peds.hero.z - v.z) < Math.max(3.6, v.spec.length * 0.5 + 2)
+  }
+  aimPitch() {
+    return this.orbitPitch * 0.85 - 0.02
+  }
+  /** distance from the hero to a car's bodywork */
+  private hullDist(v: Vehicle) {
+    const h = this.peds.hero
+    const dx = h.x - v.x,
+      dz = h.z - v.z
+    const lz = dx * Math.sin(v.psi) + dz * Math.cos(v.psi),
+      lx = dx * Math.cos(v.psi) - dz * Math.sin(v.psi)
+    return Math.hypot(Math.max(0, Math.abs(lx) - v.spec.width / 2), Math.max(0, Math.abs(lz) - v.spec.length / 2))
+  }
+  /** someone else's car, or one of the player's earlier cars, within reach */
+  private stealTarget(): { ai?: AICar; own?: Vehicle; kerb?: KerbCar } | null {
+    let best: { ai?: AICar; own?: Vehicle; kerb?: KerbCar } | null = null,
+      bd = 1.9
+    for (const v of this.parked) {
+      const d = this.hullDist(v)
+      if (!v.dead && d < bd) ((bd = d), (best = { own: v }))
+    }
+    for (const a of this.traffic.all()) {
+      if (!a.v.group.visible || a.v.dead || a.v.hp <= 0 || a.v.speed > 8) continue
+      const d = this.hullDist(a.v)
+      if (d < bd) ((bd = d), (best = { ai: a }))
+    }
+    const k = this.world.kerbCars.closest(this.peds.hero.x, this.peds.hero.z, bd)
+    if (k) best = { kerb: k.car }
+    return best
+  }
+  private boardCar(t: { ai?: AICar; own?: Vehicle; kerb?: KerbCar }) {
+    const old = this.player
+    old.setLights(false)
+    old.controls = { throttle: 0, brake: 0, steer: 0, handbrake: 1 }
+    let v: Vehicle
+    if (t.own) {
+      v = t.own
+      this.parked.splice(this.parked.indexOf(v), 1)
+      this.notify(v.spec.name + ' · araca bindin')
+    } else if (t.kerb) {
+      // a parked, locked car: hot-wired on the spot
+      const c = t.kerb
+      this.world.kerbCars.take(c)
+      v = new Vehicle(SPECS[c.spec], 'player', c.color, true)
+      v.place(c.x, c.z, c.psi, this.ctx)
+      v.fuel = v.spec.tank * (0.2 + Math.random() * 0.6)
+      this.scene.add(v.group)
+      this.audio.punch(0.5)
+      this.addHeat(0.4, 'Araç hırsızlığı')
+      this.notify(`${v.spec.name} çaldın!`, 'bad')
+    } else {
+      const a = t.ai!
+      const o = a.v
+      v = new Vehicle(o.spec, 'player', a.color, true)
+      v.place(o.x, o.z, o.psi, this.ctx)
+      Object.assign(v, { hp: o.hp, fuel: o.spec.tank * (0.35 + Math.random() * 0.55), vx: o.vx * 0.4, vz: o.vz * 0.4 })
+      this.scene.add(v.group)
+      // the driver is pulled out and either runs or squares up
+      const s = v.spec.width / 2 + 1
+      const police = a.police
+      const empty = a.hold
+      this.traffic.remove(a)
+      if (!police) this.peds.eject(v.x + Math.cos(v.psi) * s, v.z - Math.sin(v.psi) * s, v.x, v.z, Math.random() < 0.3)
+      else if (!empty) this.peds.addCop(v.x + Math.cos(v.psi) * s, v.z - Math.sin(v.psi) * s)
+      this.audio.punch(0.8)
+      this.addHeat(police ? 1.6 : 0.7, police ? 'Polis aracı çaldın' : 'Araç hırsızlığı')
+      this.notify(`${o.spec.name} çaldın!`, 'bad')
+    }
+    if (this.fare) this.cancelMission()
+    if (!old.dead) this.parked.push(old)
+    else this.scene.remove(old.group)
+    while (this.parked.length > 3) this.scene.remove(this.parked.shift()!.group)
+    this.player = v
+    this.carId = v.spec.id
+    this.traffic.obstacles = this.parked
+    v.group.remove(...v.group.children.filter((c) => c.name === 'occupants'))
+    v.occupants = populateCar(v.group, v.spec, Math.random, 0, true, this.look)
+    this.onFoot = false
+    this.hud.foot = false
+    this.combat.release()
+    this.peds.removeHero()
+    this.camDir.set(Math.sin(v.psi), 0, Math.cos(v.psi))
+    this.orbit = this.orbitPitch = 0
+    this.hud.carName = v.spec.name
+    this.emit()
+  }
+  private distTo(x: number, z: number) {
+    const h = this.peds.hero
+    return Math.hypot(h.x - x, h.z - z)
+  }
+  private nearHomeDoor() {
+    const hm = this.world.home
+    return !!hm && !this.inHome && this.distTo(hm.doorX, hm.doorZ) < 3.2
+  }
+  private shopRoom(): ShopInterior | null {
+    const s = this.inShop
+    if (!s) return null
+    if (!this.shopRooms) {
+      this.shopRooms = buildShopInteriors()
+      for (const r of this.shopRooms.values()) this.scene.add(r.group)
+    }
+    return this.shopRooms.get(s.kind) ?? null
+  }
+  private nearCounter() {
+    const r = this.shopRoom()
+    if (r?.counters) return !!this.mallCounter()
+    return !!r && this.distTo(r.counterX, r.counterZ) < 2.0
+  }
+  /** the store counter the hero stands at inside a shopping mall */
+  private mallCounter() {
+    const r = this.shopRoom()
+    if (!r?.counters) return null
+    for (const k of r.counters) if (this.distTo(k.x, k.z) < 2.1) return k
+    return null
+  }
+  /** a counter as a regular shop, so the normal buy screen can be reused */
+  private mallShop(k: NonNullable<ReturnType<Game['mallCounter']>>): Shop {
+    const b = k.brand
+    return { id: this.inShop?.id ?? 0, n: b.n, kind: b.kind, x: k.x, z: k.z, fuel: false, items: b.items, greet: b.greet, npc: { x: k.x, z: k.z, yaw: 0, name: 'Çalışan', role: b.role, shopId: 0, shirt: b.bg, coat: false, female: false, scarf: false, skin: 0, hair: 0 } }
+  }
+  private nearShopDoor() {
+    const r = this.shopRoom()
+    return !!r && this.distTo(r.doorX, r.doorZ) < 1.5
+  }
+  private enterShop(s: Shop) {
+    this.inShop = s
+    const r = this.shopRoom()
+    if (!r) {
+      this.inShop = null
+      return this.openShop(s)
+    }
+    const h = this.peds.hero
+    this.shopBack = { x: h.x, z: h.z, yaw: h.yaw }
+    for (const o of this.shopRooms!.values()) o.group.visible = o === r
+    this.peds.groundY = 0
+    this.peds.moveHero(r.inX, r.inZ, Math.PI, 0)
+    this.footYaw = Math.PI
+    this.orbit = 0
+    this.camPos.set(r.inX, 1.7, r.inZ)
+    this.keys.clear()
+    this.notify(s.n + ' · içeri girdin')
+  }
+  private leaveShop() {
+    if (!this.inShop) return
+    this.inShop = null
+    this.shopRooms?.forEach((o) => (o.group.visible = false))
+    this.peds.groundY = null
+    this.peds.moveHero(this.shopBack.x, this.shopBack.z, this.shopBack.yaw, 0)
+    this.footYaw = this.shopBack.yaw
+    this.orbit = 0
+    this.camPos.set(this.shopBack.x, this.ctx.hf.at(this.shopBack.x, this.shopBack.z) + 2, this.shopBack.z)
+    this.keys.clear()
+  }
+  private nearBed() {
+    const hm = this.world.home
+    return !!hm && this.inHome && !this.job && this.distTo(hm.bedX, hm.bedZ) < 2.0
+  }
+  private nearLeave() {
+    const hm = this.world.home
+    if (this.job && this.flat) return this.distTo(this.flat.outX, this.flat.outZ) < 1.2
+    return !!hm && this.inHome && this.distTo(hm.leaveX, hm.leaveZ) < 1.7
+  }
+  private enterHome() {
+    this.stats.homeVisits++
+    const hm = this.world.home
+    if (!hm) return
+    const h = this.peds.hero
+    this.homeBack = { x: hm.exitX, z: hm.exitZ, yaw: hm.exitYaw }
+    this.inHome = true
+    this.peds.groundY = 0
+    hm.interior.visible = true
+    this.peds.moveHero(hm.inX, hm.inZ, -Math.PI / 2, 0)
+    this.footYaw = -Math.PI / 2
+    this.orbit = 0
+    this.camPos.set(h.x, 1.6, h.z)
+    this.keys.clear()
+    this.notify('Eve girdin · Kaya Apartmanı')
+  }
+  private leaveHome() {
+    if (this.job) return this.leaveFlat()
+    const hm = this.world.home
+    if (!hm) return
+    this.inHome = false
+    this.peds.groundY = null
+    hm.interior.visible = false
+    this.peds.moveHero(this.homeBack.x, this.homeBack.z, this.homeBack.yaw, 0)
+    this.footYaw = this.homeBack.yaw
+    this.orbit = 0
+    this.camPos.set(this.homeBack.x, this.ctx.hf.at(this.homeBack.x, this.homeBack.z) + 2, this.homeBack.z)
+    this.keys.clear()
+  }
+  // ---------- burglary ----------
+  private nearHouseDoor() {
+    const h = this.peds.hero
+    return this.world.doors.at(h.x, h.z, 1.7)
+  }
+  private startPick(door: HouseDoor) {
+    if (door.robbed) return this.notify('Bu ev zaten boşaltılmış')
+    this.pick = { door, t: 0, step: 0, miss: 0, lo: 0.4, w: 0.2 }
+    this.hud.picking = true
+    this.keys.clear()
+    this.notify('Kilidi aç: iğne yeşildeyken E’ye bas · yürürsen vazgeçersin')
+  }
+  /** 0..1 position of the lock pick */
+  pickPos() {
+    return this.pick ? 0.5 - 0.5 * Math.cos(this.pick.t * (2.3 + this.pick.step * 0.75)) : 0
+  }
+  private tryPick() {
+    const k = this.pick
+    if (!k) return
+    const p = this.pickPos()
+    if (p >= k.lo && p <= k.lo + k.w) {
+      k.step++
+      this.audio.click(1.3)
+      if (k.step >= 3) {
+        this.stopPick()
+        return this.enterFlat(k.door)
+      }
+      k.w = 0.2 - k.step * 0.04
+      k.lo = 0.12 + Math.random() * (0.76 - k.w)
+      k.t = 0
+    } else {
+      k.miss++
+      this.audio.click(0.5)
+      if (k.miss >= 3) {
+        this.stopPick()
+        this.addHeat(1, 'Komşular kapıyı zorladığını gördü')
+      } else this.notify(`Maymuncuk kaydı · ${3 - k.miss} hakkın kaldı`, 'bad')
+    }
+  }
+  private stopPick() {
+    this.pick = null
+    this.hud.picking = false
+    this.emit()
+  }
+  private enterFlat(door: HouseDoor) {
+    if (!this.flat) {
+      this.flat = buildFlat()
+      this.scene.add(this.flat.group)
+    }
+    const f = this.flat
+    // a different haul every time
+    for (const l of f.loot) l.mesh.visible = Math.random() < 0.72
+    if (!f.loot.some((l) => l.mesh.visible)) f.loot[0].mesh.visible = true
+    this.homeBack = { x: door.x + door.nx * 1.8, z: door.z + door.nz * 1.8, yaw: Math.atan2(door.nx, door.nz) }
+    this.job = { door, noise: 0, time: 75, loud: 0, got: 0, value: 0 }
+    door.robbed = true
+    this.inHome = true
+    this.peds.groundY = -0.18
+    f.group.visible = true
+    this.peds.moveHero(f.inX, f.inZ, Math.PI, 0)
+    this.footYaw = Math.PI
+    this.orbit = 0
+    this.camPos.set(f.inX, 2, f.inZ + 1.5)
+    this.keys.clear()
+    this.notify('İçeridesin · ev sahibi uyuyor, koşma!')
+  }
+  private leaveFlat() {
+    const j = this.job
+    if (!j) return
+    this.job = null
+    this.hud.job = null
+    this.inHome = false
+    this.peds.groundY = null
+    if (this.flat) this.flat.group.visible = false
+    this.peds.moveHero(this.homeBack.x, this.homeBack.z, this.homeBack.yaw, 0)
+    this.footYaw = this.homeBack.yaw
+    this.orbit = 0
+    this.camPos.set(this.homeBack.x, this.ctx.hf.at(this.homeBack.x, this.homeBack.z) + 2, this.homeBack.z)
+    this.keys.clear()
+    this.notify(j.got ? `${j.got} parça · değeri ₺${j.value.toLocaleString('tr-TR')} · Emanetçi Cemal’e götür (haritada E)` : 'Eli boş çıktın', j.got ? 'good' : 'info')
+    if (j.got && !this.waypoint && !this.mission) {
+      const s = this.world.shops.find((q) => q.kind === 'fence')
+      if (s) this.setWaypoint(s.x, s.z)
+    }
+  }
+  private nearLoot(): Loot | null {
+    if (!this.job || !this.flat) return null
+    let best: Loot | null = null,
+      bd = 1.25
+    for (const l of this.flat.loot) {
+      const d = this.distTo(l.x, l.z)
+      if (l.mesh.visible && d < bd) {
+        bd = d
+        best = l
+      }
+    }
+    return best
+  }
+  private takeLoot(l: Loot) {
+    const j = this.job!
+    l.mesh.visible = false
+    j.got++
+    j.value += l.v
+    j.noise += 0.07
+    if (l.id === 'nakit') {
+      this.money += l.v
+      this.notify(`${l.n} · +₺${l.v}`, 'good')
+    } else {
+      this.bag.push({ n: l.n, v: l.v })
+      this.notify(`${l.n} çantada · ₺${l.v.toLocaleString('tr-TR')} eder`, 'good')
+    }
+    this.audio.chime()
+  }
+  private crimeTick(dt: number) {
+    if (this.pick) {
+      this.pick.t += dt
+      const h = this.peds.hero
+      if (!this.onFoot || h.down >= 0 || h.move > 0.5) this.stopPick()
+    }
+    const j = this.job
+    if (j) {
+      const mv = this.peds.hero.move
+      j.noise = clamp(j.noise + dt * (mv > 3.2 ? 0.3 : mv > 0.4 ? 0.035 : -0.06), 0, 1)
+      j.time -= dt
+      if (!j.loud && (j.noise >= 1 || j.time <= 0)) {
+        j.loud = 0.001
+        this.addHeat(2, j.noise >= 1 ? 'Ev sahibi uyandı, polisi aradı!' : 'Komşular polisi aradı!')
+        this.notify('Yakalanmadan çık! Kapıya koş', 'bad')
+        this.audio.horn(false)
+      }
+      if (j.loud) {
+        j.loud += dt
+        if (j.loud > 12) {
+          this.addHeat(1, 'Ev sahibi seni dışarı kovaladı')
+          this.leaveFlat()
+        }
+      }
+      this.hud.job = this.job ? { noise: j.noise, time: Math.max(0, j.time), got: j.got, value: j.value } : null
+    }
+    // now and then somebody else is the burglar
+    const x = this.onFoot ? this.peds.hero.x : this.player.x,
+      z = this.onFoot ? this.peds.hero.z : this.player.z
+    const t = this.thief
+    if (t) {
+      t.at.x = t.p.x
+      t.at.z = t.p.z
+      const d = Math.hypot(t.p.x - x, t.p.z - z)
+      if (t.p.thief && t.p.active && (t.p.down >= 0 || (this.onFoot && !this.inHome && !this.inShop && d < 1.25))) {
+        const r = 600 + Math.floor(Math.random() * 7) * 100
+        t.p.thief = false
+        if (t.p.down < 0) t.p.down = 0
+        this.money += r
+        this.thief = null
+        this.notify(`Hırsızı yakaladın! Ev sahibinden ₺${r} ödül`, 'good')
+        this.audio.chime()
+        this.save()
+      } else if (!t.p.thief || !t.p.active || d > 160) {
+        t.p.thief = false
+        this.thief = null
+        this.notify('Hırsız kaçtı')
+      }
+    } else if (!this.inHome && !this.inShop && !this.shopOpen && this.heat < 1 && (this.onFoot || this.player.speed < 16)) {
+      this.thiefT -= dt
+      if (this.thiefT <= 0) {
+        this.thiefT = 170 + Math.random() * 140
+        const d = this.world.doors.random(x, z, 22, 75)
+        const p = d && this.peds.burglar(d.x + d.nx * 1.6, d.z + d.nz * 1.6, d.x, d.z)
+        if (p) {
+          this.thief = { p, at: { x: p.x, z: p.z } }
+          this.notify('İmdat, hırsız var! Kaçan hırsızı yakala (haritada kırmızı !)', 'bad')
+          this.audio.horn(false)
+        } else this.thiefT = 20
+      }
+    }
+  }
+  private sleep() {
+    this.stats.sleeps++
+    this.hud.sleeping = true
+    this.keys.clear()
+    this.emit()
+    setTimeout(() => {
+      this.sky.setHour(7)
+      this.heat = 0
+      this.player.hp = Math.min(100, this.player.hp + 25)
+      this.save()
+      this.notify('İyi uyudun · saat 07:00 · aranma seviyesi sıfırlandı', 'good')
+    }, 1200)
+    setTimeout(() => {
+      this.hud.sleeping = false
+      this.emit()
+    }, 2600)
+  }
+
+  private nearBusStop() {
+    const h = this.peds.hero
+    let best: (typeof this.world.busStops)[number] | null = null,
+      bd = 4.6
+    for (const s of this.world.busStops) {
+      const d = Math.hypot(s.x - h.x, s.z - h.z)
+      if (d < bd) {
+        bd = d
+        best = s
+      }
+    }
+    return best
+  }
+
+  /** bus stop service: pay the fare and ride to the stop nearest your marked destination (or the next stop along) */
+  private rideBus() {
+    const from = this.nearBusStop()
+    if (!from) return
+    if (this.money < 5) return this.notify('Otobüs için ₺5 gerekli', 'bad')
+    const goal = this.mission ?? this.waypoint
+    let to: (typeof from) | null = null
+    if (goal) {
+      let bd = Infinity
+      for (const s of this.world.busStops) {
+        const d = Math.hypot(s.x - goal.x, s.z - goal.z)
+        if (s !== from && d < bd) {
+          bd = d
+          to = s
+        }
+      }
+      if (to && Math.hypot(from.x - goal.x, from.z - goal.z) - bd < 150) to = null
+    }
+    if (!to) {
+      const c = this.world.busStops.filter((s) => s !== from && Math.hypot(s.x - from.x, s.z - from.z) > 350).sort((a, b) => Math.hypot(a.x - from.x, a.z - from.z) - Math.hypot(b.x - from.x, b.z - from.z))
+      to = c[Math.floor(Math.random() * Math.min(3, c.length))] ?? null
+    }
+    if (!to) return this.notify('Bu hattın başka durağı yok')
+    this.money -= 5
+    const fx = Math.sin(to.yaw),
+      fz = Math.cos(to.yaw)
+    const x = to.x + fx * 1.9,
+      z = to.z + fz * 1.9
+    this.peds.moveHero(x, z, to.yaw + Math.PI, 0)
+    this.footYaw = to.yaw + Math.PI
+    this.orbit = 0
+    this.camPos.set(x, this.ctx.hf.at(x, z) + 2, z)
+    this.keys.clear()
+    this.notify(`Otobüsle ${to.n} durağına geldin · -₺5`, 'good')
+  }
+
+  private nearShop(): Shop | null {
+    const h = this.peds.hero
+    let best: Shop | null = null,
+      bd = 3.6
+    for (const s of this.world.shops) {
+      let d = Math.hypot(s.x - h.x, s.z - h.z)
+      if (s.poly) {
+        // shopping malls: anywhere along the walls works, the main door already from the forecourt
+        if (d > 260) continue
+        d = d < 9 ? Math.min(d, 1) : d
+        const p = s.poly
+        for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+          const ex = p[i] - p[j],
+            ez = p[i + 1] - p[j + 1]
+          const t = clamp(((h.x - p[j]) * ex + (h.z - p[j + 1]) * ez) / (ex * ex + ez * ez || 1), 0, 1)
+          d = Math.min(d, Math.hypot(h.x - p[j] - ex * t, h.z - p[j + 1] - ez * t))
+        }
+      } else if (d > 4) continue
+      if (d < bd) {
+        bd = d
+        best = s
+      }
+    }
+    return best
+  }
+  private openShop(s: Shop) {
+    this.shopOpen = s
+    this.keys.clear()
+    const g = s.greet ?? GREET[s.kind]
+    this.shopView(s, g[Math.floor(Math.random() * g.length)])
+    this.audio.chime()
+  }
+  private shopView(s: Shop, greet: string) {
+    this.hud.shop = {
+      name: s.n,
+      role: s.npc.role,
+      npc: s.npc.name,
+      greet,
+      kind: s.kind,
+      items:
+        s.kind === 'garage'
+          ? [
+              { id: 'tab:cars', n: (this.garageTab === 'cars' ? '> ' : '') + 'Araç galerisi', d: 'Araç seç ve satın al', p: 0, bank: true },
+              { id: 'tab:mods', n: (this.garageTab === 'mods' ? '> ' : '') + 'Modifiye atölyesi', d: `Şu an: ${SPECS[this.carId].name}`, p: 0, bank: true },
+              ...(this.garageTab === 'mods'
+                ? UPGRADES.map((u) => {
+                    const m = this.curMods()
+                    const maxed = !u.cycle && (m[u.key] as number) >= u.max
+                    return { id: 'mod:' + u.key, n: `[${u.group}] ${u.name}`, d: `${u.desc} · ${stateOf(u, m)}`, p: maxed ? 0 : priceOf(u, m), bank: maxed }
+                  })
+                : PLAYER_CARS.map((id) => SPECS[id]).map((c) => ({ id: c.id, n: c.name + (this.carId === c.id ? ' · kullanımda' : ''), d: `${c.drive.toUpperCase()} · ${Math.round(c.torque)} Nm · ${c.mass} kg`, p: this.owned.includes(c.id) ? 0 : this.carPrice(c.id), bank: this.owned.includes(c.id) }))),
+            ]
+          : s.kind === 'fence'
+          ? this.bag.length
+            ? [{ id: 'all', n: 'Hepsini sat', d: `${this.bag.length} parça · ₺${this.bag.reduce((a, b) => a + b.v, 0).toLocaleString('tr-TR')} alırsın`, p: 0, bank: true }, ...this.bag.map((b, i) => ({ id: 'b:' + i, n: b.n, d: `₺${b.v.toLocaleString('tr-TR')} alırsın`, p: 0, bank: true }))]
+            : [{ id: 'none', n: 'Çantan boş', d: 'Apartman kapısında E: maymuncukla gir, eşya topla, buraya getir', p: 0, bank: true }]
+          : (s.items ?? CATALOG[s.kind]).map((i) => ({ id: i.id, n: i.n, d: i.d, p: i.p, bank: i.fx.t === 'bank' })),
+      money: Math.round(this.money),
+      bank: Math.round(this.bank),
+    }
+    this.emit()
+  }
+  closeShop() {
+    this.shopOpen = null
+    this.hud.shop = null
+    this.emit()
+  }
+  carPrice(id: string) {
+    const c = SPECS[id]
+    return Math.round((c.torque * 18 + c.mass * 2.5 + (c.grip - 1) * 6000) / 500) * 500 + 1500
+  }
+  buyItem(id: string) {
+    const s = this.shopOpen
+    if (!s) return
+    if (s.kind === 'garage') {
+      if (id.startsWith('tab:')) {
+        this.garageTab = id === 'tab:mods' ? 'mods' : 'cars'
+        return this.shopView(s, this.garageTab === 'mods' ? 'Hangi parçayı takalım?' : 'Hoş geldin, arabanı seç.')
+      }
+      if (id.startsWith('mod:')) {
+        const u = UPGRADES.find((x) => 'mod:' + x.key === id)
+        if (!u) return
+        const m = this.curMods()
+        if (!u.cycle && (m[u.key] as number) >= u.max) return this.shopView(s, 'Bu parça zaten en üst seviyede.')
+        const pr = priceOf(u, m)
+        if (this.money < pr) return this.shopView(s, 'Param yetmiyor, üzgünüm.')
+        this.money -= pr
+        Object.assign(m, u.cycle ? cycle(u, m) : { [u.key]: (m[u.key] as number) + 1 })
+        const v = this.player
+        const fr = v.fuel / v.spec.tank,
+          hp = v.hp
+        this.setCar(this.carId, { x: v.x, z: v.z, psi: v.psi })
+        this.player.fuel = this.player.spec.tank * fr
+        this.player.hp = hp
+        this.audio.chime()
+        this.notify(`${u.name} · −₺${pr.toLocaleString('tr-TR')}`, 'good')
+        this.save()
+        return this.shopView(s, 'Güzel oldu, bir de arabanı gör!')
+      }
+      const c = SPECS[id]
+      if (!c) return
+      if (!this.owned.includes(id)) {
+        const pr = this.carPrice(id)
+        if (this.money < pr) return this.shopView(s, 'Param yetmiyor, üzgünüm.')
+        this.money -= pr
+        this.stats.carsBought++
+        this.owned.push(id)
+        this.notify(`${c.name} satın aldın · −₺${pr.toLocaleString('tr-TR')}`, 'good')
+      }
+      const ex = this.world.garageExits.get(s.id)
+      if (ex) this.setCar(id, ex)
+      this.shopView(s, 'İyi yolculuklar!')
+      this.audio.chime()
+      this.save()
+      return
+    }
+    if (s.kind === 'fence') {
+      const all = id === 'all'
+      const sold = all ? this.bag.splice(0) : this.bag.splice(Number(id.slice(2)), 1)
+      const sum = sold.reduce((a, b) => a + b.v, 0)
+      if (!sum) return this.shopView(s, 'Elinde satacak bir şey yok.')
+      this.money += sum
+      this.audio.chime()
+      this.notify(`${sold.length} parça sattın · +₺${sum.toLocaleString('tr-TR')}`, 'good')
+      this.save()
+      return this.shopView(s, 'Seni görmedim, sen de beni.')
+    }
+    const it: Item | undefined = (s.items ?? CATALOG[s.kind]).find((i) => i.id === id)
+    if (!it) return
+    const fx = it.fx
+    if (fx.t === 'bank') {
+      if (fx.d > 0) {
+        const amt = Math.min(fx.d, Math.floor(this.money))
+        if (amt <= 0) return this.shopView(s, 'Yatıracak nakdin yok.')
+        this.money -= amt
+        this.bank += amt
+        this.shopView(s, `₺${amt.toLocaleString('tr-TR')} hesabına yatırıldı.`)
+      } else {
+        const amt = Math.min(-fx.d, Math.floor(this.bank))
+        if (amt <= 0) return this.shopView(s, 'Hesabında para yok.')
+        this.bank -= amt
+        this.money += amt
+        this.shopView(s, `₺${amt.toLocaleString('tr-TR')} çektin.`)
+      }
+      this.audio.chime()
+      this.save()
+      return
+    }
+    if (this.money < it.p) return this.shopView(s, 'Param yetmiyor, üzgünüm.')
+    this.money -= it.p
+    this.stats.buys++
+    const v = this.player
+    let msg = `${it.n} aldın · −₺${it.p}`
+    if (fx.t === 'boost') {
+      this.boost = Math.min(600, this.boost + fx.s)
+      msg = `${it.n} · hızlı koşu +${fx.s} sn`
+    } else if (fx.t === 'fuel') {
+      v.fuel = Math.min(v.spec.tank, v.fuel + fx.l)
+      msg = `${it.n} · +${fx.l} L yakıt`
+    } else if (fx.t === 'repair') {
+      v.hp = Math.min(100, v.hp + fx.hp)
+      msg = `${it.n} · araç +%${fx.hp} onarıldı`
+    } else if (fx.t === 'shirt') {
+      this.setLook({ shirt: fx.c, kit: undefined })
+      msg = `${it.n} giydin · yeni görünüm`
+    } else if (fx.t === 'kit') {
+      this.setLook({ shirt: KIT_SLEEVE[fx.k], kit: fx.k })
+      msg = `${it.n} giydin · haydi Elazığspor!`
+    } else if (fx.t === 'food') {
+      this.boost = Math.min(600, this.boost + fx.s)
+      this.combat.hp = Math.min(100, this.combat.hp + fx.hp)
+      msg = `${it.n} · afiyet olsun! can +${fx.hp}, hızlı koşu +${fx.s} sn`
+    } else if (fx.t === 'time') {
+      this.sky.hour = (this.sky.hour + fx.h) % 24
+      msg = `${it.n} · ${fx.h} saat geçti`
+    } else if (fx.t === 'heat') {
+      this.heat = Math.max(0, this.heat - fx.d)
+      msg = `${it.n} · arananlık seviyesi düştü`
+    } else if (fx.t === 'weapon' || fx.t === 'ammo') {
+      const w = WEAPONS[fx.id]
+      if (fx.t === 'weapon') this.combat.give(fx.id, w.pack)
+      else this.combat.ammo[fx.id] += w.pack
+      msg = fx.t === 'weapon' ? `${w.n} aldın · ${w.pack} mermi` : `${w.n} · +${w.pack} mermi`
+    } else if (fx.t === 'armor') {
+      this.combat.armor = 100
+      msg = 'Çelik yelek giydin'
+    } else if (fx.t === 'heal') {
+      this.combat.hp = 100
+      msg = 'Canın tamamen doldu'
+    } else if (fx.t === 'none') msg = fx.msg
+    this.notify(msg, 'good')
+    this.shopView(s, 'Teşekkürler, yine bekleriz!')
+    this.audio.chime()
+    this.save()
+  }
+  private talkTo(): boolean {
+    this.stats.talks++
+    const h = this.peds.hero
+    const t = this.peds.nearestTalker(h.x, h.z, 2.7)
+    if (!t) return false
+    if (!t.name) t.name = FIRST[Math.floor(Math.random() * FIRST.length)] + ' ' + LAST[Math.floor(Math.random() * LAST.length)]
+    t.talk = 4
+    const line = TALK[Math.floor(Math.random() * TALK.length)]
+    this.notify(`${t.name}${t.role ? ' (' + t.role + ')' : ''}: ${line}`)
+    return true
+  }
+
+  toggleFoot() {
+    if (this.hud.mode !== 'play' || this.hud.overlay) return
+    if (this.shopOpen) return this.closeShop()
+    if (this.hud.sleeping) return
+    if (this.pick) return this.tryPick()
+    if (this.onFoot && this.inShop) {
+      if (this.nearCounter()) {
+        const mc = this.mallCounter()
+        return this.openShop(mc ? this.mallShop(mc) : this.inShop)
+      }
+      if (this.nearShopDoor()) return this.leaveShop()
+      return
+    }
+    if (this.onFoot && this.inHome) {
+      const lt = this.nearLoot()
+      if (lt) return this.takeLoot(lt)
+      if (this.nearBed()) return this.sleep()
+      if (this.nearLeave()) return this.leaveHome()
+      return
+    }
+    if (this.onFoot && this.nearHomeDoor()) return this.enterHome()
+    if (this.onFoot) {
+      const sh = this.nearShop()
+      const cd = Math.hypot(this.peds.hero.x - this.player.x, this.peds.hero.z - this.player.z)
+      if (sh && (!this.nearCar() || Math.hypot(sh.x - this.peds.hero.x, sh.z - this.peds.hero.z) < cd)) return (INTERIOR_KINDS as string[]).includes(sh.kind) ? this.enterShop(sh) : this.openShop(sh)
+      if (!this.nearCar()) {
+        const st = this.stealTarget()
+        if (st) return this.boardCar(st)
+        if (this.talkTo()) return
+        if (this.nearBusStop()) return this.rideBus()
+        const hd = this.nearHouseDoor()
+        if (hd) return this.startPick(hd)
+      }
+    }
+    const v = this.player
+    if (!this.onFoot) {
+      if (v.speed > 5) {
+        this.notify('Önce yavaşla ya da dur')
+        return
+      }
+      // step out on the driver's side (left), fall back to the right
+      const lx = Math.cos(v.psi),
+        lz = -Math.sin(v.psi)
+      let side = 1
+      let hx = v.x + lx * (v.spec.width / 2 + 0.9),
+        hz = v.z + lz * (v.spec.width / 2 + 0.9)
+      if (this.ctx.buildings.insideAny(hx, hz, 0.5)) {
+        side = -1
+        hx = v.x - lx * (v.spec.width / 2 + 0.9)
+        hz = v.z - lz * (v.spec.width / 2 + 0.9)
+      }
+      void side
+      this.onFoot = true
+      this.orbit = this.orbitPitch = 0
+      this.peds.spawnHero(hx, hz, v.psi)
+      this.footYaw = v.psi
+      const d = v.occupants?.getObjectByName('driver')
+      if (d) d.visible = false
+      v.controls.handbrake = 1
+      this.audio.horn(false)
+      this.notify('Araçtan indin · Q: silah değiştir')
+    } else {
+      if (!this.nearCar()) {
+        this.notify('Araca yaklaş')
+        return
+      }
+      this.onFoot = false
+      this.peds.removeHero()
+      const d = v.occupants?.getObjectByName('driver')
+      if (d) d.visible = true
+      this.notify('Araca bindin')
+    }
+    this.hud.foot = this.onFoot
+  }
+  private footInput(): { mx: number; mz: number; mag: number; run: boolean } {
+    const k = this.keys
+    let f = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0)
+    let sd = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0)
+    let run = k.has('ShiftLeft') || k.has('ShiftRight')
+    if (this.touchActive && (Math.abs(this.touch.mx) > 0.05 || Math.abs(this.touch.my) > 0.05)) {
+      f = this.touch.my
+      sd = this.touch.mx
+      run = Math.hypot(f, sd) > 0.85
+    }
+    const l = Math.hypot(f, sd)
+    if (l > 1) {
+      f /= l
+      sd /= l
+    }
+    // camera-relative: forward = footYaw, right = (-cos, sin)
+    const y = this.footYaw + this.orbit
+    const mx = Math.sin(y) * f - Math.cos(y) * sd
+    const mz = Math.cos(y) * f + Math.sin(y) * sd
+    return { mx, mz, mag: Math.min(1, l), run }
+  }
+  private stepHero(h: number) {
+    const hero = this.peds.hero
+    if (!hero.active) return
+    if (hero.down >= 0) return
+    if (this.shopOpen) {
+      this.peds.moveHero(hero.x, hero.z, null, 0)
+      return
+    }
+    if (this.hud.sleeping) {
+      this.peds.moveHero(hero.x, hero.z, null, 0)
+      return
+    }
+    const inp = this.footInput()
+    const fast = this.boost > 0
+    const aiming = this.combat.aiming
+    const sp = inp.mag > 0.02 ? aiming ? 2.1 * Math.max(0.5, inp.mag) : (inp.run ? (fast ? 7.8 : 5.6) : fast ? 2.9 : 2.3) * (inp.run ? 1 : Math.max(0.5, inp.mag)) : 0
+    let x = hero.x,
+      z = hero.z
+    let yaw: number | null = null
+    if (sp > 0) {
+      x += (inp.mx / Math.max(0.001, Math.hypot(inp.mx, inp.mz))) * sp * h
+      z += (inp.mz / Math.max(0.001, Math.hypot(inp.mx, inp.mz))) * sp * h
+      const target = Math.atan2(inp.mx, inp.mz)
+      let d = target - hero.yaw
+      d = Math.atan2(Math.sin(d), Math.cos(d))
+      yaw = hero.yaw + d * Math.min(1, 14 * h)
+    }
+    if (aiming || (this.footFP && !this.inShop && !this.inHome)) {
+      const want = this.footYaw + this.orbit
+      yaw = hero.yaw + Math.atan2(Math.sin(want - hero.yaw), Math.cos(want - hero.yaw)) * Math.min(1, 22 * h)
+    }
+    if (this.inShop?.kind === 'mall') {
+      const M = MALL_IN
+      const hero0 = this.peds.hero
+      x = clamp(x, M.x - M.hw + 0.4, M.x + M.hw - 0.4)
+      z = clamp(z, M.z - M.hd + 0.4, M.z + M.hd - 0.5)
+      // inside a store bay the partitions keep you in that bay; the corridor is open
+      if (Math.abs(hero0.x - M.x) > M.cw + 0.2) {
+        const bi = Math.floor((hero0.z - (M.z - M.hd)) / M.bay)
+        const lo = M.z - M.hd + bi * M.bay + 0.45,
+          hi = M.z - M.hd + (bi + 1) * M.bay - 0.45
+        z = clamp(z, lo, hi)
+      } else if (Math.abs(x - M.x) > M.cw + 0.2) {
+        const bi = Math.floor((z - (M.z - M.hd)) / M.bay)
+        void bi
+      }
+      this.peds.moveHero(x, z, yaw, sp)
+      this.footHold = sp
+      return
+    }
+    if (this.inShop) {
+      x = clamp(x, SHOP_IN.x - SHOP_IN.hw + 0.35, SHOP_IN.x + SHOP_IN.hw - 0.35)
+      z = clamp(z, SHOP_IN.z - SHOP_IN.hd + 0.35, SHOP_IN.z + SHOP_IN.hd - 0.35)
+      // counter is solid
+      const cz = SHOP_IN.z - SHOP_IN.hd + 1.35
+      if (Math.abs(x - SHOP_IN.x) < 1.75 && z < cz + 0.6) z = cz + 0.6
+      this.peds.moveHero(x, z, yaw, sp)
+      this.footHold = sp
+      return
+    }
+    if (this.inHome) {
+      const R = this.room()
+      const px = hero.x
+      x = clamp(x, R.x - R.hw + 0.35, R.x + R.hw - 0.35)
+      z = clamp(z, R.z - R.hd + 0.35, R.z + R.hd - 0.35)
+      if (this.job) {
+        // the partition only opens at its doorway; heavy furniture is solid
+        const wx = FLAT.x + FLAT.wall
+        const open = z > FLAT.z + FLAT.gap0 + 0.25 && z < FLAT.z + FLAT.gap1 - 0.25
+        if (!open && (px - wx) * (x - wx) <= 0) x = px
+        if (!open && Math.abs(x - wx) < 0.32) x = wx + Math.sign(px - wx || 1) * 0.32
+        for (const [bx, bz, bw, bd] of FLAT_SOLID) {
+          const dx = x - FLAT.x - bx,
+            dz = z - FLAT.z - bz
+          const ox = bw / 2 + 0.28 - Math.abs(dx),
+            oz = bd / 2 + 0.28 - Math.abs(dz)
+          if (ox > 0 && oz > 0) {
+            if (ox < oz) x += Math.sign(dx || 1) * ox
+            else z += Math.sign(dz || 1) * oz
+          }
+        }
+      }
+      this.peds.moveHero(x, z, yaw, sp)
+      this.footHold = sp
+      return
+    }
+    // walls
+    for (let i = 0; i < 2; i++) {
+      const hit = this.ctx.buildings.resolve(x, z, 0.38)
+      if (!hit) break
+      x += hit.nx * hit.depth
+      z += hit.nz * hit.depth
+    }
+    // cars are solid too
+    for (const v of [this.player, ...this.parked, ...this.traffic.all().map((a) => a.v)]) {
+    if (!v.group.visible || Math.abs(v.x - x) > 9 || Math.abs(v.z - z) > 9 || (v.role !== 'player' && v.speed > 3)) continue
+    const fx = Math.sin(v.psi),
+      fz = Math.cos(v.psi)
+    for (const off of v.offsets) {
+      const cx = v.x + fx * off,
+        cz = v.z + fz * off
+      const dx = x - cx,
+        dz = z - cz
+      const dd = Math.hypot(dx, dz)
+      const rr = v.radius + 0.4
+      if (dd < rr && dd > 0.001) {
+        x = cx + (dx / dd) * rr
+        z = cz + (dz / dd) * rr
+      }
+    }
+    }
+    ;[x, z] = this.world.kerbCars.push(x, z, 0.32)
+    for (const o of this.world.solids) {
+      const dx = x - o.x,
+        dz = z - o.z
+      const d = Math.hypot(dx, dz)
+      if (d < o.r + 0.3 && d > 0.001) {
+        x = o.x + (dx / d) * (o.r + 0.3)
+        z = o.z + (dz / d) * (o.r + 0.3)
+      }
+    }
+    this.peds.moveHero(x, z, yaw, sp)
+    this.footHold = sp
+  }
+
+  // ---------- gameplay helpers ----------
+  private flipCar() {
+    const v = this.player
+    const hf = this.ctx.hf
+    v.y = hf.at(v.x, v.z) + 0.5
+    v.vx *= 0.2
+    v.vz *= 0.2
+    v.omega = 0
+    this.notify('Araç düzeltildi')
+  }
+
+  private service() {
+    const v = this.player
+    const stop = this.world.fuelStops.find((s) => Math.hypot(s.x - v.x, s.z - v.z) < 22)
+    if (!stop || v.speed > 4) return
+    const litres = v.spec.tank - v.fuel
+    const repair = 100 - v.hp
+    const cost = Math.round(litres * 46 + repair * 5)
+    if (cost < 5) return this.notify('Depo dolu, araç sağlam')
+    if (this.money < cost) {
+      const ratio = this.money / cost
+      v.fuel += litres * ratio
+      v.hp += repair * ratio
+      this.notify('Param yetmedi · kısmi dolum', 'bad')
+      this.money = 0
+    } else {
+      this.money -= cost
+      v.fuel = v.spec.tank
+      v.hp = 100
+      this.notify(`${stop.name} · yakıt + onarım −₺${cost}`, 'good')
+    }
+    v.dead = false
+    v.burning = 0
+    this.audio.chime()
+    this.save()
+  }
+
+  private pickDestination(): PoiData | null {
+    const w = this.world
+    const kinds = new Set(['restaurant', 'cafe', 'fast_food', 'hotel', 'university', 'hospital', 'supermarket', 'bakery', 'pharmacy', 'clothes', 'mall', 'bank', 'museum', 'fuel', 'school', 'college'])
+    const cand = w.data.pois.filter((p) => kinds.has(p.k) && p.n.length > 2 && !p.m)
+    for (let i = 0; i < 30; i++) {
+      const p = cand[Math.floor(Math.random() * cand.length)]
+      if (!p) return null
+      const d = Math.hypot(p.x - this.player.x, p.z - this.player.z)
+      if (d > 700 && d < 3200) return p
+    }
+    return cand[0] ?? null
+  }
+
+  refreshJobs() {
+    const w = this.world
+    const kinds = new Set(['restaurant', 'cafe', 'fast_food', 'hotel', 'university', 'hospital', 'supermarket', 'bakery', 'pharmacy', 'clothes', 'mall', 'bank', 'museum', 'fuel', 'school', 'college', 'fountain', 'attraction', 'castle'])
+    const cand = w.data.pois.filter((p) => kinds.has(p.k) && p.n.length > 2 && !p.m)
+    const out: Job[] = []
+    const seen = new Set<string>()
+    const verbs = ['Kurye', 'Taksi', 'Acil sipariş', 'Teslimat', 'VIP transfer']
+    for (let i = 0; i < 400 && out.length < 6; i++) {
+      const p = cand[Math.floor(Math.random() * cand.length)]
+      if (!p || seen.has(p.n)) continue
+      const d = Math.hypot(p.x - this.player.x, p.z - this.player.z)
+      if (d < 500 || d > 3600) continue
+      seen.add(p.n)
+      out.push({ poi: p, label: verbs[out.length % verbs.length], dist: d, reward: Math.round(120 + d * 0.2), limit: Math.round(d * 1.3 / 11 + 40) })
+    }
+    // Martı TAG passenger requests
+    const names = ['Ayşe', 'Mehmet', 'Elif', 'Can', 'Zeynep', 'Burak', 'Selin', 'Emre', 'Derya', 'Oğuz']
+    for (let i = 0; i < 300 && out.filter((o) => o.fare).length < 4; i++) {
+      const a = cand[Math.floor(Math.random() * cand.length)]
+      const b = cand[Math.floor(Math.random() * cand.length)]
+      if (!a || !b || a === b) continue
+      const d1 = Math.hypot(a.x - this.player.x, a.z - this.player.z)
+      const d2 = Math.hypot(a.x - b.x, a.z - b.z)
+      if (d1 < 120 || d1 > 1400 || d2 < 800 || d2 > 3200) continue
+      out.push({ fare: b, poi: a, label: `Martı TAG · ${names[i % names.length]}`, dist: d1, reward: Math.round(60 + d2 * 0.2), limit: Math.round((d1 + d2) * 1.3 / 11 + 40) })
+    }
+    out.sort((x, y) => (x.fare ? 1 : 0) - (y.fare ? 1 : 0) || x.dist - y.dist)
+    this.jobs = out
+    this.emit()
+  }
+
+  acceptJob(j: Job) {
+    if (j.fare) {
+      if (!['taxi', 'marti'].includes(this.carId) || this.onFoot) return this.notify('Taksi şoförlüğü için Martı TAG veya Taksi ile ol (Garaj)', 'bad')
+      this.startMissionTo(j.poi, 'Yolcu al')
+      if (this.mission) {
+        this.mission.reward = 0
+        this.fare = { phase: 'pick', drop: j.fare, who: j.label.split('· ')[1] ?? 'Yolcu' }
+      }
+      return
+    }
+    this.fare = null
+    this.startMissionTo(j.poi, j.label)
+  }
+
+  newMission(): void {
+    if (!this.jobs.length) this.refreshJobs()
+    const j = this.jobs[Math.floor(Math.random() * this.jobs.length)]
+    if (j) this.startMissionTo(j.poi, j.label)
+  }
+
+  startMissionTo(p: PoiData, verb: string) {
+    const g = this.world.graph
+    const to = g.nearest(p.x, p.z, 4, 80)
+    const from = g.nearest(this.player.x, this.player.z, 4, 150)
+    const path = g.path(from, to, 4)
+    if (path.length < 2) return this.notify('Bu hedefe yol bulunamadı', 'bad')
+    const len = g.pathLength(path)
+    const limit = Math.round(len / 11 + 35)
+    this.mission = { name: `${verb}: ${p.n}`, x: g.xs[to], z: g.zs[to], node: to, time: limit, limit, reward: Math.round(120 + len * 0.16) }
+    this.waypoint = null
+    this.gpsT = 0
+    this.notify(`Yeni görev · ${p.n} (${(len / 1000).toFixed(1)} km)`, 'mission')
+  }
+
+  private borderCool = 0
+  /** invisible wall a little inside the terrain data, so nobody drives off into the untextured void */
+  private enforceWorldLimits(v: Vehicle, hero: { x: number; z: number }) {
+    const b = this.world.data.bounds
+    const M = 250
+    const x0 = b.x0 + M,
+      x1 = b.x1 - M,
+      z0 = b.z0 + M,
+      z1 = b.z1 - M
+    let hit = false
+    const lim = (o: { x: number; z: number }, veh?: Vehicle) => {
+      const cx = clamp(o.x, x0, x1),
+        cz = clamp(o.z, z0, z1)
+      if (cx === o.x && cz === o.z) return
+      hit = true
+      if (veh) {
+        if (cx !== o.x) veh.vx = Math.sign(veh.vx) === Math.sign(o.x - cx) ? -veh.vx * 0.2 : veh.vx
+        if (cz !== o.z) veh.vz = Math.sign(veh.vz) === Math.sign(o.z - cz) ? -veh.vz * 0.2 : veh.vz
+      }
+      o.x = cx
+      o.z = cz
+    }
+    lim(v, v)
+    if (this.onFoot) lim(hero)
+    // Hazar Gölü: wade into the shallows, but not out into open water
+    const hf = this.world.hf
+    if (hf.lake) {
+      const keep = (o: { x: number; z: number }, maxIn: number, veh?: Vehicle) => {
+        const s = hf.lakeDist(o.x, o.z)
+        if (s <= maxIn) return
+        const gx = hf.lakeDist(o.x + 2, o.z) - hf.lakeDist(o.x - 2, o.z),
+          gz = hf.lakeDist(o.x, o.z + 2) - hf.lakeDist(o.x, o.z - 2)
+        const gl = Math.hypot(gx, gz) || 1
+        const nx = gx / gl,
+          nz = gz / gl
+        o.x -= nx * (s - maxIn)
+        o.z -= nz * (s - maxIn)
+        if (veh) {
+          const vn = veh.vx * nx + veh.vz * nz
+          if (vn > 0) {
+            veh.vx -= nx * vn * 1.2
+            veh.vz -= nz * vn * 1.2
+          }
+        }
+        hit = true
+      }
+      keep(v, 45, v)
+      if (this.onFoot) keep(hero, 14)
+      if (hit && this.borderCool <= 0) {
+        this.borderCool = 4
+        this.notify('Hazar Gölü · daha derine gidilmez', 'bad')
+        hit = false
+      }
+    }
+    this.borderCool -= 1 / 60
+    if (hit && this.borderCool <= 0) {
+      this.borderCool = 4
+      this.notify('Harita sınırı · burası Elazığ’ın sonu, geri dön', 'bad')
+    }
+  }
+
+  private searchIdx: { name: string; key: string; kind: string; x: number; z: number; pri: number }[] | null = null
+  private static fold(s: string) {
+    return s.toLocaleLowerCase('tr').replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ı/g, 'i').replace(/ö/g, 'o').replace(/ş/g, 's').replace(/ü/g, 'u').replace(/â/g, 'a').replace(/î/g, 'i').replace(/û/g, 'u').replace(/\u0307/g, '')
+  }
+  /** every named thing on the map: OSM places + POIs, hand-modelled landmarks (lakes, waterfalls, castles…) and districts */
+  private buildSearchIndex() {
+    const KIND: Record<string, string> = { nature: 'attraction', castle: 'castle', gate: 'attraction', culture: 'theatre', house_old: 'museum', mosque_old: 'place_of_worship', mosque_big: 'place_of_worship', church: 'place_of_worship', tomb: 'tomb', monument: 'attraction', station: 'platform', gov: 'government', office: 'government' }
+    const out: { name: string; key: string; kind: string; x: number; z: number; pri: number }[] = []
+    const seen = new Set<string>()
+    const add = (name: string, kind: string, x: number, z: number, pri = 1) => {
+      if (!name) return
+      const key = Game.fold(name)
+      const id = key + '|' + Math.round(x / 400) + '|' + Math.round(z / 400)
+      if (seen.has(id)) return
+      seen.add(id)
+      out.push({ name, key, kind, x, z, pri })
+    }
+    const D = this.world.data
+    for (const p of D.landmarks ?? []) add(p.n, KIND[p.a] ?? p.a, p.x, p.z, 0)
+    for (const p of EXTRA_LANDMARKS) add(p.n, KIND[p.a] ?? p.a, p.x, p.z, 0)
+    for (const l of this.world.landmarks) add(l.name, KIND[l.kind] ?? l.kind, l.x, l.z, 0)
+    for (const p of D.districts ?? []) add(p.n + ' (ilçe)', 'town', p.x, p.z, 0)
+    for (const p of D.places) add(p.n, 'place', p.x, p.z)
+    for (const p of D.pois) add(p.n, p.k, p.x, p.z)
+    return out
+  }
+
+  searchPlaces(q: string): { name: string; kind: string; x: number; z: number; dist: number }[] {
+    const t = Game.fold(q.trim())
+    const v = this.player
+    const idx = (this.searchIdx ??= this.buildSearchIndex())
+    const words = t.split(/\s+/).filter(Boolean)
+    const hits = idx
+      .filter((p) => !words.length || words.every((w) => p.key.includes(w)))
+      .map((p) => ({ name: p.name, kind: p.kind, x: p.x, z: p.z, dist: Math.hypot(p.x - v.x, p.z - v.z), pre: t && p.key.startsWith(t) ? 0 : 1, pri: p.pri }))
+    // best-matching names first (prefix), then nearest
+    hits.sort((a, b) => a.pri - b.pri || a.pre - b.pre || a.dist - b.dist)
+    return hits.slice(0, 40).map(({ pre: _pre, pri: _pri, ...r }) => r)
+  }
+
+  pressHorn(on: boolean) {
+    this.audio.horn(on)
+  }
+  /** first-person view on foot */
+  private footFP = false
+  cycleCamera() {
+    if (this.onFoot) {
+      this.footFP = !this.footFP
+      this.orbitPitch = 0
+    } else this.camMode = (this.camMode + 1) % 3
+  }
+  cancelMissionPublic() {
+    this.cancelMission()
+  }
+  flipCarPublic() {
+    this.flipCar()
+  }
+
+  navigateTo(x: number, z: number) {
+    this.setWaypoint(x, z)
+  }
+
+  setStation(n: number) {
+    this.station = n
+    this.audio.setStation(n)
+    this.hud.radio = STATIONS[n]
+    this.emit()
+  }
+
+  private computeSteps(path: number[]) {
+    const g = this.world.graph
+    const P: number[] = []
+    for (const n of path) P.push(g.xs[n], g.zs[n])
+    const steps: Step[] = []
+    let acc = 0
+    const total = P.length / 2
+    for (let i = 1; i < total - 1; i++) {
+      const ax = P[i * 2] - P[i * 2 - 2],
+        az = P[i * 2 + 1] - P[i * 2 - 1],
+        bx = P[i * 2 + 2] - P[i * 2],
+        bz = P[i * 2 + 3] - P[i * 2 + 1]
+      acc += Math.hypot(ax, az)
+      const la = Math.hypot(ax, az),
+        lb = Math.hypot(bx, bz)
+      if (la < 0.5 || lb < 0.5) continue
+      const ang = Math.atan2(ax * bz - az * bx, ax * bx + az * bz)
+      if (Math.abs(ang) > 0.7) {
+        const mx = P[i * 2] + bx * 0.5,
+          mz = P[i * 2 + 1] + bz * 0.5
+        const ri = this.ctx.roads.roadIdx(mx, mz, 8)
+        const name = ri >= 0 ? (this.world.data.roads[ri].n ?? '') : ''
+        const right = ang > 0
+        steps.push({ text: `${Math.abs(ang) > 2.2 ? 'Keskin ' : ''}${right ? 'sağa' : 'sola'} dön${name ? ' · ' + name : ''}`, dist: acc, x: P[i * 2], z: P[i * 2 + 1], dir: right ? 'R' : 'L' })
+        acc = 0
+      }
+    }
+    if (total >= 2) {
+      acc += Math.hypot(P[total * 2 - 2] - P[total * 2 - 4], P[total * 2 - 1] - P[total * 2 - 3])
+      steps.push({ text: 'Hedefe ulaştın', dist: acc, x: P[total * 2 - 2], z: P[total * 2 - 1], dir: 'E' })
+    }
+    // merge consecutive nearly-adjacent turns (<12 m) into the later one
+    this.steps = steps
+    this.stepIdx = 0
+  }
+
+  private updateTurn() {
+    const v = this.player
+    const st = this.steps
+    while (this.stepIdx < st.length - 1 && Math.hypot(st[this.stepIdx].x - v.x, st[this.stepIdx].z - v.z) < 16) this.stepIdx++
+    const s = st[this.stepIdx]
+    const tg = this.mission ?? this.waypoint
+    if (!s && tg && this.gps.length === 0) {
+      this.hud.turn = { text: 'Yol bağlantısı yok · hedefe doğru git', dist: Math.hypot(tg.x - v.x, tg.z - v.z), dir: 'S' }
+      return
+    }
+    this.hud.turn = s ? { text: s.text, dist: Math.hypot(s.x - v.x, s.z - v.z), dir: s.dir } : null
+  }
+
+  private cancelMission() {
+    this.fare = null
+    this.dropPax()
+    if (!this.mission && !this.waypoint) return
+    this.mission = null
+    this.waypoint = null
+    this.gps = []
+    this.marker.visible = false
+    this.notify('Rota iptal edildi')
+  }
+
+  setWaypoint(x: number, z: number) {
+    const g = this.world.graph
+    let n = g.nearest(x, z, 4, 200)
+    if (n < 0) n = g.nearest(x, z, 5, 600)
+    this.waypoint = n >= 0 ? { x: g.xs[n], z: g.zs[n] } : { x, z }
+    this.mission = null
+    this.gpsT = 0
+    this.notify('Hedef işaretlendi', 'mission')
+  }
+
+  private updateGps(dt: number) {
+    const target = this.mission ?? this.waypoint
+    this.marker.visible = !!target
+    if (!target) {
+      this.gps = []
+      this.steps = []
+      this.hud.turn = null
+      this.gpsMesh.visible = false
+      return
+    }
+    this.updateTurn()
+    const t = this.sky ? performance.now() / 1000 : 0
+    this.marker.position.set(target.x, this.ctx.hf.at(target.x, target.z), target.z)
+    const pulse = 1 + Math.sin(t * 3) * 0.06
+    this.marker.scale.set(pulse, 1, pulse)
+    this.marker.children[0].rotation.y += dt * 1.5
+    this.gpsT -= dt
+    if (this.gpsT > 0) return
+    this.gpsT = 2.5
+    const g = this.world.graph
+    // main roads first, then every street; the start and end snap to the closest road of any class
+    const snap = (x: number, z: number) => {
+      for (const [c, r] of [[4, 150], [5, 250], [5, 800]] as const) {
+        const n = g.nearest(x, z, c, r)
+        if (n >= 0) return n
+      }
+      return -1
+    }
+    const from = snap(this.player.x, this.player.z)
+    const to = snap(target.x, target.z)
+    let path = g.path(from, to, 4)
+    if (path.length < 2) path = g.path(from, to, 5)
+    if (path.length < 2) {
+      // no road link (separate settlement / off the network): point the way instead of staying silent
+      const d = Math.hypot(target.x - this.player.x, target.z - this.player.z)
+      this.gps = []
+      this.steps = []
+      this.gpsMesh.visible = false
+      this.hud.turn = { text: 'Yol bağlantısı yok · hedefe doğru git', dist: d, dir: 'S' }
+      return
+    }
+    this.gps = []
+    for (const n of path) this.gps.push(g.xs[n], g.zs[n])
+    this.computeSteps(path)
+    this.rebuildGpsMesh(path)
+  }
+
+  private makeMarker(): THREE.Group {
+    const g = new THREE.Group()
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(9, 0.35, 8, 48).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffd23f', toneMapped: false }))
+    ring.position.y = 0.6
+    g.add(ring)
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(6, 6, 260, 24, 1, true).translate(0, 130, 0),
+      new THREE.MeshBasicMaterial({ color: '#ffcf3a', transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }),
+    )
+    g.add(beam)
+    return g
+  }
+
+  private makeGps(): THREE.Mesh {
+    const N = 360
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 2 * 3), 3).setUsage(THREE.DynamicDrawUsage))
+    const idx: number[] = []
+    for (let i = 0; i < N - 1; i++) idx.push(i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3)
+    geo.setIndex(idx)
+    const m = new THREE.Mesh(
+      geo,
+      new THREE.MeshBasicMaterial({ color: '#2de2ff', transparent: true, opacity: 0.32, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }),
+    )
+    m.frustumCulled = false
+    m.visible = false
+    m.renderOrder = 2
+    return m
+  }
+
+  private rebuildGpsMesh(path: number[]) {
+    const g = this.world.graph
+    const hf = this.ctx.hf
+    const pos = this.gpsMesh.geometry.attributes.position as THREE.BufferAttribute
+    const pts: number[] = []
+    // resample to ~6 m so the ribbon hugs the terrain; skip the part already behind the player
+    let acc = 0
+    const px = this.player.x,
+      pz = this.player.z
+    for (let i = 0; i + 1 < path.length && acc < 700; i++) {
+      const x0 = g.xs[path[i]],
+        z0 = g.zs[path[i]],
+        x1 = g.xs[path[i + 1]],
+        z1 = g.zs[path[i + 1]]
+      const l = Math.hypot(x1 - x0, z1 - z0)
+      const n = Math.max(1, Math.ceil(l / 6))
+      for (let k = 0; k < n; k++) {
+        const x = x0 + ((x1 - x0) * k) / n,
+          z = z0 + ((z1 - z0) * k) / n
+        if (pts.length === 0 && Math.hypot(x - px, z - pz) > 40 && i < 1) continue
+        pts.push(x, z)
+      }
+      acc += l
+    }
+    const N = Math.min(pts.length / 2, 359)
+    for (let i = 0; i < 360; i++) {
+      const j = Math.min(i, N - 1)
+      const j2 = Math.min(j + 1, N - 1)
+      const j0 = Math.max(j - 1, 0)
+      const x = pts[j * 2] ?? px,
+        z = pts[j * 2 + 1] ?? pz
+      let tx = (pts[j2 * 2] ?? x) - (pts[j0 * 2] ?? x),
+        tz = (pts[j2 * 2 + 1] ?? z) - (pts[j0 * 2 + 1] ?? z)
+      const l = Math.hypot(tx, tz) || 1
+      tx /= l
+      tz /= l
+      const w = 0.8
+      pos.setXYZ(i * 2, x - tz * w, hf.at(x - tz * w, z + tx * w) + 0.42, z + tx * w)
+      pos.setXYZ(i * 2 + 1, x + tz * w, hf.at(x + tz * w, z - tx * w) + 0.42, z - tx * w)
+    }
+    pos.needsUpdate = true
+    this.gpsMesh.visible = N > 1
+  }
+
+  private addHeat(amount: number, reason: string) {
+    if (this.hud.overlay) return
+    const before = Math.floor(this.heat)
+    this.heat = Math.min(5.99, this.heat + amount)
+    this.evade = 0
+    if (Math.floor(this.heat) > before) {
+      this.notify(`Aranıyorsun (${Math.floor(this.heat)}/5) · ${reason}`, 'bad')
+      this.traffic.spawnPolice(this.onFoot ? this.peds.hero.x : this.player.x, this.onFoot ? this.peds.hero.z : this.player.z, Math.min(5, Math.floor(this.heat) + (Math.floor(this.heat) > 2 ? 1 : 0)))
+    }
+  }
+
+  /** wake up outside the nearest hospital */
+  private toHospital() {
+    const h = this.peds.hero
+    let bd = Infinity
+    for (const p of this.world.data.pois) {
+      if (p.k !== 'hospital') continue
+      const d = Math.hypot(p.x - h.x, p.z - h.z)
+      if (d < bd) {
+        bd = d
+        this.lastSafe = { x: p.x, z: p.z, psi: 0 }
+      }
+    }
+  }
+  private respawnPlayer(cost: number, msg: string) {
+    if (this.job) this.leaveFlat()
+    if (this.inShop) this.leaveShop()
+    this.onFoot = false
+    this.hud.foot = false
+    this.peds.removeHero()
+    const drv = this.player.occupants?.getObjectByName('driver')
+    if (drv) drv.visible = true
+    this.money = Math.max(0, this.money - cost)
+    const w = this.world
+    const n = w.graph.nearest(this.lastSafe.x, this.lastSafe.z, 3, 500)
+    const g = w.graph
+    const e = g.adj[n].find((q) => q.c <= 3) ?? g.adj[n][0]
+    const dx = g.xs[e.to] - g.xs[n],
+      dz = g.zs[e.to] - g.zs[n]
+    const l = Math.hypot(dx, dz) || 1
+    this.player.place(g.xs[n] - (dz / l) * 1.8, g.zs[n] + (dx / l) * 1.8, Math.atan2(dx, dz), this.ctx)
+    this.player.fuel = Math.max(this.player.fuel, this.player.spec.tank * 0.5)
+    this.heat = 0
+    this.bag = [] // confiscated
+    this.traffic.clearPolice()
+    if (this.player.model.dmg.dirty) this.player.model.dmg.repair()
+    this.notify(msg, 'bad')
+    this.save()
+  }
+
+  // ---------- frame ----------
+  private frame() {
+    const real = this.clock.getDelta()
+    const dt = Math.min(real, 0.07)
+    this.fpsAcc += Math.min(real, 1)
+    this.fpsN++
+    if (this.fpsAcc > 0.5) {
+      this.hud.fps = Math.round(this.fpsN / this.fpsAcc)
+      this.adaptRes(this.hud.fps)
+      this.fpsAcc = 0
+      this.fpsN = 0
+    }
+    const mode = this.hud.mode
+    if (mode === 'loading') return
+    const playing = mode === 'play'
+    if (playing) {
+      this.acc += dt
+      const H = 1 / 90
+      let n = 0
+      while (this.acc >= H && n++ < 7) {
+        this.physics(H)
+        this.acc -= H
+      }
+      if (n >= 7) this.acc = 0
+      this.gameplay(dt)
+    }
+    const v = this.player
+    // visuals
+    this.ctx.wet = this.sky.rain > 0.15 ? 1 : 0
+    this.syncVisuals(dt, playing || mode === 'menu')
+    this.updateCamera(dt, mode)
+    this.world.props.update(dt, performance.now() / 1000, this.sky.night, this.camera.position.x, this.camera.position.z, () => undefined)
+    this.world.plazaUpdate(this.sky.night)
+    this.world.busUpdate(this.sky.night)
+    this.world.balconies.radius = { low: 0, medium: 90, high: 130, ultra: 170 }[this.settings.quality]
+    this.world.balconies.update(this.camera.position)
+    this.world.facades.radius = this.inShop || this.inHome ? 0 : { low: 70, medium: 110, high: 150, ultra: 150 }[this.settings.quality]
+    this.world.facades.update(dt, this.onFoot ? this.peds.hero.x : v.x, this.onFoot ? this.peds.hero.z : v.z)
+    this.world.doors.update(this.camera.position)
+    this.world.kerbCars.radius = this.inShop || this.inHome ? 0 : { low: 55, medium: 100, high: 140, ultra: 200 }[this.settings.quality]
+    this.world.kerbCars.update(this.camera.position)
+    this.world.grass.radius = this.inShop || this.inHome ? 0 : { low: 14, medium: 30, high: 42, ultra: 56 }[this.settings.quality]
+    this.world.grass.update(this.camera.position)
+    this.world.parkUpdate(this.sky.night)
+    this.world.lmUpdate(this.sky.night)
+    this.world.shopUpdate(this.sky.night, this.onFoot ? this.peds.hero.x : this.player.x, this.onFoot ? this.peds.hero.z : this.player.z)
+    if (this.hud.mode === 'play') animateFlags(this.world.flags, performance.now() / 1000)
+    const scale = (this.renderer.domElement.height * 0.5) / Math.tan((this.camera.fov * Math.PI) / 360)
+    if (mode !== 'pause') {
+      this.smoke.update(dt, scale)
+      this.updateDebris(dt)
+      this.fire.update(dt, scale)
+    }
+    const g = this.post.grade.uniforms
+    g.uSpeed.value = damp(g.uSpeed.value, this.settings.motionFx ? clamp((v.speed * 3.6 - 60) / 160, 0, 1) : 0, 3, dt)
+    g.uDamage.value = clamp(1 - v.hp / 40, 0, 1) * (0.7 + 0.3 * Math.sin(performance.now() / 180))
+    g.uFlash.value = this.sky.flash * 0.6
+    this.graphics?.updateGraphics(dt, performance.now() / 1000, {
+      paused: mode === 'pause',
+      indoors: !!(this.inShop || this.inHome),
+      quality: this.settings.quality,
+      focus: this.onFoot ? this.tmp.set(this.peds.hero.x, this.peds.hero.y, this.peds.hero.z) : v.group.position,
+      cars: [this.player, ...this.traffic.all().map((a) => a.v)],
+    })
+    // portrait screens: widen the vertical FOV so the horizontal view does not collapse to a keyhole
+    const cam = this.camera
+    const baseFov = cam.fov
+    if (cam.aspect < 1) {
+      cam.fov = Math.min(92, Math.max(baseFov, (2 * Math.atan(0.72 / cam.aspect) * 180) / Math.PI))
+      cam.updateProjectionMatrix()
+    }
+    this.post.render(dt)
+    if (cam.fov !== baseFov) {
+      cam.fov = baseFov
+      cam.updateProjectionMatrix()
+    }
+
+    this.hudTimer += dt
+    if (this.noticeT > 0) {
+      this.noticeT -= dt
+      if (this.noticeT <= 0) {
+        this.hud.notice = null
+        this.emit()
+      }
+    }
+    if (this.hudTimer > 0.066) {
+      this.hudTimer = 0
+      this.fillHud()
+      this.emit()
+    }
+  }
+
+  private physics(h: number) {
+    const v = this.player
+    const { thr, brk, steer, hb } = this.readControls()
+    const target = steer
+    const rate = (Math.abs(target) > 0.01 ? 5.5 : 9) * (0.6 + 0.4 * this.settings.sens)
+    this.steerIn = lerp(this.steerIn, target, 1 - Math.exp(-rate * h))
+    v.controls.throttle = thr
+    v.controls.brake = brk
+    v.controls.steer = this.steerIn
+    v.controls.handbrake = hb
+    if (this.hud.overlay || v.hp <= 0) {
+      v.controls.throttle = 0
+      v.controls.brake = 0.4
+      v.controls.steer = 0
+    }
+    if (this.onFoot) {
+      v.controls.throttle = 0
+      v.controls.brake = 0
+      v.controls.steer = 0
+      v.controls.handbrake = 1
+      this.stepHero(h)
+    }
+    v.step(h, this.ctx)
+    const hero = this.peds.hero
+    this.enforceWorldLimits(v, hero)
+    const focus = this.onFoot ? (Object.assign(Object.create(v), { x: hero.x, z: hero.z }) as Vehicle) : v
+    this.traffic.update(h, focus, { chase: this.heat >= 1 })
+    this.peds.eye.copy(this.camera.position)
+    this.peds.update(h, focus.x, focus.z, v, this.traffic.all().map((x) => x.v).filter((x) => x.group.visible))
+    const ais = this.traffic.all()
+    for (const a of ais) if (a.v.group.visible) a.v.step(h, this.ctx)
+    for (const p of this.parked) p.step(h, this.ctx)
+    // a braked car holds on a slope instead of creeping
+    for (const p of this.onFoot ? [v, ...this.parked] : this.parked)
+      if (p.speed < 0.35) p.vx = p.vz = 0
+    // collisions
+    if (!this.onFoot) {
+      const before = v.impact
+      this.world.kerbCars.collide(v)
+      if (v.impact > before && v.impact > 4 && this.impactCool <= 0) {
+        this.impactCool = 0.8
+        this.addHeat(0.3, 'Park halindeki araca çarptın')
+      }
+    }
+    const live: Vehicle[] = [v, ...this.parked]
+    for (const a of ais) if (a.v.group.visible) live.push(a.v)
+    for (let i = 0; i < live.length; i++)
+      for (let j = i + 1; j < live.length; j++) {
+        if (collideVehicles(live[i], live[j])) {
+          const a = live[i],
+            b = live[j]
+          if (a === v || b === v) {
+            const o = a === v ? b : a
+            if (this.impactCool <= 0 && Math.max(a.impact, b.impact) > 2.5) {
+              this.impactCool = 0.8
+              if (this.onFoot) void 0
+              else if (o.role === 'police') this.addHeat(1.0, 'Polise çarptın')
+              else if (v.speed > 8 || o.speed > 6) this.addHeat(0.55, 'Kaza yaptın')
+            }
+          }
+        }
+      }
+  }
+
+  private gameplay(dt: number) {
+    this.crimeTick(dt)
+    this.storyTick(dt)
+    this.combat.update(dt)
+    if (this.locked && (!this.onFoot || this.shopOpen)) document.exitPointerLock()
+    if (!this.onFoot) this.stats.km += (Math.abs(this.player.speed) * dt) / 1000
+    if (this.boost > 0) this.boost = Math.max(0, this.boost - dt)
+    const v = this.player
+    const w = this.world
+    this.impactCool -= dt
+    const rg = this.curMods().regen
+    if (v.hp > 92 && v.model.dmg.dirty) v.model.dmg.repair()
+    if (rg && v.hp > 0 && v.hp < 100) v.hp = Math.min(100, v.hp + dt * 0.35 * rg)
+    // impacts -> damage, sound, sparks, shake
+    for (const a of [v, ...this.traffic.all().map((x) => x.v)]) {
+      if (a.impact > 0) {
+        const imp = a.impact
+        a.impact = 0
+        const dmg = Math.max(0, imp - 3.2) * (a === v ? 2.6 : 3.4) * (a.spec.mass > 5000 ? 0.25 : 1)
+        if (dmg > 0) a.damage(a === v ? dmg * this.armorK : dmg)
+        if (imp > 2.2 && a.spec.mass < 5000) this.crash(a, imp)
+        if (a === v) {
+          this.audio.thud(Math.min(1, imp / 14))
+          this.shake = Math.max(this.shake, Math.min(1, imp / 18))
+          if (imp > 3) this.sparks(v, Math.min(30, imp * 2))
+        } else if (imp > 4 && a.group.visible) {
+          const d = Math.hypot(a.x - v.x, a.z - v.z)
+          if (d < 60) this.audio.thud(Math.min(0.6, imp / 20) * (1 - d / 60))
+          if (a.hp <= 0 && !a.dead) {
+            a.dead = true
+            if (!this.onFoot && d < 14) this.addHeat(0.8, 'Araç hurdaya döndü')
+          }
+        }
+      }
+      if (a.landed > 0 && a === v) {
+        this.shake = Math.max(this.shake, Math.min(0.7, a.landed / 14))
+        this.audio.thud(Math.min(0.8, a.landed / 14))
+        a.landed = 0
+      }
+      a.landed = 0
+      if (a.scrape > 3 && a === v && this.impactCool < 0.3 && a.speed > 2) this.sparks(v, 3)
+      a.scrape = 0
+    }
+    // player death
+    if (v.hp <= 0 && this.onFoot) {
+      if (!v.dead) {
+        this.explode(v)
+        this.combat.blast(v.x, v.y + 0.8, v.z, 8, 110, v)
+        this.notify('Aracın patladı · sokaktan bir araç al', 'bad')
+      }
+    } else if (v.hp <= 0 && !this.hud.overlay) {
+      if (!v.dead) this.explode(v)
+      this.hud.overlay = 'wasted'
+      this.overlayT = 3.2
+      this.respawnT = 3.2
+      this.audio.thud(1)
+      this.shake = 1
+    }
+    if (this.hud.overlay) {
+      this.overlayT -= dt
+      if (this.overlayT <= 0) {
+        const o = this.hud.overlay
+        this.hud.overlay = ''
+        if (o === 'dead') this.toHospital()
+        this.combat.revive()
+        this.respawnPlayer(o === 'dead' ? 500 : o === 'wasted' ? 400 : Math.min(this.money, 350 + Math.floor(this.heat) * 150), o === 'dead' ? 'Hastaneden çıktın · −₺500' : o === 'wasted' ? 'Aracın patladı · −₺400 · yeni araç' : 'Yakalandın · ceza ödendi')
+      }
+    }
+    // keep a last known good road position for respawns
+    if (!v.offroad && v.speed > 1 && !v.airborne) {
+      this.lastSafe.x = v.x
+      this.lastSafe.z = v.z
+    }
+    // police & wanted
+    if (this.heat > 0) {
+      let nearest = 1e9
+      const f = this.onFoot ? this.peds.hero : v
+      for (const p of this.traffic.police) if (!p.v.dead) nearest = Math.min(nearest, Math.hypot(p.v.x - f.x, p.v.z - f.z))
+      for (const p of this.peds.cops) if (p.active && p.down < 0) nearest = Math.min(nearest, Math.hypot(p.x - f.x, p.z - f.z))
+      // reinforcements replace wrecked patrol cars
+      this.traffic.police = this.traffic.police.filter((p) => {
+        const gone = p.v.dead && p.wreckTime > 12 && Math.hypot(p.v.x - f.x, p.v.z - f.z) > 60
+        if (gone) this.traffic.group.remove(p.v.group)
+        return !gone
+      })
+      const want = Math.min(5, Math.floor(this.heat) + (this.heat >= 3 ? 1 : 0))
+      if (this.heatCool <= 0 && this.traffic.police.filter((p) => !p.v.dead).length < want) {
+        this.heatCool = 7
+        this.traffic.spawnPolice(f.x, f.z, Math.min(9, this.traffic.police.length + 1))
+      }
+      const bustable = !this.onFoot && nearest < 7 && v.speed < 5 && this.heat < 3
+      this.bustT = bustable ? this.bustT + dt : Math.max(0, this.bustT - dt * 0.5)
+      if (this.bustT > 2.4 && !this.hud.overlay) {
+        this.hud.overlay = 'busted'
+        this.overlayT = 3
+        this.bustT = 0
+      }
+      if (nearest > 170) this.evade += dt
+      else this.evade = Math.max(0, this.evade - dt * 2)
+      if (this.evade > 9) {
+        this.heat = 0
+        this.evade = 0
+        this.traffic.clearPolice()
+        this.notify('Polisten kurtuldun', 'good')
+      }
+      this.sirenT = nearest
+    } else this.sirenT = 1e9
+    this.heatCool -= dt
+
+    // mission
+    if (this.mission) {
+      this.mission.time -= dt
+      const d = Math.hypot(this.mission.x - v.x, this.mission.z - v.z)
+      if (this.fare && this.fare.phase === 'pick' && d < 18 && v.speed < 6) {
+        const g = this.world.graph
+        const to = g.nearest(this.fare.drop.x, this.fare.drop.z, 4, 80)
+        const from = g.nearest(v.x, v.z, 4, 150)
+        const path = g.path(from, to, 4)
+        if (path.length > 1) {
+          const len = g.pathLength(path)
+          this.fare.phase = 'drop'
+          this.dropPax()
+          this.farePax = addPassenger(v.group, SPECS[this.carId], Math.random)
+          const lim = Math.round(len / 10 + 30)
+          this.mission = { name: `${this.fare.who} > ${this.fare.drop.n}`, x: g.xs[to], z: g.zs[to], node: to, time: lim, limit: lim, reward: Math.round(60 + len * 0.22) }
+          this.gpsT = 0
+          this.notify(`${this.fare.who} bindi · ${this.fare.drop.n}`, 'mission')
+          this.audio.chime()
+        } else this.cancelMission()
+      } else if (d < 18 && v.speed < 16 && !(this.fare && this.fare.phase === 'pick')) {
+        const tip = this.fare && this.mission.time > 0 ? Math.round(this.mission.reward * 0.15) : 0
+        if (this.fare) {
+          this.taxiTrips++
+          this.stats.trips++
+          this.stats.missions++
+          this.taxiRating = Math.min(5, Math.max(3, this.taxiRating * 0.8 + (this.mission.time > 0 ? 5 : 3.5) * 0.2))
+          this.notify(`Yolcu indi · puan ${this.taxiRating.toFixed(1)} · ${this.taxiTrips}. sefer${tip ? ` · bahşiş ₺${tip}` : ''}`, 'good')
+          this.fare = null
+          this.dropPax()
+          this.money += tip
+        }
+        const bonus = Math.round(Math.max(0, this.mission.time) * 2)
+        const pay = this.mission.reward + bonus
+        this.money += pay
+        if (!this.fare) this.stats.missions++
+        this.notify(`Görev tamam · +₺${pay}${bonus ? ` (süre bonusu ₺${bonus})` : ''}`, 'good')
+        this.audio.chime()
+        this.mission = null
+        this.save()
+        setTimeout(() => {
+          if (this.hud.mode !== 'play') return
+          this.refreshJobs()
+          this.notify('Yeni işler için telefonu aç (K)', 'mission')
+        }, 3500)
+      } else if (this.mission.time < -20) {
+        this.notify('Görev süresi doldu', 'bad')
+        this.audio.chime(false)
+        this.mission = null
+        setTimeout(() => this.hud.mode === 'play' && this.newMission(), 2500)
+      }
+    } else if (this.waypoint && Math.hypot(this.waypoint.x - v.x, this.waypoint.z - v.z) < 20) {
+      this.waypoint = null
+      this.notify('Hedefe ulaştın', 'good')
+    }
+    this.updateGps(dt)
+
+    // fuel stop prompt
+    const stop = w.fuelStops.find((s) => Math.hypot(s.x - v.x, s.z - v.z) < 22)
+    this.servicePrompt = !!stop && v.speed < 4
+    if (v.fuel <= 0 && !this.hud.overlay) {
+      this.hud.prompt = 'Yakıt bitti! En yakın istasyona it ya da R ile düzelt'
+    }
+
+    // names
+    this.nameT -= dt
+    if (this.nameT <= 0) {
+      this.nameT = 0.4
+      const ri = this.ctx.roads.roadIdx(v.x, v.z, 6)
+      this.roadName = ri >= 0 ? (w.data.roads[ri].n ?? '') : ''
+      let best = 1e12,
+        name = 'Elazığ'
+      for (const p of this.places) {
+        const d = (p.x - v.x) ** 2 + (p.z - v.z) ** 2
+        if (d < best) {
+          best = d
+          name = p.n
+        }
+      }
+      this.hud.district = best < 2500 * 2500 ? name : 'Elazığ'
+    }
+    // time-based passive income so the economy moves
+    // particles from the player's tyres
+    this.tyreEffects(v, dt)
+    for (const a of this.traffic.all()) this.damageEffects(a.v, dt)
+    this.damageEffects(v, dt)
+    void w
+  }
+
+  private debris: { m: THREE.Mesh; vx: number; vy: number; vz: number; wx: number; wy: number; wz: number; t: number }[] = []
+  /** visual damage: dents, cracked glass, torn-off parts, glass shards */
+  private crash(a: Vehicle, imp: number) {
+    const { lx, lz } = a.lastHit
+    const fx = a.model.dmg
+    fx.dent(lx, lz, imp)
+    fx.crack(lx, lz, imp)
+    if (imp > 3) {
+      const sx = Math.sin(a.psi),
+        cz = Math.cos(a.psi)
+      const wx = a.x + sx * lz + cz * lx,
+        wz = a.z + cz * lz - Math.sin(a.psi) * lx
+      for (let i = 0; i < Math.min(14, imp * 1.4); i++) this.fire.emit(wx, a.y + 0.7, wz, (Math.random() - 0.5) * 5 + a.vx * 0.3, Math.random() * 3 + 0.5, (Math.random() - 0.5) * 5 + a.vz * 0.3, 0.09, 0, 0.6 + Math.random() * 0.6, 0.85, 0.95, 1, 0.95, 1, 9)
+    }
+    if (imp > 7 && Math.random() < Math.min(0.9, imp / 14)) {
+      const part = fx.detach(lx, lz)
+      if (part) {
+        part.userData.shadow = true
+        this.scene.add(part)
+        const s = Math.sin(a.psi),
+          c = Math.cos(a.psi)
+        const dirx = s * Math.sign(lz || 1) * 0.6 + c * Math.sign(lx || 1) * 0.4,
+          dirz = c * Math.sign(lz || 1) * 0.6 - s * Math.sign(lx || 1) * 0.4
+        this.debris.push({ m: part, vx: a.vx * 0.7 + dirx * (2 + imp * 0.3), vy: 2 + Math.random() * 3, vz: a.vz * 0.7 + dirz * (2 + imp * 0.3), wx: (Math.random() - 0.5) * 8, wy: (Math.random() - 0.5) * 8, wz: (Math.random() - 0.5) * 8, t: 0 })
+        if (this.debris.length > 24) {
+          const o = this.debris.shift()!
+          this.scene.remove(o.m)
+        }
+        if (a === this.player) this.notify('Parça koptu!', 'bad')
+      }
+    }
+  }
+  private updateDebris(dt: number) {
+    for (let i = this.debris.length - 1; i >= 0; i--) {
+      const d = this.debris[i]
+      d.t += dt
+      d.vy -= 9.8 * dt
+      d.m.position.x += d.vx * dt
+      d.m.position.y += d.vy * dt
+      d.m.position.z += d.vz * dt
+      const g = this.world.hf.at(d.m.position.x, d.m.position.z) + 0.1
+      if (d.m.position.y < g) {
+        d.m.position.y = g
+        d.vy = Math.abs(d.vy) > 1.5 ? -d.vy * 0.3 : 0
+        d.vx *= 0.82
+        d.vz *= 0.82
+        d.wx *= 0.7
+        d.wy *= 0.7
+        d.wz *= 0.7
+      }
+      d.m.rotation.x += d.wx * dt
+      d.m.rotation.y += d.wy * dt
+      d.m.rotation.z += d.wz * dt
+      if (d.t > 60) {
+        this.scene.remove(d.m)
+        this.debris.splice(i, 1)
+      }
+    }
+  }
+  private sparks(v: Vehicle, n: number) {
+    const fx = Math.sin(v.psi),
+      fz = Math.cos(v.psi)
+    for (let i = 0; i < n; i++) {
+      const side = Math.random() < 0.5 ? -1 : 1
+      this.fire.emit(
+        v.x + fx * (Math.random() - 0.3) * v.spec.length * 0.5 + Math.cos(v.psi) * side * v.spec.width * 0.5,
+        v.y + 0.5,
+        v.z + fz * (Math.random() - 0.3) * v.spec.length * 0.5 - Math.sin(v.psi) * side * v.spec.width * 0.5,
+        (Math.random() - 0.5) * 9 + v.vx * 0.2,
+        Math.random() * 5 + 1,
+        (Math.random() - 0.5) * 9 + v.vz * 0.2,
+        0.18,
+        -0.1,
+        0.3 + Math.random() * 0.4,
+        1,
+        0.7 + Math.random() * 0.2,
+        0.25,
+        1,
+        0.5,
+        9,
+      )
+    }
+  }
+
+  private explode(v: Vehicle) {
+    for (let i = 0; i < 70; i++) {
+      this.fire.emit(v.x, v.y + 0.8, v.z, (Math.random() - 0.5) * 16, Math.random() * 12 + 2, (Math.random() - 0.5) * 16, 1.6 + Math.random() * 2, 3, 0.5 + Math.random() * 0.8, 1, 0.5 + Math.random() * 0.35, 0.12, 0.95, 1.4, 4)
+    }
+    for (let i = 0; i < 60; i++) {
+      this.smoke.emit(v.x, v.y + 1, v.z, (Math.random() - 0.5) * 9, Math.random() * 9 + 2, (Math.random() - 0.5) * 9, 2.5, 4, 2.5 + Math.random() * 2.5, 0.08, 0.08, 0.08, 0.8, 0.7, -1)
+    }
+    v.vy = 9
+    v.airborne = true
+    v.omega += (Math.random() - 0.5) * 9
+    v.dead = true
+  }
+
+  private tyreEffects(v: Vehicle, dt: number) {
+    const sp = v.speed
+    const sliding = v.slip > 0.22 && sp > 5
+    const burn = v.controls.handbrake > 0.5 && sp > 6
+    if ((sliding || burn || (v.controls.throttle > 0.9 && v.rpm > 3000 && sp < 9 && !v.offroad && v.spec.drive !== 'fwd')) && !v.airborne) {
+      const rate = Math.min(14, 5 + sp * 0.25)
+      let n = rate * dt
+      while (n-- > 0 || Math.random() < n + 1) {
+        const side = Math.random() < 0.5 ? -1 : 1
+        const rz = -v.spec.wheelbase / 2
+        const wx = v.x + Math.sin(v.psi) * rz + Math.cos(v.psi) * side * v.spec.width * 0.45
+        const wz = v.z + Math.cos(v.psi) * rz - Math.sin(v.psi) * side * v.spec.width * 0.45
+        const c = v.offroad ? [0.55, 0.45, 0.32] : [0.85, 0.85, 0.85]
+        this.smoke.emit(wx, v.y - 0.1, wz, v.vx * 0.15 + (Math.random() - 0.5), 0.6 + Math.random(), v.vz * 0.15 + (Math.random() - 0.5), 0.6, 2.4, 1.3 + Math.random(), c[0], c[1], c[2], v.offroad ? 0.16 : 0.07, 0.9, -0.2)
+        if (Math.random() > 0.15) break
+      }
+    } else if (v.offroad && sp > 7 && !v.airborne && Math.random() < dt * 12) {
+      const rz = -v.spec.wheelbase / 2
+      this.smoke.emit(v.x + Math.sin(v.psi) * rz, v.y - 0.1, v.z + Math.cos(v.psi) * rz, v.vx * 0.1, 0.8, v.vz * 0.1, 0.5, 2, 1.4, 0.58, 0.5, 0.38, 0.3, 0.8, -0.2)
+    }
+  }
+
+  private damageEffects(v: Vehicle, dt: number) {
+    if (!v.group.visible) return
+    const fx = Math.sin(v.psi),
+      fz = Math.cos(v.psi)
+    if (v.hp < 35 && Math.random() < dt * (v.hp < 15 ? 20 : 8)) {
+      const dark = v.hp < 15 ? 0.05 : 0.3
+      this.smoke.emit(v.x + fx * v.spec.length * 0.35, v.y + 0.9, v.z + fz * v.spec.length * 0.35, (Math.random() - 0.5) * 0.6, 1.6, (Math.random() - 0.5) * 0.6, 0.5, 1.8, 2 + Math.random(), dark, dark, dark, 0.55, 0.6, -0.8)
+    }
+    if (v.hp < 12 && Math.random() < dt * 30) {
+      this.fire.emit(v.x + fx * v.spec.length * 0.35, v.y + 0.8, v.z + fz * v.spec.length * 0.35, (Math.random() - 0.5) * 0.8, 1.5 + Math.random(), (Math.random() - 0.5) * 0.8, 0.5, -0.2, 0.5, 1, 0.55, 0.12, 0.9, 1, -1)
+    }
+    if (v === this.player && v.throttleSmooth > 0.3 && Math.random() < dt * 4 && v.speed < 30) {
+      const bx = v.x - fx * (v.spec.length / 2 + 0.1) + Math.cos(v.psi) * 0.5
+      const bz = v.z - fz * (v.spec.length / 2 + 0.1) - Math.sin(v.psi) * 0.5
+      this.smoke.emit(bx, v.y + 0.25, bz, -fx * 1.5, 0.3, -fz * 1.5, 0.2, 1, 0.8, 0.6, 0.6, 0.6, 0.12, 1.2, -0.1)
+    }
+  }
+
+  private syncVisuals(dt: number, active: boolean) {
+    const v = this.player
+    const lightsWanted = this.lightsOn || (!this.onFoot && (this.sky.night > 0.25 || this.sky.rain > 0.5))
+    v.setLights(lightsWanted && !(this.onFoot && v.dead), 1)
+    this.lightsOn = this.lightsOn && true
+    v.sync(dt, this.ctx, this.shake > 0.05 ? this.shake * 0.05 * this.suspK : 0)
+    const t = performance.now() / 1000
+    const px = this.camera.position.x,
+      pz = this.camera.position.z
+    for (const p of this.parked) p.sync(dt, this.ctx)
+    for (const a of this.traffic.all()) {
+      const c = a.v
+      if (!c.group.visible) continue
+      const d2 = (c.x - px) ** 2 + (c.z - pz) ** 2
+      c.group.visible = true
+      c.setLights(this.sky.night > 0.25 || this.sky.rain > 0.5, 0)
+      c.sync(dt, this.ctx)
+      c.group.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = d2 < 90 * 90
+      })
+      if (c.model.bar) {
+        const on = Math.floor(t * 6) % 2 === 0
+        c.model.bar.blue.color.set(on ? '#2b55ff' : '#0a1a66')
+        c.model.bar.red.color.set(on ? '#5a0a0a' : '#ff2a2a')
+      }
+    }
+    void active
+  }
+
+  private footCamera(dt: number) {
+    const cam = this.camera
+    const hero = this.peds.hero
+    this.orbitIdle += dt
+    const fp = this.footFP && !this.inShop && !this.inHome
+    this.peds.hideHead = fp
+    // camera yaw: mouse drag turns it, otherwise it eases behind the walking direction
+    if (!this.footFP && this.footHold > 0.3 && !this.dragging && !this.locked && !this.combat.aiming && this.orbitIdle > 0.6) {
+      let d = hero.yaw - (this.footYaw + this.orbit)
+      d = Math.atan2(Math.sin(d), Math.cos(d))
+      this.orbit += d * Math.min(1, 1.6 * dt)
+    }
+    const yaw = this.footYaw + this.orbit
+    this.footYaw += 0
+    const dist = 4.6
+    const height = 1.9 + this.orbitPitch * dist * 0.9
+    let target = new THREE.Vector3(hero.x - Math.sin(yaw) * dist, hero.y + height, hero.z - Math.cos(yaw) * dist)
+    if (this.inShop?.kind === 'mall') {
+      const M = MALL_IN
+      // against a wall the camera swings round to the open side instead of squeezing into it
+      const lim = (v: number, c: number, hlf: number) => (Math.abs(v - c) > hlf - 0.6 ? clamp(2 * (c > 0 ? 0 : 0) + v, c - hlf + 0.6, c + hlf - 0.6) : v)
+      void lim
+      const rx = target.x,
+        rz = target.z
+      if (Math.abs(rx - M.x) > M.hw - 0.7) target.x = hero.x - (rx - hero.x)
+      if (Math.abs(rz - M.z) > M.hd - 0.7) target.z = hero.z - (rz - hero.z)
+      target.x = clamp(target.x, M.x - M.hw + 0.6, M.x + M.hw - 0.6)
+      target.z = clamp(target.z, M.z - M.hd + 0.6, M.z + M.hd - 0.6)
+      target.y = Math.min(M.h - 0.8, Math.max(hero.y + 2.2, 2.4))
+      this.camPos.lerp(target, 1 - Math.exp(-10 * dt))
+      cam.position.copy(this.camPos)
+      cam.up.set(0, 1, 0)
+      cam.lookAt(hero.x, hero.y + 1.1, hero.z)
+      cam.fov = damp(cam.fov, this.settings.fov + 8, 5, dt)
+      cam.updateProjectionMatrix()
+      return
+    }
+    if (this.inShop) {
+      target.x = hero.x > SHOP_IN.x ? SHOP_IN.x - SHOP_IN.hw + 0.4 : SHOP_IN.x + SHOP_IN.hw - 0.4
+      target.z = SHOP_IN.z + SHOP_IN.hd - 0.25
+      target.y = SHOP_IN.h - 0.35
+      this.camPos.lerp(target, 1 - Math.exp(-12 * dt))
+      cam.position.copy(this.camPos)
+      cam.up.set(0, 1, 0)
+      cam.lookAt(hero.x, hero.y + 0.9, hero.z)
+      cam.fov = damp(cam.fov, this.settings.fov + 12, 5, dt)
+      cam.updateProjectionMatrix()
+      return
+    }
+    if (this.inHome) {
+      const R = this.room()
+      if (this.job) {
+        // over-the-shoulder view that stays inside the flat and on the hero's side of the partition
+        const wx = FLAT.x + FLAT.wall,
+          left = hero.x < wx
+        target.x = clamp(hero.x - Math.sin(yaw) * 2.7, left ? R.x - R.hw + 0.25 : wx + 0.25, left ? wx - 0.25 : R.x + R.hw - 0.25)
+        target.z = clamp(hero.z - Math.cos(yaw) * 2.7, R.z - R.hd + 0.25, R.z + R.hd - 0.25)
+        const close = Math.hypot(target.x - hero.x, target.z - hero.z)
+        target.y = close < 1.4 ? 2.5 : 2.05
+      } else {
+        target.x = hero.x > R.x ? R.x - R.hw + 0.35 : R.x + R.hw - 0.35
+        target.z = hero.z > R.z ? R.z - R.hd + 0.35 : R.z + R.hd - 0.35
+        target.y = R.h - 0.45
+      }
+      this.camPos.lerp(target, 1 - Math.exp(-12 * dt))
+      cam.position.copy(this.camPos)
+      cam.up.set(0, 1, 0)
+      if (this.job) cam.lookAt(hero.x + Math.sin(yaw) * 0.9, hero.y + 1.2, hero.z + Math.cos(yaw) * 0.9)
+      else cam.lookAt(hero.x, hero.y + 0.9, hero.z)
+      cam.fov = damp(cam.fov, this.settings.fov + 10, 5, dt)
+      cam.updateProjectionMatrix()
+      return
+    }
+    this.shake = Math.max(0, this.shake - dt * 2.4)
+    if (fp) {
+      // body-cam: eye height with the sway of each step
+      const p = this.aimPitch(),
+        cp = Math.cos(p),
+        fx = Math.sin(yaw),
+        fz = Math.cos(yaw)
+      const amp = Math.min(1, hero.move / 4)
+      const bobY = Math.abs(Math.sin(hero.phase)) * 0.035 * amp,
+        sway = Math.sin(hero.phase) * 0.022 * amp
+      cam.position.set(hero.x + fx * 0.13 - fz * sway, hero.y + 1.63 * hero.scale + bobY, hero.z + fz * 0.13 + fx * sway)
+      if (this.shake > 0) cam.position.add(this.tmp.set((Math.random() - 0.5) * 0.08, (Math.random() - 0.5) * 0.08, 0).multiplyScalar(this.shake))
+      this.camPos.copy(cam.position)
+      cam.up.set(fz * sway * 0.35, 1, -fx * sway * 0.35)
+      cam.lookAt(cam.position.x + fx * cp, cam.position.y - Math.sin(p), cam.position.z + fz * cp)
+      cam.fov = damp(cam.fov, this.combat.aimHeld ? 50 : this.settings.fov + 12, 12, dt)
+      cam.updateProjectionMatrix()
+      return
+    }
+    if (this.combat.aiming) {
+      // over-the-shoulder view along the line of fire
+      const p = this.aimPitch(),
+        cp = Math.cos(p),
+        fx = Math.sin(yaw),
+        fz = Math.cos(yaw)
+      const back = this.combat.aimHeld ? 1.7 : 2.7,
+        side = 0.55
+      target.set(hero.x - fx * back * cp - fz * side, hero.y + 1.62 + Math.sin(p) * back, hero.z - fz * back * cp + fx * side)
+      for (let k = 0; k < 5 && this.ctx.buildings.insideAny(target.x, target.z, 0.3); k++) target.lerp(this.tmp.set(hero.x, hero.y + 1.62, hero.z), 0.3)
+      target.y = Math.max(target.y, this.ctx.hf.at(target.x, target.z) + 0.35)
+      this.camPos.lerp(target, 1 - Math.exp(-22 * dt))
+      cam.position.copy(this.camPos)
+      cam.up.set(0, 1, 0)
+      cam.lookAt(cam.position.x + fx * cp, cam.position.y - Math.sin(p), cam.position.z + fz * cp)
+      if (this.shake > 0) cam.position.add(this.tmp.set((Math.random() - 0.5) * 0.12, (Math.random() - 0.5) * 0.12, 0).multiplyScalar(this.shake))
+      cam.fov = damp(cam.fov, this.combat.aimHeld ? 46 : this.settings.fov, 12, dt)
+      cam.updateProjectionMatrix()
+      this.footAudio(dt)
+      return
+    }
+    for (let k = 0; k < 6; k++) {
+      if (!this.ctx.buildings.insideAny(target.x, target.z, 0.5) && this.ctx.hf.at(target.x, target.z) + 0.6 < target.y) break
+      target = target.lerp(new THREE.Vector3(hero.x, hero.y + height, hero.z), 0.25)
+    }
+    const gh = this.ctx.hf.at(target.x, target.z) + 0.8
+    if (target.y < gh) target.y = gh
+    this.camPos.lerp(target, 1 - Math.exp(-10 * dt))
+    cam.position.copy(this.camPos)
+    cam.up.set(0, 1, 0)
+    cam.lookAt(hero.x + Math.sin(yaw) * 1.5, hero.y + 1.35, hero.z + Math.cos(yaw) * 1.5)
+    cam.fov = damp(cam.fov, this.settings.fov + 6 + (this.footHold > 4 ? 6 : 0), 5, dt)
+    cam.updateProjectionMatrix()
+    if (this.shake > 0) cam.position.y += (Math.random() - 0.5) * 0.25 * this.shake
+    this.footAudio(dt)
+  }
+  private footAudio(dt: number) {
+    this.audio.update({ rpm: 800, throttle: 0, speed: 0, slip: 0, rain: this.sky.rain, note: this.player.spec.engineNote, offroad: false, sirenGain: this.heat > 0 ? clamp(1 - this.sirenT / 260, 0, 1) : 0, radio: this.station, engineOn: false, scrape: 0 } as never, dt)
+  }
+
+  /** free-flying drone camera (null = off); used for aerial tours and trailers */
+  drone: { x: number; y: number; z: number; tx: number; ty: number; tz: number; fov: number; roll?: number } | null = null
+  private updateCamera(dt: number, mode: Hud['mode']) {
+    const v = this.player
+    const cam = this.camera
+    if (this.drone) {
+      const d = this.drone
+      cam.position.set(d.x, d.y, d.z)
+      cam.up.set(Math.sin(d.roll ?? 0), Math.cos(d.roll ?? 0), 0)
+      cam.lookAt(d.tx, d.ty, d.tz)
+      if (Math.abs(cam.fov - d.fov) > 0.01) {
+        cam.fov = d.fov
+        cam.updateProjectionMatrix()
+      }
+      return
+    }
+    const spk = v.speed * 3.6
+    if (mode === 'menu') {
+      this.menuAngle += dt * 0.25
+      const r = v.spec.length * 1.6 + 4
+      const target = new THREE.Vector3(v.x, v.y + 0.9, v.z)
+      const a = this.menuAngle + v.psi
+      cam.position.set(target.x + Math.sin(a) * r, v.y + 1.4 + Math.sin(this.menuAngle * 0.7) * 0.4, target.z + Math.cos(a) * r)
+      cam.lookAt(target)
+      cam.fov = damp(cam.fov, 40, 4, dt)
+      const vw = window.innerWidth,
+        vh = window.innerHeight
+      if (vw > 900) cam.setViewOffset(vw, vh, -vw * 0.3, 0, vw, vh)
+      else cam.setViewOffset(vw, vh, 0, vh * 0.12, vw, vh)
+      cam.updateProjectionMatrix()
+      return
+    }
+    if (cam.view) cam.clearViewOffset()
+    if (mode === 'pause') return
+    if (this.onFoot) {
+      this.footCamera(dt)
+      return
+    }
+    const drvBody = this.player.occupants?.getObjectByName('driver')
+    if (drvBody) drvBody.visible = this.camMode !== 1
+    this.player.model.cockpit.arms.visible = this.camMode === 1
+    {
+      const inside = this.camMode === 1 && !this.onFoot
+      const pm = this.player.model.paintMat
+      for (const sd of this.player.model.body.children) if (sd.name === 'mirror') sd.visible = !inside
+      pm.envMapIntensity = inside ? 0.12 : 1
+      pm.clearcoat = inside ? 0.1 : 1
+    }
+    // direction the camera wants to sit behind: blend heading with travel direction
+    const vdx = v.vx,
+      vdz = v.vz
+    const fwd = new THREE.Vector3(Math.sin(v.psi), 0, Math.cos(v.psi))
+    if (v.speed > 4) {
+      const vel = new THREE.Vector3(vdx, 0, vdz).normalize()
+      fwd.lerp(vel, clamp(v.speed / 40, 0, 0.45)).normalize()
+    }
+    this.camDir.lerp(fwd, 1 - Math.exp(-4.2 * dt)).normalize()
+    this.orbitIdle += dt
+    if (!this.dragging && this.orbitIdle > 1.8) {
+      this.orbit = damp(this.orbit, 0, 2.5, dt)
+      this.orbitPitch = damp(this.orbitPitch, 0, 2.5, dt)
+    }
+    const back = this.lookBack ? Math.PI : 0
+    const yaw = Math.atan2(this.camDir.x, this.camDir.z) + this.orbit + back
+    let fovTarget = this.settings.fov + clamp(spk * 0.09, 0, 14) + this.fovBoost
+    const L = v.spec.length
+    this.shake = Math.max(0, this.shake - dt * 2.4)
+    const sh = this.shake * this.shake * this.suspK
+    if (this.camMode === 1) {
+      // interior view from the driver's eyes; follows body pitch and roll
+      v.group.updateMatrixWorld(true)
+      const eye = v.model.cockpit.eye.clone()
+      v.group.localToWorld(eye)
+      cam.position.copy(eye)
+      const q = v.group.getWorldQuaternion(new THREE.Quaternion())
+      const yawL = this.orbit + back
+      const dir = new THREE.Vector3(Math.sin(yawL), -0.05 - this.orbitPitch * 0.5, Math.cos(yawL)).normalize().applyQuaternion(q)
+      cam.up.set(0, 1, 0).applyQuaternion(q)
+      cam.lookAt(eye.clone().add(dir))
+      fovTarget += 8
+    } else {
+      const dist = (this.camMode === 2 ? 15 : 7.4 + L * 0.5) + clamp(spk * 0.012, 0, 2.5)
+      const height = (this.camMode === 2 ? 7 : 2.5) + v.spec.height * 0.6 + this.orbitPitch * dist * 0.8
+      let target = new THREE.Vector3(v.x - Math.sin(yaw) * dist, v.y + height, v.z - Math.cos(yaw) * dist)
+      // pull the camera in front of walls
+      for (let k = 0; k < 6; k++) {
+        if (!this.ctx.buildings.insideAny(target.x, target.z, 0.6) && this.ctx.hf.at(target.x, target.z) + 0.7 < target.y) break
+        target = target.lerp(new THREE.Vector3(v.x, v.y + height, v.z), 0.22)
+      }
+      const gh = this.ctx.hf.at(target.x, target.z) + 1.0
+      if (target.y < gh) target.y = gh
+      this.camPos.lerp(target, 1 - Math.exp(-(this.camMode === 2 ? 5 : 9) * dt))
+      cam.position.copy(this.camPos)
+      if (sh > 0) cam.position.add(new THREE.Vector3((Math.random() - 0.5) * sh * 0.5, (Math.random() - 0.5) * sh * 0.5, (Math.random() - 0.5) * sh * 0.5))
+      const lookAt = new THREE.Vector3(v.x, v.y + 1.1 + v.spec.height * 0.3, v.z).addScaledVector(new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)), this.lookBack ? -3 : 4.5)
+      cam.up.set(0, 1, 0)
+      cam.lookAt(lookAt)
+      cam.rotateZ(-clamp(v.omega * v.speedF * 0.0007, -0.06, 0.06))
+    }
+    cam.fov = damp(cam.fov, fovTarget, 5, dt)
+    cam.updateProjectionMatrix()
+    // audio listener-ish
+    this.audio.update(
+      {
+        rpm: v.rpm,
+        throttle: v.throttleSmooth,
+        speed: v.speed,
+        slip: v.slip,
+        rain: this.sky.rain,
+        note: v.spec.engineNote,
+        offroad: v.offroad,
+        sirenGain: this.heat > 0 ? clamp(1 - this.sirenT / 260, 0, 1) : 0,
+        radio: this.station,
+        engineOn: v.fuel > 0 && !v.dead && v.hp > 0,
+        scrape: 0,
+      },
+      dt,
+    )
+  }
+
+  private fillHud() {
+    const v = this.player
+    const h = this.hud
+    h.speedKmh = Math.round(v.speed * 3.6)
+    h.gear = v.gear === 0 ? 'R' : v.speed < 0.5 && v.controls.throttle < 0.05 ? 'N' : String(v.gear)
+    h.rpm01 = clamp((v.rpm - 800) / (v.spec.redline - 800), 0, 1)
+    h.fuel01 = clamp(v.fuel / v.spec.tank, 0, 1)
+    h.hp01 = clamp(v.hp / 100, 0, 1)
+    h.hour = this.sky.hour
+    h.rain = this.sky.rain
+    h.road = this.roadName
+    h.money = Math.round(this.money)
+    h.stars = Math.floor(this.heat)
+    h.evade = this.evade / 9
+    h.mission = this.mission ? { name: this.mission.name, dist: Math.hypot(this.mission.x - v.x, this.mission.z - v.z), time: this.mission.time, reward: this.mission.reward } : null
+    h.waypointDist = this.waypoint ? Math.hypot(this.waypoint.x - v.x, this.waypoint.z - v.z) : 0
+    h.heading = v.psi
+    h.altitude = Math.round(this.ctx.hf.at(v.x, v.z))
+    h.lights = this.sky.night > 0.25 || this.lightsOn
+    h.photoCredit = this.world.facades.shown > 0
+    h.radio = STATIONS[this.station]
+    h.carName = v.spec.name
+    if (this.servicePrompt) {
+      const cost = Math.round((v.spec.tank - v.fuel) * 46 + (100 - v.hp) * 5)
+      h.prompt = cost >= 5 ? `[F] Yakıt + onarım · ₺${cost}` : ''
+    } else if (v.fuel > 0) h.prompt = ''
+    h.foot = this.onFoot
+    const cb = this.combat,
+      wp = cb.weapon
+    h.hero = this.onFoot ? { hp: Math.ceil(cb.hp), armor: Math.ceil(cb.armor), weapon: wp.n, id: wp.id, clip: cb.clip[wp.id] ?? 0, ammo: cb.ammo[wp.id] ?? 0, melee: !wp.clip, reloading: cb.reloadT > 0, aim: cb.aiming || (this.locked && wp.clip > 0), hit: cb.hitMark > 0, lock: this.locked || this.noLock || this.touchActive } : null
+    h.boost = Math.ceil(this.boost)
+    if (this.onFoot) {
+      const sh = this.shopOpen || this.inHome || this.inShop ? null : this.nearShop()
+      const hr = this.peds.hero
+      const steal = this.shopOpen || this.inHome || this.inShop ? null : this.stealTarget()
+      const talker = this.shopOpen ? null : this.peds.nearestTalker(hr.x, hr.z, 2.7)
+      const lt = this.nearLoot()
+      const hd = this.inHome || this.inShop ? null : this.nearHouseDoor()
+      h.prompt = this.hud.sleeping ? '' : this.pick ? '[E] Pimi oturt' : this.job ? (lt ? `[E] ${lt.n} · al` : this.nearLeave() ? '[E] Sessizce çık' : 'Eşyaları topla · koşma, ses yapma') : this.inShop ? (this.shopOpen ? '' : this.nearCounter() ? (this.mallCounter() ? `[E] ${this.mallCounter()!.brand.n} · ${this.mallCounter()!.brand.role} ile alışveriş` : `[E] ${this.inShop.npc.role} ile alışveriş`) : this.nearShopDoor() ? '[E] Dışarı çık' : (this.inShop.kind === 'mall' ? 'Mağazalara gir, tezgâha yaklaş: alışveriş · çıkış kapısına yaklaş: çık' : 'Tezgâha yaklaş: alışveriş · kapıya yaklaş: çık')) : this.inHome ? (this.nearBed() ? '[E] Uyu · sabaha kadar' : this.nearLeave() ? '[E] Evden çık' : 'Yatağa yaklaş: uyu · kapıya yaklaş: çık') : this.nearHomeDoor() ? '[E] Evime gir · Kaya Apartmanı' : !this.shopOpen && !sh && this.nearCar() ? '[E] Araca bin' : !this.shopOpen && !sh && steal ? (steal.own ? `[E] ${steal.own.spec.name} · araca bin` : `[E] ${steal.kerb ? SPECS[steal.kerb.spec].name : steal.ai!.v.spec.name} · aracı çal`) : this.nearBusStop() && !this.shopOpen ? '[E] Otobüse bin · ₺5 · ' + this.nearBusStop()!.n : this.shopOpen ? '' : sh ? (sh.kind === 'mall' || sh.kind === 'fan' ? `[E] ${sh.n} · içeri gir` : `[E] ${sh.n} · ${sh.npc.role} ile konuş`) : hd && !talker && !this.nearCar() ? (hd.robbed ? 'Bu ev boşaltılmış' : '[E] Kilidi zorla · ev soy') : talker ? `[E] ${talker.name ?? 'Yayayla'} ile konuş` : this.nearCar() ? '[E] Araca bin' : !h.hero!.lock ? 'Nişan ve dövüş için ekrana tıkla' : ''
+    }
+    else if (v.speed < 3 && !h.prompt && h.mode === 'play') h.prompt = '[E] Araçtan çık'
+    h.mode = this.hud.mode
+  }
+
+  // ---------- map API for the UI ----------
+  drawMini(ctx: CanvasRenderingContext2D, w: number, h: number) {
+    if (!this.map) return
+    const v = this.player
+    this.map.drawMini(ctx, w, h, v.x, v.z, v.psi, 360 + v.speed * 4, this.markers())
+  }
+  drawFull(ctx: CanvasRenderingContext2D, w: number, h: number, view: { cx: number; cz: number; scale: number }) {
+    const v = this.player
+    this.map.drawFull(ctx, w, h, v.x, v.z, v.psi, this.markers(), view)
+  }
+  markers(): MapMarkers {
+    const target = this.mission ?? null
+    return {
+      gps: this.gps,
+      mission: target,
+      guns: this.world.shops.filter((s) => s.id >= 210000 && s.id < 210100).map((s) => ({ x: s.x, z: s.z })),
+      garages: this.world.shops.filter((s) => s.kind === 'garage').map((s) => ({ x: s.x, z: s.z })),
+      pins: this.mapPins(),
+      home: this.world.home ? { x: this.world.home.doorX, z: this.world.home.doorZ } : null,
+      waypoint: this.waypoint,
+      filters: this.mapFilters,
+      selected: this.mapSelected,
+      turns: this.steps.filter((q) => q.dir !== 'E').map((q) => ({ x: q.x, z: q.z })),
+      police: this.traffic?.police.map((p) => ({ x: p.v.x, z: p.v.z })),
+    }
+  }
+  private pinList: NonNullable<MapMarkers['pins']> = []
+  private mapPins() {
+    if (!this.pinList.length)
+      this.pinList = [
+        ...this.world.shops.filter((s) => s.kind === 'mall').map((s) => ({ x: s.x, z: s.z, ch: 'A', col: '#7a4fd0', label: s.n })),
+        ...this.world.shops.filter((s) => s.kind === 'fan').map((s) => ({ x: s.x, z: s.z, ch: '23', col: '#6d1429', label: 'Elazığspor Store' })),
+        ...this.world.shops.filter((s) => s.kind === 'fence').map((s) => ({ x: s.x, z: s.z, ch: 'E', col: '#5a5044', label: s.n })),
+        ...this.world.plazas.filter((p) => this.world.shops.some((s) => s.kind === 'vendor' && Math.hypot(s.x - p.x, s.z - p.z) < p.r + 4)).map((p) => ({ x: p.x, z: p.z, ch: 'Y', col: '#c4742a', label: 'Yöresel lezzetler' })),
+      ]
+    return this.thief ? [...this.pinList, { x: this.thief.at.x, z: this.thief.at.z, ch: '!', col: '#e0281e', label: 'Hırsız' }] : this.pinList
+  }
+  playerPos() {
+    return { x: this.player.x, z: this.player.z }
+  }
+
+  dispose() {
+    this.disposed = true
+    cancelAnimationFrame(this.raf)
+    window.removeEventListener('keydown', this.onKey)
+    window.removeEventListener('keyup', this.onKeyUp)
+    window.removeEventListener('resize', this.onResize)
+    window.removeEventListener('pointermove', this.onPointerMove)
+    window.removeEventListener('pointerup', this.onPointerUp)
+    window.removeEventListener('wheel', this.onWheel)
+    document.removeEventListener('pointerlockchange', this.onLock)
+    this.renderer.dispose()
+  }
+}

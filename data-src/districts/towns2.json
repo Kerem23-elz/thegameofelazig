@@ -1,0 +1,97 @@
+{
+  "version": 0.6,
+  "generator": "Overpass API via overpass-rust v.0.3.6",
+  "osm3s": {
+    "timestamp_osm_base": "2026-12-25T20:11:21Z",
+    "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+  },
+  "elements": [
+
+{
+  "type": "node",
+  "id": 135231669,
+  "lat": 38.7189254,
+  "lon": 39.8659125,
+  "tags": {
+    "name": "Kovancılar",
+    "name:ckb": "قۆوانجیان",
+    "name:fa": "کوانجیلار",
+    "name:ku": "Qowanciyan",
+    "name:ota": "قوانجيل",
+    "name:ru": "Кованджылар",
+    "name:sr": "Кованџилар",
+    "name:zh": "科萬哲拉爾",
+    "name:zza": "Qowanciyan",
+    "place": "town",
+    "population": "39305",
+    "wikidata": "Q1003954",
+    "wikimedia_commons": "Category:Kovancılar",
+    "wikipedia": "tr:Kovancılar"
+  }
+},
+{
+  "type": "node",
+  "id": 135276429,
+  "lat": 38.9564458,
+  "lon": 40.0380269,
+  "tags": {
+    "name": "Karakoçan",
+    "name:ckb": "دەپ",
+    "name:fa": "قراقوچان",
+    "name:hy": "Օխու",
+    "name:ku": "Dep",
+    "name:ota": "تپه",
+    "name:ru": "Каракочан",
+    "name:sr": "Каракочан",
+    "name:zh": "卡拉考昌",
+    "name:zza": "Depe",
+    "old_name": "Tepe",
+    "place": "town",
+    "population": "27923",
+    "website": "https://karakocan.gov.tr/",
+    "wikidata": "Q990305",
+    "wikimedia_commons": "Category:Karakoçan",
+    "wikipedia": "tr:Karakoçan"
+  }
+},
+{
+  "type": "node",
+  "id": 303262760,
+  "lat": 38.5634309,
+  "lon": 40.1345040,
+  "tags": {
+    "alt_name:ckb": "مییاران؛میرڤان؛مێرون",
+    "name": "Arıcak",
+    "name:ckb": "قەرەباخان",
+    "name:fa": "آریجاک",
+    "name:hy": "Միրավան",
+    "name:ku": "Qerebaxan",
+    "name:ota": "قره بکان",
+    "name:ru": "Арыджак",
+    "name:sr": "Ариџак",
+    "name:uk": "Ариджак",
+    "name:zza": "Mêrun",
+    "place": "town",
+    "population": "17028",
+    "population:date": "2018",
+    "wikidata": "Q719227",
+    "wikimedia_commons": "Category:Arıcak",
+    "wikipedia": "tr:Arıcak"
+  }
+},
+{
+  "type": "node",
+  "id": 1491599438,
+  "lat": 39.0369044,
+  "lon": 40.1024585,
+  "tags": {
+    "name": "Karakoçan",
+    "name:hy": "Թեփե",
+    "place": "village",
+    "wikidata": "Q10777152",
+    "wikipedia": "tr:Karakoçan, Karakoçan"
+  }
+}
+
+  ]
+}

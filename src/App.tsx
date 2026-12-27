@@ -1,0 +1,83 @@
+import { useEffect, useRef, useState } from 'react'
+import { Game, type Hud } from './game/engine'
+import { HudView } from './ui/Hud'
+import { FullMap, Loading, Menu, Pause } from './ui/Screens'
+import { Phone } from './ui/Phone'
+import { TouchControls, isTouchDevice } from './ui/Touch'
+
+export default function App() {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const [game, setGame] = useState<Game | null>(null)
+  const [hud, setHud] = useState<Hud | null>(null)
+  const [map, setMap] = useState(false)
+  const [phone, setPhone] = useState(false)
+  const touch = isTouchDevice()
+  const [, setPortrait] = useState(false)
+  useEffect(() => {
+    if (!touch) return
+    const f = () => {
+      const p = window.innerHeight > window.innerWidth
+      setPortrait(p)
+      document.documentElement.classList.toggle('portrait', p)
+    }
+    f()
+    window.addEventListener('resize', f)
+    window.addEventListener('orientationchange', f)
+    return () => {
+      window.removeEventListener('resize', f)
+      window.removeEventListener('orientationchange', f)
+      document.documentElement.classList.remove('portrait')
+    }
+  }, [touch])
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    const g = new Game(canvas.current!)
+    setGame(g)
+    const off = g.subscribe(() => setHud({ ...g.hud }))
+    g.load().catch((e) => {
+      console.error(e)
+      setError(String(e?.stack ?? e))
+    })
+    ;(window as unknown as { game: Game }).game = g
+    return () => {
+      off()
+      g.dispose()
+    }
+  }, [])
+
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (e.code === 'KeyM' && game?.hud.mode === 'play' && !map) setMap(true)
+      if (e.code === 'KeyK' && game?.hud.mode === 'play' && !phone) setPhone(true)
+    }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [game, map, phone])
+
+  const overlay = map || phone
+  useEffect(() => {
+    if (!game) return
+    if (overlay) game.setPaused(true)
+    else if (game.hud.mode === 'pause' && !hud?.overlay) game.setPaused(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [overlay])
+
+  return (
+    <>
+      <canvas ref={canvas} className="stage" />
+      {hud && game && (
+        <>
+          {hud.mode === 'loading' && <Loading hud={hud} />}
+          {hud.mode === 'menu' && <Menu game={game} hud={hud} />}
+          {(hud.mode === 'play' || hud.mode === 'pause') && <HudView game={game} hud={hud} />}
+          {hud.mode === 'play' && touch && <TouchControls game={game} foot={hud.foot} onMap={() => setMap(true)} onPhone={() => setPhone(true)} />}
+          {hud.mode === 'pause' && !overlay && <Pause game={game} hud={hud} />}
+          {phone && <Phone game={game} hud={hud} onClose={() => setPhone(false)} />}
+          {map && <FullMap game={game} onClose={() => setMap(false)} />}
+        </>
+      )}
+      {error && <pre className="error">{error}</pre>}
+    </>
+  )
+}

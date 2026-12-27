@@ -1,0 +1,149 @@
+[
+ {
+  "n": "Harput Kalesi",
+  "kind": "castle",
+  "lat": 38.7034503,
+  "lon": 39.257224,
+  "disp": "Harput Kalesi, Ahmet Kabaklı Sk., Harput, Elâzığ Merkez, Elâzığ, Doğu Anadolu Bö"
+ },
+ {
+  "n": "Harput Ulu Camii",
+  "kind": "mosque_old",
+  "lat": 38.7060765,
+  "lon": 39.255221,
+  "disp": "Harput Ulu Camii, Ahmet Kabaklı Sk., Harput, Elâzığ Merkez, Elâzığ, Doğu Anadolu"
+ },
+ {
+  "n": "Sara Hatun Camii",
+  "kind": "mosque_old",
+  "lat": 38.7046129,
+  "lon": 39.253022,
+  "disp": "Sara Hatun Camii, Ahmet Kabaklı Sk., Harput, Elâzığ Merkez, Elâzığ, Doğu Anadolu"
+ },
+ {
+  "n": "Arap Baba Türbesi",
+  "kind": "tomb",
+  "lat": 38.7037304,
+  "lon": 39.2524775,
+  "disp": "Arap Baba Mescidi ve Türbesi, Ahmet Kabaklı Sk., Harput, Elâzığ Merkez, Elâzığ, "
+ },
+ {
+  "n": "Meryem Ana Kilisesi Harput",
+  "kind": "church",
+  "lat": 38.703226,
+  "lon": 39.2586884,
+  "disp": "Meryem Ana Kilisesi, Ahmet Kabaklı Bulvarı, Harput, Elâzığ Merkez, Elâzığ, Doğu "
+ },
+ {
+  "n": "Elazığ Arkeoloji ve Etnografya Müzesi",
+  "kind": "museum",
+  "lat": 38.673016,
+  "lon": 39.1901132,
+  "disp": "Elazığ Arkeoloji ve Etnografya Müzesi, Elazığ-Keban yolu, Üniversite Mahallesi, "
+ },
+ {
+  "n": "Şefik Gül Kültür Evi",
+  "kind": "house_old",
+  "lat": 38.7062573,
+  "lon": 39.254333,
+  "disp": "Şefik gül kültür evi, Ahmet Kabaklı Sk., Harput, Elâzığ Merkez, Elâzığ, Doğu Ana"
+ },
+ {
+  "n": "Elazığ Valiliği",
+  "kind": "gov",
+  "lat": 38.674315,
+  "lon": 39.2235361,
+  "disp": "Elâzığ Valiliği, Gazi Caddesi, Çarşı Mahallesi, Elâzığ Merkez, Elâzığ, Doğu Anad"
+ },
+ {
+  "n": "Elazığ Belediyesi",
+  "kind": "gov",
+  "lat": 38.6681628,
+  "lon": 39.1808301,
+  "disp": "Elazığ Belediyesi, Malatya Caddesi, Cumhuriyet Mahallesi, Elâzığ Merkez, Elâzığ,"
+ },
+ {
+  "n": "Fırat Üniversitesi Hastanesi",
+  "kind": "hospital",
+  "lat": 38.6818988,
+  "lon": 39.2052855,
+  "disp": "Fırat Üniversitesi Hastanesi, Prof. Dr. Necmettin Erbakan Bulvarı, Üniversite Ma"
+ },
+ {
+  "n": "Fethi Sekin Şehir Hastanesi",
+  "kind": "hospital",
+  "lat": 38.6889317,
+  "lon": 39.2713715,
+  "disp": "Elazığ Fethi Sekin Şehir Hastanesi, Kapalı Otopark Girişi, Ulu Kent Mah., Elâzığ"
+ },
+ {
+  "n": "Elazığ Atatürk Stadyumu",
+  "kind": "stadium",
+  "lat": 38.6699021,
+  "lon": 39.1978188,
+  "disp": "Atatürk Stadyumu Arkası, Atatürk Bulvarı, Üniversite Mahallesi, Elâzığ Merkez, E"
+ },
+ {
+  "n": "Elazığ Garı",
+  "kind": "station",
+  "lat": 38.6651143,
+  "lon": 39.2227746,
+  "disp": "Elazığ Garı, Atatürk Bulvarı, Sarayatik Mahallesi, Elâzığ Merkez, Elâzığ, Doğu A"
+ },
+ {
+  "n": "Elazığ Orduevi",
+  "kind": "gov",
+  "lat": 38.6727531,
+  "lon": 39.2315839,
+  "disp": "Elazığ Orduevi, Mustafa Paşa Mahallesi, Elâzığ Merkez, Elâzığ, Doğu Anadolu Bölg"
+ },
+ {
+  "n": "Atatürk Kültür Merkezi Elazığ",
+  "kind": "culture",
+  "lat": 38.6742263,
+  "lon": 39.1898353,
+  "disp": "Atatürk Kültür Merkezi, Elazığ-Keban yolu, Üniversite Mahallesi, Çaydaçıra Mahal"
+ },
+ {
+  "n": "Elazığ Ulu Camii",
+  "kind": "mosque_big",
+  "lat": 38.7060765,
+  "lon": 39.255221,
+  "disp": "Harput Ulu Camii, Ahmet Kabaklı Sk., Harput, Elâzığ Merkez, Elâzığ, Doğu Anadolu"
+ },
+ {
+  "n": "Elazığ Çarşı Camii",
+  "kind": "mosque_big",
+  "lat": 38.6749931,
+  "lon": 39.22396,
+  "disp": "İzzet Paşa Camii, Gazi Caddesi, İzzet Paşa Mahallesi, Elâzığ Merkez, Elâzığ, Doğ"
+ },
+ {
+  "n": "Elazığ Kültür Parkı",
+  "kind": "gate",
+  "lat": 38.6714108,
+  "lon": 39.2039722,
+  "disp": "Elazığ Kültür Parkı, Üniversite Mahallesi, Elâzığ Merkez, Elâzığ, Doğu Anadolu B"
+ },
+ {
+  "n": "Gazi Caddesi Elazığ",
+  "kind": "monument",
+  "lat": 38.674259,
+  "lon": 39.2049296,
+  "disp": "Gazi Caddesi, Üniversite Mahallesi, Elâzığ Merkez, Elâzığ, Doğu Anadolu Bölgesi,"
+ },
+ {
+  "n": "Elazığ Lisesi",
+  "kind": "school",
+  "lat": 38.6840296,
+  "lon": 39.2714385,
+  "disp": "75. Yıl Anadolu Lisesi, İstiklal Caddesi, Doğu Kent Mah., Elâzığ Merkez, Elâzığ,"
+ },
+ {
+  "n": "Elazığ Anadolu Lisesi",
+  "kind": "school",
+  "lat": 38.6828424,
+  "lon": 39.2242132,
+  "disp": "Elazığ Anadolu Lisesi, İnönü Caddesi, Rızaiye Mahallesi, Elâzığ Merkez, Elâzığ, "
+ }
+]

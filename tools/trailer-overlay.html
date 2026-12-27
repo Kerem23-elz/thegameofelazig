@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>The Game Of Elazığ — Trailer Overlay</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Syncopate:wght@400;700&family=Syne:wght@600;800&family=JetBrains+Mono:wght@300;400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="trailer-overlay.css">
+</head>
+<body class="demo-bg">
+
+<div id="ui">
+  <button id="bReplay">TEKRAR</button>
+  <button id="bBg">ARKA PLAN (B)</button>
+  <button id="bPause">DURAKLAT (SPACE)</button>
+</div>
+
+<div id="stage">
+
+  <!-- SAHNE 1 -->
+  <section class="scene" id="s1">
+    <span class="mask"><span class="in kicker"><b>Elazığ</b> · 1386 m</span></span>
+    <span class="mask"><span class="in title">Harput Kalesi</span></span>
+    <span class="mask"><span class="in sub">Artuklu mirası</span></span>
+    <i class="hair"></i>
+  </section>
+
+  <!-- SAHNE 2 -->
+  <section class="scene" id="s2">
+    <span class="mask"><span class="in kicker"><b>Gerçek</b> yollar</span></span>
+    <span class="mask"><span class="in title">Binlerce bina</span></span>
+    <span class="mask"><span class="in sub">OpenStreetMap ile birebir</span></span>
+    <i class="hair"></i>
+  </section>
+
+  <!-- SAHNE 3 -->
+  <section class="scene" id="s3">
+    <span class="mask"><span class="in kicker"><b>15</b> araç · <b>18</b> modifiye</span></span>
+    <span class="mask"><span class="in title">Senin garajın</span></span>
+    <span class="mask"><span class="in sub">Satın al · modifiye et · sür</span></span>
+    <i class="hair"></i>
+  </section>
+
+  <!-- HARİTA ARASI -->
+  <section id="mapscene">
+    <div class="veil"></div>
+    <div class="mtitle">
+      <span class="mask"><span class="in kicker"><b>11</b> yerleşim</span></span>
+      <span class="mask"><span class="in title sm">Tek harita</span></span>
+    </div>
+    <svg viewBox="0 0 1100 620" aria-hidden="true">
+      <g id="links"></g>
+      <g id="roads"></g>
+      <g id="nodes"></g>
+    </svg>
+    <div class="stats">
+      <div class="stat"><div class="n" data-to="11">0</div><div class="t">Yerleşim</div><i></i></div>
+      <div class="stat"><div class="n" data-to="10900">0</div><div class="t">Bina</div><i></i></div>
+      <div class="stat"><div class="n" data-to="110">0</div><div class="t">Özel yapıt</div><i></i></div>
+      <div class="stat"><div class="n" data-to="15">0</div><div class="t">Araç</div><i></i></div>
+    </div>
+  </section>
+
+  <!-- İLÇE SAHNESİ (metin zamanla değişir) -->
+  <section class="scene" id="sd">
+    <span class="mask"><span class="in kicker" id="sdK"></span></span>
+    <span class="mask"><span class="in title sm" id="sdT"></span></span>
+    <i class="hair"></i>
+  </section>
+
+  <!-- KAPANIŞ -->
+  <section class="scene" id="s4">
+    <span class="mask"><span class="in kicker">Gakgoşlar diyarı</span></span>
+    <span class="mask"><span class="in title" style="font-size:92px">The Game of</span></span>
+    <span class="mask"><span class="in title" style="font-size:132px;letter-spacing:.1em">Elazığ</span></span>
+    <span class="mask"><span class="in sub">Tarayıcıda ücretsiz oyna</span></span>
+    <i class="hair"></i>
+  </section>
+
+  <!-- ALT KÖŞE TELEMETRİ -->
+  <div class="tele l" id="teleL">
+    <span class="line"></span>
+    <div class="row"><span class="k" id="tlA">Konum</span><span id="tlB">38.6748° N · 39.2225° E</span></div>
+  </div>
+  <div class="tele r" id="teleR">
+    <span class="line"></span>
+    <div class="row"><span class="k" id="trA">Rakım</span><span id="trB">1.386 m</span></div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<script>
+(() => {
+  // cubic-bezier(0.16, 1, 0.3, 1) ≈ GSAP expo.out
+
+  // --- ölçek
+  const stage = document.getElementById('stage')
+  const fit = () => stage.style.setProperty('--s', Math.min(innerWidth / 1920, innerHeight / 1080))
+  addEventListener('resize', fit); fit()
+
+  // --- harita verisi (stilize, ince çizgi)
+  const NS = 'http://www.w3.org/2000/svg'
+  const mk = (n, a) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); return e }
+  const pts = [
+    ['ELAZIĞ', 470, 300, 1], ['KEBAN', 250, 190], ['BASKİL', 270, 400], ['AĞIN', 130, 110],
+    ['SİVRİCE', 450, 500], ['MADEN', 620, 470], ['KOVANCILAR', 690, 270], ['PALU', 800, 200],
+    ['ALACAKAYA', 720, 380], ['KARAKOÇAN', 860, 300], ['ARICAK', 900, 430]
+  ]
+  const links = [[0,1],[0,2],[1,3],[0,4],[4,5],[0,6],[6,7],[6,8],[6,9],[9,10],[5,8]]
+  const gL = document.getElementById('links'), gR = document.getElementById('roads'), gN = document.getElementById('nodes')
+  const linkEls = links.map(([a, b]) => {
+    const A = pts[a], B = pts[b], mx = (A[1] + B[1]) / 2 + (A[2] - B[2]) * 0.08, my = (A[2] + B[2]) / 2 + (B[1] - A[1]) * 0.08
+    const p = mk('path', { class: 'link', d: `M${A[1]} ${A[2]} Q${mx} ${my} ${B[1]} ${B[2]}` }); gL.appendChild(p); return p
+  })
+  // her yerleşimin etrafında ince "yol" ağı
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const roadEls = []
+  pts.forEach(([n, x, y, big]) => {
+    const R = big ? 78 : 34, count = big ? 16 : 7
+    for (let i = 0; i < count; i++) {
+      const a0 = rnd() * 6.28, r0 = rnd() * R * 0.5, r1 = R * (0.55 + rnd() * 0.45), a1 = a0 + (rnd() - 0.5) * 1.1
+      const p = mk('path', { class: 'road', d: `M${x + Math.cos(a0) * r0} ${y + Math.sin(a0) * r0} L${x + Math.cos(a1) * r1} ${y + Math.sin(a1) * r1}`, opacity: 0.55 })
+      gR.appendChild(p); roadEls.push(p)
+    }
+    const ring = mk('circle', { class: 'ring', cx: x, cy: y, r: R, opacity: 0.35 }); gR.appendChild(ring); roadEls.push(ring)
+  })
+  const nodeEls = pts.map(([n, x, y, big]) => {
+    const g = mk('g', { opacity: 0 }); g.appendChild(mk('circle', { class: 'node', cx: x, cy: y, r: big ? 4 : 3 }))
+    const t = mk('text', { class: 'lbl' + (big ? ' main' : ''), x: x + 14, y: y - 12 }); t.textContent = n; g.appendChild(t); gN.appendChild(g); return g
+  })
+  const len = (p) => p.getTotalLength ? p.getTotalLength() : 100
+  ;[...linkEls, ...roadEls].forEach((p) => { const l = len(p); p.style.strokeDasharray = l; p.style.strokeDashoffset = l })
+
+  // --- yardımcılar
+  const $ = (s, r = document) => r.querySelector(s)
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)]
+
+  // Maskeli giriş: yazı görünmez çizgiden yukarı çıkar + harf aralığı hafifçe açılır
+  function reveal(tl, el, at, { ls = 0.04, dur = 1.1, from = 0 } = {}) {
+    // the first reveal already shrinks the inline value, so remember the stylesheet's own spacing
+    const base = (el._ls ??= parseFloat(getComputedStyle(el).letterSpacing) || 0)
+    tl.fromTo(el, { clipPath: 'inset(100% 0 0 0)', y: 28, letterSpacing: base - ls * parseFloat(getComputedStyle(el).fontSize) + 'px' },
+      { clipPath: 'inset(-20% -20% -20% -20%)', y: 0, letterSpacing: base + 'px', duration: dur, ease: 'expo.out' }, at)
+  }
+  function hide(tl, el, at) {
+    tl.to(el, { clipPath: 'inset(0 0 100% 0)', y: -18, duration: 0.55, ease: 'power3.inOut' }, at)
+  }
+  function scene(tl, id, t0, hold) {
+    const s = $('#' + id), ins = $$('.in', s), hair = $('.hair', s)
+    tl.set(s, { visibility: 'visible' }, t0)
+    ins.forEach((el, i) => reveal(tl, el, t0 + i * 0.12, { ls: el.classList.contains('title') ? 0.06 : 0.03 }))
+    tl.to(hair, { scaleX: 1, duration: 1.0, ease: 'expo.out' }, t0 + 0.45)
+    const out = t0 + hold
+    ins.forEach((el, i) => hide(tl, el, out + i * 0.06))
+    tl.to(hair, { scaleX: 0, transformOrigin: 'right center', duration: 0.5, ease: 'power3.inOut' }, out)
+    tl.set(s, { visibility: 'hidden' }, out + 0.8)
+  }
+  function tele(tl, t0, hold, a, b, c, d) {
+    const L = $('#teleL'), R = $('#teleR')
+    tl.set(L, { opacity: 1 }, t0).set(R, { opacity: 1 }, t0)
+    tl.call(() => { $('#tlA').textContent = a[0]; $('#tlB').textContent = a[1]; $('#trA').textContent = b[0]; $('#trB').textContent = b[1] }, null, t0)
+    tl.to([$('.line', L), $('.line', R)], { scaleX: 1, duration: 1.1, ease: 'expo.out' }, t0)
+    tl.to($$('.row span', L).concat($$('.row span', R)), { clipPath: 'inset(-20% -20% -20% -20%)', duration: 0.9, ease: 'expo.out', stagger: 0.06 }, t0 + 0.25)
+    const out = t0 + hold
+    tl.to($$('.row span', L).concat($$('.row span', R)), { clipPath: 'inset(0 0 100% 0)', duration: 0.45, ease: 'power3.inOut' }, out)
+    tl.to([$('.line', L), $('.line', R)], { scaleX: 0, duration: 0.5, ease: 'power3.inOut' }, out + 0.05)
+  }
+
+  // --- ana zaman çizelgesi
+  const tl = gsap.timeline({ paused: true })
+  // 0–6.5 s: Harput Kalesi
+  scene(tl, 's1', 0.8, 4.4); tele(tl, 0.6, 5.2, ['Konum', '38.6748° N · 39.2225° E'], ['Rakım', '1.386 m'])
+  // 6.5–11.5 s: gerçek yollar
+  scene(tl, 's2', 12.5, 3.6); tele(tl, 12.3, 4.2, ['Harita', 'OpenStreetMap'], ['Bina', '10.900+'])
+  // 11.5–16 s: garaj
+  scene(tl, 's3', 22.4, 3.8); tele(tl, 22.2, 4.2, ['Garaj', '15 araç'], ['Parça', '18 modifiye'])
+
+  // 16.5–23 s: harita arası
+  const ms = $('#mapscene'), INS = 18, T0 = 42.9 + INS
+  tl.set(ms, { visibility: 'visible' }, T0)
+  tl.to($('.veil', ms), { opacity: 1, duration: 0.9, ease: 'power2.out' }, T0)
+  $$('.in', $('.mtitle', ms)).forEach((el, i) => reveal(tl, el, T0 + 0.35 + i * 0.12, { ls: 0.04 }))
+  tl.to(roadEls, { strokeDashoffset: 0, duration: 1.4, ease: 'power2.out', stagger: { each: 0.012, from: 'center' } }, T0 + 0.5)
+  nodeEls.forEach((n, i) => tl.to(n, { opacity: 1, duration: 0.6, ease: 'power2.out' }, T0 + 0.8 + i * 0.16))
+  linkEls.forEach((l, i) => tl.to(l, { strokeDashoffset: 0, duration: 1.0, ease: 'power2.inOut' }, T0 + 1.4 + i * 0.13))
+  $$('.stat', ms).forEach((st, i) => {
+    const n = $('.n', st), to = +n.dataset.to, o = { v: 0 }
+    tl.to(o, { v: to, duration: 1.4, ease: 'expo.out', onUpdate: () => (n.textContent = Math.round(o.v).toLocaleString('tr-TR')) }, T0 + 1.8 + i * 0.15)
+    tl.to($('i', st), { scaleX: 1, duration: 0.9, ease: 'expo.out' }, T0 + 2.2 + i * 0.15)
+  })
+  const MO = T0 + 4.4
+  tl.to([$('.veil', ms), ms.querySelector('svg'), $('.stats', ms), $('.mtitle', ms)], { opacity: 0, duration: 0.7, ease: 'power2.inOut' }, MO)
+  tl.set(ms, { visibility: 'hidden' }, MO + 0.8)
+
+  // 24–32 s: kapanış
+  scene(tl, 's4', 57.6 + INS, 6.0); tele(tl, 57.4 + INS, 6.4, ['Platform', 'Tarayıcı'], ['Fiyat', 'Ücretsiz'])
+
+  // ilçe adları (46.9 – 57.1 s)
+  const dist = [[43.1, 3.0, 'Cumhuriyet Meydanı', 'Yöresel lezzetler', []],
+    [47.1, 2.7, 'Bordo beyaz', 'Elazığspor Store', []],
+    [50.7, 2.5, '14 mağaza', 'AVM’lere gir', []],
+    [54.1, 3.2, 'Gece işi', 'Ev soygunu', []],
+    [58.1, 2.1, 'Ya da kahraman ol', 'Hırsızı yakala', []],
+    [47.0 + INS, 1.6, 'Keban', 'Çırçır Şelalesi', ['Keban', 'Üç kademeli şelale']],
+    [49.95 + INS, 1.4, 'Palu', 'Palu Kalesi', ['Palu', 'Kaya üstünde kale']],
+    [52.55 + INS, 1.4, 'Sivrice', 'Hazar Gölü', ['Sivrice', 'Göl kıyısı']],
+    [55.15 + INS, 1.2, 'Maden', 'Bakır Ocağı', ['Maden', 'Açık ocak']]]
+  dist.forEach(([t, hold, k, ti]) => {
+    const s = $('#sd'), ins = $$('.in', s), hair = $('.hair', s)
+    tl.call(() => { $('#sdK').textContent = k; $('#sdT').textContent = ti }, null, t - 0.01)
+    tl.set(s, { visibility: 'visible' }, t)
+    ins.forEach((el, i) => reveal(tl, el, t + i * 0.1, { ls: 0.05 }))
+    tl.to(hair, { scaleX: 1, duration: 0.8, ease: 'expo.out' }, t + 0.3)
+    ins.forEach((el, i) => hide(tl, el, t + hold + i * 0.05))
+    tl.to(hair, { scaleX: 0, duration: 0.4, ease: 'power3.inOut' }, t + hold)
+    tl.set(s, { visibility: 'hidden' }, t + hold + 0.6)
+  })
+
+  tl.timeScale(1)
+  window.tl = tl; window.setTime = (t) => tl.time(t) // kare kare kayıt için
+  const play = () => tl.restart()
+  $('#bReplay').onclick = play
+  $('#bBg').onclick = () => document.body.classList.toggle('demo-bg')
+  $('#bPause').onclick = () => (tl.paused() ? tl.play() : tl.pause())
+  addEventListener('keydown', (e) => { if (e.key === 'b' || e.key === 'B') $('#bBg').click(); if (e.code === 'Space') { e.preventDefault(); $('#bPause').click() } if (e.key === 'r' || e.key === 'R') play() })
+  if (location.hash === '#rec') { document.body.classList.remove('demo-bg'); document.body.classList.add('rec') }
+  const start = () => tl.play(0)
+  document.fonts && document.fonts.ready ? document.fonts.ready.then(start) : start()
+})()
+</script>
+</body>
+</html>

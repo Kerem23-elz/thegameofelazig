@@ -1,0 +1,136 @@
+{
+  "version": 0.6,
+  "generator": "Overpass API via overpass-rust v.0.3.6",
+  "osm3s": {
+    "timestamp_osm_base": "2026-12-25T20:11:21Z",
+    "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+  },
+  "elements": [
+
+{
+  "type": "node",
+  "id": 135080036,
+  "lat": 38.4474169,
+  "lon": 39.3082646,
+  "tags": {
+    "alt_name:ckb": "خارباتۆ",
+    "name": "Sivrice",
+    "name:ckb": "خووخ",
+    "name:diq": "Xarbato",
+    "name:fa": "سیوریجه",
+    "name:ku": "Xûx",
+    "name:ml": "സീവ്രീജെ",
+    "name:ru": "Сивридже",
+    "name:sr": "Сивриџе",
+    "name:zh": "希吾里杰县",
+    "place": "town",
+    "population": "7879",
+    "wikidata": "Q928543",
+    "wikipedia": "tr:Sivrice"
+  }
+},
+{
+  "type": "node",
+  "id": 176991149,
+  "lat": 38.3932271,
+  "lon": 39.6702313,
+  "tags": {
+    "name": "Maden",
+    "name:ckb": "مادەن",
+    "name:hy": "Մադեն",
+    "name:ku": "Maden",
+    "name:ml": "മാദെൻ",
+    "name:ru": "Маден",
+    "name:sr": "Маден",
+    "place": "town",
+    "population": "11071",
+    "wikidata": "Q1023303",
+    "wikimedia_commons": "Category:Maden, Elazığ",
+    "wikipedia": "tr:Maden, Elâzığ"
+  }
+},
+{
+  "type": "node",
+  "id": 177397606,
+  "lat": 38.7943119,
+  "lon": 38.7444419,
+  "tags": {
+    "name": "Keban",
+    "name:ckb": "کەبان",
+    "name:hy": "Կապան",
+    "name:ku": "Keban",
+    "name:ml": "കെബാൻ",
+    "name:ru": "Кебан",
+    "name:sr": "Кебан",
+    "place": "town",
+    "population": "6315",
+    "wikidata": "Q1023265",
+    "wikimedia_commons": "Category:Keban",
+    "wikipedia": "tr:Keban"
+  }
+},
+{
+  "type": "node",
+  "id": 244313619,
+  "lat": 38.6934846,
+  "lon": 39.9288811,
+  "tags": {
+    "alt_name:ckb": "پالی",
+    "alt_name:ku": "Palî",
+    "name": "Palu",
+    "name:ckb": "پالۆ",
+    "name:hy": "Բալու",
+    "name:ku": "Palo",
+    "name:ota": "پالو",
+    "name:ru": "Палу",
+    "name:sr": "Палу",
+    "name:zh": "帕盧",
+    "name:zza": "Palî",
+    "place": "town",
+    "population": "18718",
+    "wikidata": "Q1003910",
+    "wikimedia_commons": "Category:Palu, Elazığ",
+    "wikipedia": "tr:Palu"
+  }
+},
+{
+  "type": "node",
+  "id": 303262472,
+  "lat": 38.4621679,
+  "lon": 39.8625233,
+  "tags": {
+    "alt_name:ckb": "گولەمان",
+    "name": "Alacakaya",
+    "name:ckb": "خولامان",
+    "name:diq": "Ğuleman",
+    "name:ru": "Аладжакая",
+    "name:sr": "Алаџакаја",
+    "name:zza": "Guleman",
+    "place": "town",
+    "population": "6350",
+    "wikidata": "Q1019868",
+    "wikimedia_commons": "Category:Alacakaya",
+    "wikipedia": "tr:Alacakaya"
+  }
+},
+{
+  "type": "node",
+  "id": 303263705,
+  "lat": 38.5677695,
+  "lon": 38.8237625,
+  "tags": {
+    "name": "Baskil",
+    "name:ckb": "باسکل",
+    "name:diq": "Baskıl",
+    "name:ku": "Baskil",
+    "name:ru": "Баскиль",
+    "name:sr": "Баскил",
+    "place": "town",
+    "population": "12603",
+    "wikidata": "Q810374",
+    "wikipedia": "tr:Baskil"
+  }
+}
+
+  ]
+}

@@ -1,0 +1,475 @@
+import * as THREE from 'three'
+import type { NavGraph } from './roadnet'
+import { SPECS, type CarSpec } from './carmodel'
+import { Vehicle, type PhysicsCtx } from './vehicle'
+import { clamp, wrapAngle } from './util'
+import { populateCar } from './humans'
+
+const SPEED_LIMIT = [25, 17.5, 14.5, 11.5, 8.8, 5]
+const PAINTS = ['#e8e8e8', '#1d1f23', '#a8a9ad', '#7a1018', '#133c78', '#e9e5da', '#38573f', '#8c6a3c', '#c7c9cc', '#f2f2f2', '#4a1d5e', '#0f0f10']
+const TRAFFIC_MIX: [string, number][] = [
+  ['clio', 0.19],
+  ['egea', 0.18],
+  ['sahin', 0.1],
+  ['doblo', 0.09],
+  ['taxi', 0.15],
+  ['minibus', 0.1],
+  ['bus', 0.05],
+  ['mustang', 0.02],
+  ['passat', 0.03],
+  ['corolla', 0.04],
+  ['golf', 0.02],
+  ['murat', 0.03],
+  ['ranger', 0.01],
+  ['transit', 0.02],
+  ['hilux', 0.04],
+  ['egea', 0.08],
+]
+
+export interface AIKind {
+  police: boolean
+}
+
+export class AICar {
+  v: Vehicle
+  path: number[] = []
+  pi = 1
+  offset = 1.7
+  police = false
+  stuck = 0
+  wreckTime = 0
+  repath = 0
+  wait = 0
+  reverseT = 0
+  cruise = 1
+  /** officers are out of the car: stay put */
+  hold = false
+  constructor(spec: CarSpec, police: boolean, public color?: string) {
+    this.v = new Vehicle(spec, police ? 'police' : 'traffic', color)
+    this.police = police
+    this.offset = 1.5 + Math.random() * 0.4
+    this.cruise = 0.85 + Math.random() * 0.25
+    this.v.occupants = populateCar(this.v.group, spec, Math.random, police ? 0.7 : 1.2, false)
+  }
+}
+
+export class TrafficManager {
+  cars: AICar[] = []
+  police: AICar[] = []
+  group = new THREE.Group()
+  count = 55
+  private rnd = Math.random
+  time = 0
+
+  constructor(
+    private ctx: PhysicsCtx,
+    private graph: NavGraph,
+  ) {}
+
+  private pickSpec(): CarSpec {
+    let r = this.rnd(),
+      acc = 0
+    for (const [id, w] of TRAFFIC_MIX) {
+      acc += w
+      if (r < acc) return SPECS[id]
+    }
+    return SPECS.clio
+  }
+
+  /** find a drivable node within an annulus around (px,pz), preferring the area behind or beside the player */
+  private spawnNode(px: number, pz: number, minD: number, maxD: number, maxClass = 4): number {
+    for (let tries = 0; tries < 40; tries++) {
+      const a = this.rnd() * Math.PI * 2
+      const d = minD + this.rnd() * (maxD - minD)
+      const n = this.graph.nearest(px + Math.cos(a) * d, pz + Math.sin(a) * d, maxClass, 70)
+      if (n < 0) continue
+      const dd = Math.hypot(this.graph.xs[n] - px, this.graph.zs[n] - pz)
+      if (dd < minD * 0.8) continue
+      if (this.graph.adj[n].some((e) => e.c <= maxClass)) return n
+    }
+    return -1
+  }
+
+  private nextNode(prev: number, cur: number, maxClass: number): number {
+    const opts = this.graph.adj[cur].filter((e) => e.c <= maxClass && e.to !== prev)
+    if (!opts.length) {
+      const any = this.graph.adj[cur].filter((e) => e.c <= maxClass)
+      return any.length ? any[Math.floor(this.rnd() * any.length)].to : -1
+    }
+    // prefer going straight / keeping the main road
+    const px = this.graph.xs[cur] - this.graph.xs[prev],
+      pz = this.graph.zs[cur] - this.graph.zs[prev]
+    let best = opts[0],
+      bs = -9
+    for (const o of opts) {
+      const dx = this.graph.xs[o.to] - this.graph.xs[cur],
+        dz = this.graph.zs[o.to] - this.graph.zs[cur]
+      const l = Math.hypot(dx, dz) * Math.hypot(px, pz) || 1
+      const s = (dx * px + dz * pz) / l + this.rnd() * 1.4 - (o.c > 3 ? 0.1 : 0)
+      if (s > bs) {
+        bs = s
+        best = o
+      }
+    }
+    return best.to
+  }
+
+  private respawn(a: AICar, px: number, pz: number, minD: number, maxD: number) {
+    for (let k = 0; k < 8; k++) {
+      const n = this.spawnNode(px, pz, minD, maxD, a.police ? 5 : 4)
+      if (n < 0) continue
+      const edges = this.graph.adj[n].filter((e) => e.c <= (a.police ? 5 : 4))
+      if (!edges.length) continue
+      const e = edges[Math.floor(this.rnd() * edges.length)]
+      const g = this.graph
+      const dx = g.xs[e.to] - g.xs[n],
+        dz = g.zs[e.to] - g.zs[n]
+      const l = Math.hypot(dx, dz) || 1
+      const off = a.offset
+      const x = g.xs[n] + (-dz / l) * off + (dx / l) * 2,
+        z = g.zs[n] + (dx / l) * off + (dz / l) * 2
+      // keep clear of other cars
+      let clear = true
+      for (const o of this.cars) if (o !== a && Math.hypot(o.v.x - x, o.v.z - z) < 9) clear = false
+      if (!clear) continue
+      const v = a.v
+      v.place(x, z, Math.atan2(dx, dz), this.ctx)
+      v.fuel = v.spec.tank
+      a.path = [n, e.to]
+      a.pi = 1
+      a.stuck = 0
+      a.wreckTime = 0
+      a.wait = 0
+      a.hold = false
+      a.cruise = 0.85 + this.rnd() * 0.25
+      if (v.model.dmg.dirty) v.model.dmg.repair()
+      v.speedF = 0
+      const lim = SPEED_LIMIT[e.c] * 0.6
+      v.vx = (dx / l) * lim
+      v.vz = (dz / l) * lim
+      v.group.visible = true
+      return true
+    }
+    a.v.group.visible = false
+    return false
+  }
+
+  init(px: number, pz: number) {
+    for (let i = 0; i < this.count; i++) {
+      const a = new AICar(this.pickSpec(), false, PAINTS[Math.floor(this.rnd() * PAINTS.length)])
+      this.cars.push(a)
+      this.group.add(a.v.group)
+      this.respawn(a, px, pz, 40, 420)
+    }
+  }
+
+  setCount(n: number) {
+    this.count = n
+    for (let i = 0; i < this.cars.length; i++) this.cars[i].v.group.visible = i < n && this.cars[i].v.group.visible
+  }
+
+  spawnPolice(px: number, pz: number, n: number) {
+    while (this.police.length < n) {
+      const a = new AICar(SPECS.police, true)
+      a.v.tag = 'police'
+      this.police.push(a)
+      this.group.add(a.v.group)
+      this.respawn(a, px, pz, 120, 240)
+    }
+  }
+  clearPolice() {
+    for (const p of this.police) this.group.remove(p.v.group)
+    this.police = []
+  }
+
+  all(): AICar[] {
+    return this.police.length ? this.cars.concat(this.police) : this.cars
+  }
+
+  /** parked cars left behind by the player: traffic queues behind them instead of driving through */
+  obstacles: Vehicle[] = []
+  /** take a car out of circulation (stolen by the player); it re-enters traffic elsewhere */
+  remove(a: AICar) {
+    const i = this.police.indexOf(a)
+    if (i >= 0) {
+      this.police.splice(i, 1)
+      this.group.remove(a.v.group)
+    } else a.v.group.visible = false
+  }
+
+  update(h: number, player: Vehicle, bust: { chase: boolean }) {
+    this.time += h
+    const g = this.graph
+    const px = player.x,
+      pz = player.z
+    const others: Vehicle[] = [player, ...this.obstacles]
+    for (const c of this.cars) if (c.v.group.visible) others.push(c.v)
+    for (const c of this.police) others.push(c.v)
+
+    for (const a of this.all()) {
+      const v = a.v
+      if (!v.group.visible) {
+        if (this.cars.indexOf(a) < this.count && !a.police) this.respawn(a, px, pz, 160, 420)
+        continue
+      }
+      const dPlayer = Math.hypot(v.x - px, v.z - pz)
+      if (v.hp <= 0 || v.dead) {
+        v.controls = { throttle: 0, brake: 0.2, steer: 0, handbrake: 0 }
+        a.wreckTime += h
+        if (a.wreckTime > 14 && dPlayer > 60 && !a.police) this.respawn(a, px, pz, 180, 420)
+        continue
+      }
+      if (!a.police && dPlayer > 520) {
+        this.respawn(a, px, pz, 200, 420)
+        continue
+      }
+      if (a.police) this.policeAI(a, player, h)
+      else this.driveAI(a, others, h)
+    }
+    void bust
+  }
+
+  private driveAI(a: AICar, others: Vehicle[], h: number) {
+    const v = a.v
+    const g = this.graph
+    // extend path
+    while (a.path.length - a.pi < 5) {
+      const n = a.path.length
+      const nx = this.nextNode(a.path[n - 2] ?? a.path[n - 1], a.path[n - 1], 4)
+      if (nx < 0) break
+      a.path.push(nx)
+    }
+    if (a.pi >= a.path.length) {
+      a.stuck = 99
+    }
+    const fx = Math.sin(v.psi),
+      fz = Math.cos(v.psi)
+    const lx = Math.cos(v.psi),
+      lz = -Math.sin(v.psi)
+    const vF = v.speedF
+    // progress along current segment
+    const node = (i: number) => [g.xs[a.path[i]], g.zs[a.path[i]]] as const
+    while (a.pi < a.path.length - 1) {
+      const [cx, cz] = node(a.pi)
+      const [px, pz] = node(a.pi - 1)
+      const sx = cx - px,
+        sz = cz - pz
+      const l = Math.hypot(sx, sz) || 1
+      if (((v.x - cx) * sx + (v.z - cz) * sz) / l > -3.5) {
+        a.pi++
+        if (a.pi > 3) {
+          a.path.splice(0, a.pi - 2)
+          a.pi = 2
+        }
+      } else break
+    }
+    // pure pursuit target
+    const Ld = 5 + Math.max(0, vF) * 0.55
+    let remaining = Ld
+    let tx = v.x,
+      tz = v.z
+    let segDirX = 0,
+      segDirZ = 1
+    {
+      let i = a.pi
+      let [cx, cz] = node(i)
+      let [px, pz] = node(i - 1)
+      // project onto current segment
+      let sx = cx - px,
+        sz = cz - pz
+      let l = Math.hypot(sx, sz) || 1
+      let t = clamp(((v.x - px) * sx + (v.z - pz) * sz) / (l * l), 0, 1)
+      tx = px + sx * t
+      tz = pz + sz * t
+      let rem = l * (1 - t)
+      for (;;) {
+        segDirX = sx / l
+        segDirZ = sz / l
+        if (remaining <= rem || i >= a.path.length - 1) {
+          tx += segDirX * Math.min(remaining, rem)
+          tz += segDirZ * Math.min(remaining, rem)
+          break
+        }
+        remaining -= rem
+        tx = cx
+        tz = cz
+        i++
+        px = cx
+        pz = cz
+        ;[cx, cz] = node(i)
+        sx = cx - px
+        sz = cz - pz
+        l = Math.hypot(sx, sz) || 1
+        rem = l
+      }
+    }
+    // keep to the right-hand lane
+    tx += -segDirZ * a.offset
+    tz += segDirX * a.offset
+    const dx = tx - v.x,
+      dz = tz - v.z
+    const dl = Math.hypot(dx, dz) || 1
+    const sinA = (dx * lx + dz * lz) / dl,
+      cosA = (dx * fx + dz * fz) / dl
+    const steer = clamp(Math.atan2(2 * v.spec.wheelbase * sinA, Math.max(3, dl)) / v.spec.steerMax, -1, 1)
+
+    // speed targets
+    const edgeC = (() => {
+      const from = a.path[a.pi - 1],
+        to = a.path[a.pi]
+      const e = g.adj[from]?.find((q) => q.to === to)
+      return e ? e.c : 4
+    })()
+    let target = SPEED_LIMIT[edgeC] * a.cruise
+    if (v.spec.kind === 'bus') target *= 0.8
+    // corners ahead
+    {
+      let acc = 0
+      for (let i = a.pi; i < Math.min(a.path.length - 1, a.pi + 3); i++) {
+        const [x0, z0] = node(i - 1),
+          [x1, z1] = node(i),
+          [x2, z2] = node(i + 1)
+        const d1x = x1 - x0,
+          d1z = z1 - z0,
+          d2x = x2 - x1,
+          d2z = z2 - z1
+        const ang = Math.abs(wrapAngle(Math.atan2(d2x, d2z) - Math.atan2(d1x, d1z)))
+        acc += Math.hypot(d1x, d1z)
+        const dist = Math.hypot(x1 - v.x, z1 - v.z)
+        if (ang > 0.25) {
+          const vc = Math.max(3.2, 10.5 * (1 - ang / 2.1))
+          const brakeDist = Math.max(0, (vF * vF - vc * vc) / (2 * 3.5))
+          if (dist < brakeDist + 6) target = Math.min(target, vc + Math.max(0, (dist - 6) * 0.6))
+        }
+        if (acc > 90) break
+      }
+    }
+    // traffic signals
+    for (let i = a.pi; i < Math.min(a.path.length, a.pi + 2); i++) {
+      const sig = g.signals.get(a.path[i])
+      if (!sig) continue
+      const [x1, z1] = node(i),
+        [x0, z0] = node(i - 1)
+      const ddx = x1 - x0,
+        ddz = z1 - z0
+      const dl2 = Math.hypot(ddx, ddz) || 1
+      const dist = Math.hypot(x1 - v.x, z1 - v.z)
+      const green = g.signalGreen(sig, ddx / dl2, ddz / dl2, this.time)
+      const stopAt = 9
+      if (!green && dist > stopAt - 3 && dist < stopAt + 4 + vF * vF / 8) target = Math.min(target, Math.max(0, (dist - stopAt) * 0.7))
+      break
+    }
+    // following distance
+    let blocked = false
+    for (const o of others) {
+      if (o === v) continue
+      const rx = o.x - v.x,
+        rz = o.z - v.z
+      const ahead = rx * fx + rz * fz
+      if (ahead < 0.5 || ahead > 30 + vF * 1.2) continue
+      const lat = Math.abs(rx * lx + rz * lz)
+      if (lat > (v.spec.width + o.spec.width) / 2 + 0.55) continue
+      const oSpeed = o.speedF * Math.cos(wrapAngle(o.psi - v.psi))
+      const gap = ahead - (v.spec.length + o.spec.length) / 2 - 2.5
+      target = Math.min(target, Math.max(0, oSpeed + gap * 0.65))
+      if (gap < 1) blocked = true
+    }
+    const err = target - vF
+    v.controls.throttle = err > 0 ? clamp(err * 0.4, 0, 0.75) : 0
+    v.controls.brake = err < -0.3 ? clamp(-err * 0.35, 0, 0.9) : 0
+    if (target < 0.2 && vF < 0.6) v.controls.brake = 0.6
+    v.controls.steer = cosA < -0.3 ? Math.sign(sinA || 1) : steer
+    v.controls.handbrake = 0
+    if (Math.abs(vF) < 0.4 && !blocked && target > 1) a.stuck += h
+    else a.stuck = Math.max(0, a.stuck - h)
+    if (a.stuck > 6) {
+      a.stuck = 0
+      a.wait = 0
+      v.group.visible = false
+    }
+  }
+
+  private policeAI(a: AICar, player: Vehicle, h: number) {
+    const v = a.v
+    if (a.hold) {
+      v.controls = { throttle: 0, brake: v.speedF > 0.5 ? 1 : 0, steer: 0, handbrake: 1 }
+      return
+    }
+    const g = this.graph
+    const dx = player.x - v.x,
+      dz = player.z - v.z
+    const dist = Math.hypot(dx, dz)
+    a.repath -= h
+    if (a.repath <= 0) {
+      a.repath = 1.2
+      const from = g.nearest(v.x, v.z, 5, 60)
+      const to = g.nearest(player.x, player.z, 5, 90)
+      a.path = g.path(from, to, 5)
+      a.pi = 0
+      if (a.path.length > 1) {
+        // already past the first node on the way to the second: don't turn back for it
+        const p = a.path[0],
+          q = a.path[1]
+        if ((v.x - g.xs[p]) * (g.xs[q] - g.xs[p]) + (v.z - g.zs[p]) * (g.zs[q] - g.zs[p]) > 0) a.pi = 1
+      }
+    }
+    while (a.pi < a.path.length - 1 && Math.hypot(g.xs[a.path[a.pi]] - v.x, g.zs[a.path[a.pi]] - v.z) < 11) a.pi++
+    let corner = 99
+    // aim: direct intercept when close, otherwise follow route nodes
+    let tx = player.x + player.vx * 0.45,
+      tz = player.z + player.vz * 0.45
+    if (dist > 55 && a.path.length > 1) {
+      const n = a.path[Math.min(a.path.length - 1, a.pi)]
+      tx = g.xs[n]
+      tz = g.zs[n]
+      // brake for the bend at the next node
+      const m = a.path[Math.min(a.path.length - 1, a.pi + 1)]
+      const ax = tx - v.x,
+        az = tz - v.z,
+        bx = g.xs[m] - tx,
+        bz = g.zs[m] - tz
+      const al = Math.hypot(ax, az) || 1,
+        bl = Math.hypot(bx, bz)
+      if (bl > 0.5) {
+        const c = clamp((ax * bx + az * bz) / (al * bl), 0, 1)
+        const vc = 8 + 26 * c * c * c
+        corner = Math.sqrt(vc * vc + 2 * 5.5 * Math.max(0, al - 8))
+      }
+    }
+    const fx = Math.sin(v.psi),
+      fz = Math.cos(v.psi),
+      lx = Math.cos(v.psi),
+      lz = -Math.sin(v.psi)
+    const ddx = tx - v.x,
+      ddz = tz - v.z
+    const dl = Math.hypot(ddx, ddz) || 1
+    const sinA = (ddx * lx + ddz * lz) / dl,
+      cosA = (ddx * fx + ddz * fz) / dl
+    let steer = clamp(Math.atan2(2 * v.spec.wheelbase * sinA, Math.max(4, Math.min(dl, 14))) / v.spec.steerMax, -1, 1)
+    if (cosA < -0.2) steer = Math.sign(sinA || 1)
+    const vF = v.speedF
+    let target = dist > 60 ? 34 : dist > 20 ? 26 : Math.max(10, player.speed + 6)
+    if (player.speed < 6 && dist < 60) target = dist > 38 ? 17 : 9 // suspect on foot or stopped: pull up, don't ram
+    target = Math.min(target, corner)
+    const turn = Math.acos(clamp(cosA, -1, 1))
+    target *= 1 - 0.65 * clamp(turn / 1.6, 0, 1)
+    const err = target - vF
+    v.controls.throttle = clamp(err * 0.5, 0, 1)
+    v.controls.brake = err < -1 ? clamp(-err * 0.25, 0, 1) : 0
+    v.controls.steer = steer
+    v.controls.handbrake = turn > 1.1 && vF > 12 ? 0.5 : 0
+    // unstick by reversing
+    if (a.reverseT > 0) {
+      a.reverseT -= h
+      v.controls.throttle = 0
+      v.controls.brake = 1
+      v.controls.steer = -Math.sign(sinA || 1)
+    } else if (Math.abs(vF) < 1.2 && dist > 10) {
+      a.stuck += h
+      if (a.stuck > 1.4) {
+        a.stuck = 0
+        a.reverseT = 1.1
+      }
+    } else a.stuck = Math.max(0, a.stuck - h)
+  }
+}
