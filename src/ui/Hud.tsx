@@ -273,7 +273,7 @@ export function HudView({ game, hud }: { game: Game; hud: Hud }) {
       {hud.overlay === 'dead' && <div className="big wasted">ÖLDÜN</div>}
       {hud.overlay === 'wasted' && <div className="big wasted">ARAÇ PATLADI</div>}
       {game.settings.showFps && <div className="fps">{hud.fps} FPS</div>}
-      {hud.photoCredit && <a className="photo-credit" href="https://www.mapillary.com" target="_blank" rel="noreferrer">Cephe fotoğrafları © Mapillary · CC BY-SA</a>}
+      {hud.photoCredit && <a className="photo-credit" href="https://www.mapillary.com" target="_blank" rel="noreferrer">Cepheler Mapillary fotoğraflarından modellendi · CC BY-SA</a>}
       {game.settings.showHints && <div className="keys">
         {hud.foot ? 'WASD yürü · Shift koş · Sol tık / C saldır · Sağ tık nişan · 1-6 / Q silah · R doldur · E bin / çal / konuş · M harita · P duraklat' : <>WASD sür · Boşluk el freni · H korna · V kamera · B arkaya bak · N radyo · M harita · K telefon · F istasyon · R düzelt · T zaman · Y yağmur · P duraklat</>}
       </div>}

@@ -336,7 +336,7 @@ const download = `
     <div>${ic('globe')}<b>Güncel tarayıcı</b><span>Chrome, Edge, Firefox ya da Safari. WebGL 2 desteği gerekir.</span></div>
     <div>${ic('phone')}<b>Telefon, tablet ya da bilgisayar</b><span>Dokunmatik ve klavye kontrolü hazır. Telefonu yatay tut.</span></div>
     <div>${ic('wifi')}<b>İlk açılışta internet</b><span>Yaklaşık 3 MB indirir, sonra çevrimdışı çalışır.</span></div>
-    <div>${ic('shield')}<b>Hesap yok</b><span>Kayıt, ödeme ya da izleme yok. İlerlemen cihazında saklanır.</span></div>
+    <div>${ic('shield')}<b>Hesap yok</b><span>Kayıt ya da ödeme yok. İlerlemen cihazında saklanır.</span></div>
   </div>
 </div></section>
 ${band}`
@@ -346,19 +346,23 @@ const privacy = `
   <div class="head"><span class="eyebrow">Gizlilik</span><h1 class="t">Gizlilik Politikası</h1><p>Son güncelleme: ${new Date().toISOString().slice(0, 10)}</p></div>
   <div class="legal">
     <h2>Kısaca</h2>
-    <p>The Game Of Elazığ hesap, kayıt, ödeme ya da izleme istemeyen ücretsiz bir tarayıcı oyunudur. Sizden kişisel veri toplamayız, sunucularımıza kişisel veri göndermeyiz ve verilerinizi üçüncü taraflara aktarmayız. Oyunda reklam ve izleme (analitik) aracı yoktur.</p>
+    <p>The Game Of Elazığ ücretsiz bir tarayıcı oyunudur; hesap, kayıt ya da ödeme istemez. Oyun ilerlemeniz yalnızca cihazınızda durur ve bize gönderilmez. Buna karşılık site iki üçüncü taraf hizmetiyle bağlantılıdır: reklam için Google AdSense ve bina cepheleri için Mapillary. Bu hizmetlerin hangi verileri alabileceği aşağıda açıklanmıştır.</p>
+    <h2>Reklamlar (Google AdSense)</h2>
+    <p>Site Google AdSense ile ilişkilendirilmiştir ve sayfalarda Google reklamları gösterilebilir. Reklam gösterildiğinde Google ve iş ortakları çerez ya da benzeri tanımlayıcılar kullanabilir; IP adresiniz, tarayıcı ve cihaz bilgileriniz ile reklam etkileşimleriniz Google tarafından işlenebilir. Üçüncü taraf satıcılar (Google dâhil), bu siteye ve başka sitelere önceki ziyaretlerinize dayalı reklamlar sunmak için çerez kullanabilir. Kişiselleştirilmiş reklamları <a href="https://adssettings.google.com" target="_blank" rel="noopener noreferrer">Google Reklam Ayarları</a> sayfasından kapatabilirsiniz. Ayrıntılar: <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener noreferrer">Google, iş ortağı sitelerden gelen bilgileri nasıl kullanır</a>.</p>
+    <h2>Bina cepheleri (Mapillary)</h2>
+    <p>Bu özellik açık olduğunda oyun, arabanızın ya da karakterinizin oyun haritasındaki yerinin çevresi için Mapillary'den (Meta) sokak fotoğrafı ister ve binaları bu fotoğraflardan ölçerek modeller. Gönderilen konum oyun içindeki konumdur; gerçek konumunuza erişilmez ve konum izni istenmez. Her internet isteğinde olduğu gibi IP adresiniz ve tarayıcı bilgileriniz Mapillary'ye ulaşır. Fotoğraf listesi ve ölçüler tekrar istenmesin diye tarayıcınızda (IndexedDB) saklanır; fotoğrafların kendisi oyunda gösterilmez. Ayrıntılar: <a href="https://www.mapillary.com/privacy" target="_blank" rel="noopener noreferrer">Mapillary gizlilik politikası</a>.</p>
     <h2>Cihazınızda saklanan veriler</h2>
-    <p>Oyun ilerlemeniz (para, banka bakiyesi, araçlar, modifiyeler, görev durumu ve ayarlar) yalnızca tarayıcınızın yerel depolamasında (localStorage) tutulur. Bu veri cihazınızdan ayrılmaz. Tarayıcı verilerini silerek ya da oyundaki sıfırlama seçeneğiyle istediğiniz zaman kaldırabilirsiniz.</p>
+    <p>Oyun ilerlemeniz (para, banka bakiyesi, araçlar, modifiyeler, görev durumu ve ayarlar) tarayıcınızın yerel depolamasında (localStorage) tutulur ve bize gönderilmez. Bu veriyi ve Mapillary önbelleğini tarayıcınızdaki site verilerini silerek istediğiniz zaman kaldırabilirsiniz.</p>
     <h2>Kamera (isteğe bağlı)</h2>
     <p>Karakter oluşturma ekranındaki yüz tarama özelliği kameranıza erişmek için izin ister. Bu özellik isteğe bağlıdır. Görüntü yalnızca cihazınızda işlenir, kaydedilmez ve hiçbir yere gönderilmez. İzni dilediğiniz zaman tarayıcı ayarlarından geri alabilirsiniz.</p>
     <h2>Çevrimdışı önbellek</h2>
     <p>Oyun hızlı açılsın ve çevrimdışı çalışabilsin diye tarayıcınız oyun dosyalarını (harita verisi, dokular, kod) önbelleğe alır. Bu dosyalar kişisel veri içermez.</p>
     <h2>Barındırma ve harita verisi</h2>
-    <p>Site Netlify üzerinde barındırılır. Barındırma sağlayıcıları, tüm web sitelerinde olduğu gibi, teknik amaçlarla standart sunucu kayıtları (IP adresi, tarayıcı türü, istek zamanı) tutabilir. Bu kayıtlar bizim tarafımızdan işlenmez. Oyundaki harita, yol ve bina verileri <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> katkıcılarına aittir (ODbL).</p>
+    <p>Site Vercel üzerinde barındırılır. Barındırma sağlayıcıları, tüm web sitelerinde olduğu gibi, teknik amaçlarla standart sunucu kayıtları (IP adresi, tarayıcı türü, istek zamanı) tutabilir. Bu kayıtlar bizim tarafımızdan işlenmez. Oyundaki harita, yol ve bina verileri <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> katkıcılarına aittir (ODbL).</p>
     <h2>Çocuklar</h2>
-    <p>Oyun her yaştan oyuncuya uygundur ve çocuklardan bilerek kişisel veri toplamaz.</p>
+    <p>Oyun her yaştan oyuncuya uygundur ve biz çocuklardan bilerek kişisel veri toplamayız. Reklamlar için yukarıdaki AdSense bölümü geçerlidir.</p>
     <h2>Haklarınız</h2>
-    <p>Sunucularımızda kişisel verinizi tutmadığımız için silinecek ya da düzeltilecek bir kayıt yoktur. Cihazınızdaki oyun verisini dilediğiniz zaman silebilirsiniz. 6698 sayılı KVKK ve ilgili mevzuat kapsamındaki sorularınız için aşağıdaki geliştirici sayfası üzerinden bize ulaşabilirsiniz.</p>
+    <p>Sunucularımızda kişisel verinizi tutmadığımız için silinecek ya da düzeltilecek bir kayıt yoktur. Cihazınızdaki oyun verisini dilediğiniz zaman silebilirsiniz. Google ve Mapillary'nin işlediği veriler için bu şirketlerin kendi sayfalarındaki yolları kullanabilirsiniz. 6698 sayılı KVKK ve ilgili mevzuat kapsamındaki sorularınız için aşağıdaki geliştirici sayfası üzerinden bize ulaşabilirsiniz.</p>
     <h2>Değişiklikler</h2>
     <p>Bu politika değiştiğinde yeni hâli bu sayfada, güncelleme tarihiyle birlikte yayımlanır.</p>
     <h2>İletişim</h2>
@@ -370,7 +374,7 @@ fs.writeFileSync('index.html', page('home', 'The Game Of Elazığ · Gerçek Ela
 fs.writeFileSync('hakkinda.html', page('about', 'Oyun Hakkında · The Game Of Elazığ', 'The Game Of Elazığ nedir? Şehir, araçlar, modifiye, hasar sistemi, görevler, karakter ve kontroller.', about, SH('mosque')))
 fs.writeFileSync('galeri.html', page('gallery', 'Galeri · The Game Of Elazığ', 'Tanıtım filmi ve oyundan drone, sürüş ve iç mekân görüntüleri.', gallery, SH('finale')))
 fs.writeFileSync('indir.html', page('download', 'İndir · The Game Of Elazığ', 'Android, iPhone ve bilgisayara ana ekrana ekleyerek yükle. Mağaza ve APK gerekmez.', download, SH('duskgtr')))
-fs.writeFileSync('privacy.html', page('privacy', 'Gizlilik Politikası · The Game Of Elazığ', 'The Game Of Elazığ gizlilik politikası: kişisel veri toplanmaz, ilerleme yalnızca cihazınızda saklanır.', privacy))
+fs.writeFileSync('privacy.html', page('privacy', 'Gizlilik Politikası · The Game Of Elazığ', 'The Game Of Elazığ gizlilik politikası: cihazınızda saklanan veriler, Google AdSense reklamları ve Mapillary bağlantısı.', privacy))
 console.log('site built')
 
 // sitemap + robots: set SITE_URL (e.g. https://oyunun-adi.netlify.app) before running to put the real address in

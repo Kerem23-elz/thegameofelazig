@@ -277,7 +277,7 @@ export function Menu({ game, hud }: { game: Game; hud: Hud }) {
               <h3>The Game Of Elazığ</h3>
               <p>Three.js + React + TypeScript ile yapılmış açık dünya sürüş oyunu.</p>
               <p>Yollar, binalar, işletmeler, parklar ve su alanları © OpenStreetMap katkıcıları (ODbL). Yükseklik: SRTM.</p>
-              <p>Gerçek bina cepheleri: sokak fotoğrafları © Mapillary katkıcıları (CC BY-SA 4.0), duvara oturtmak için kırpılıp düzeltilmiştir.</p>
+              <p>Gerçek bina cepheleri, Mapillary katkıcılarının sokak fotoğraflarından (CC BY-SA 4.0) ölçülerek 3D modellenir.</p>
               <p>Ses ve müzik tamamen tarayıcıda üretilir; harici dosya yoktur.</p>
             </div>
           )}

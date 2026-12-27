@@ -71,6 +71,20 @@ export class HouseDoors {
     this.group.add(this.glow)
   }
 
+  /** where a street door sits on this wall, in metres from its first corner */
+  onWall(ax: number, az: number, bx: number, bz: number): number | null {
+    const len = Math.hypot(bx - ax, bz - az)
+    for (const b of this.blocks) {
+      if (Math.abs(b.x - ax) > 60 || Math.abs(b.z - az) > 60) continue
+      let d = this.cache.get(b)
+      if (d === undefined) this.cache.set(b, (d = this.find(b)))
+      if (!d) continue
+      const t = ((d.x - ax) * (bx - ax) + (d.z - az) * (bz - az)) / len
+      if (t > 0 && t < len && Math.abs((d.x - ax) * (bz - az) - (d.z - az) * (bx - ax)) / len < 0.3) return t
+    }
+    return null
+  }
+
   private find(b: AptBlock): HouseDoor | null {
     let best: HouseDoor | null = null,
       bs = 1e9

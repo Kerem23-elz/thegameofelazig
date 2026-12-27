@@ -65,7 +65,7 @@ export interface Hud {
   carName: string
   heading: number
   lights: boolean
-  /** real street photos are on screen: Mapillary must be credited */
+  /** fronts modelled after street photos are on screen: Mapillary must be credited */
   photoCredit: boolean
   altitude: number
   turn: { text: string; dist: number; dir: 'L' | 'R' | 'S' | 'E' } | null

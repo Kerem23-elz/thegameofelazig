@@ -46,7 +46,7 @@ export class World {
   lmUpdate: (night: number) => void = () => undefined
   lmCount = 0
   balconies!: Balconies
-  /** real street photos on nearby house fronts (Mapillary) */
+  /** nearby house fronts modelled after street photos (Mapillary) */
   facades!: MapillaryFacades
   kerbCars!: KerbCars
   grass!: Grass
@@ -200,6 +200,8 @@ export class World {
 
     w.doors = new HouseDoors(b.apts, w.hf, w.roadIndex, w.bIndex, [...w.shops, ...(w.home ? [{ x: w.home.doorX, z: w.home.doorZ }] : [])])
     w.group.add(w.doors.group)
+    w.facades.doors = w.doors
+    w.facades.taken = [...w.shops, ...(w.home ? [{ x: w.home.doorX, z: w.home.doorZ }] : [])]
 
     // grass keeps clear of everything that is paved or built on
     const discs: [number, number, number][] = [

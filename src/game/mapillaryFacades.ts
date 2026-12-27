@@ -2,12 +2,13 @@ import * as THREE from 'three'
 import type { BuildingData, Heightfield, WorldData } from './data'
 import type { Balconies } from './balconies'
 import type { BuildingIndex, RoadIndex } from './roadnet'
-import { shared } from './shared'
+import { analyseFacade, buildFacade, lightFacades, type FacadeModel } from './facadeModel'
+import type { HouseDoors } from './burglary'
 
 /**
- * Real street photos on house fronts. Mapillary (Graph API v4) is asked for the photos around the player; a photo that
- * looks at a building's street wall is projected onto that wall and shown as a thin sheet in front of the procedural
- * facade. The OSM mesh itself is never changed, so a wall without a photo simply keeps its painted facade.
+ * House fronts modelled after real street photos. Mapillary (Graph API v4) is asked for the photos around the player; a
+ * photo that looks at a building's street wall is straightened, measured (facadeModel.ts) and the wall is rebuilt in 3D from
+ * those measurements. No photo is ever shown in the game. A wall without a usable photo keeps its procedural facade.
  */
 
 const TOKEN: string = (import.meta.env.VITE_MAPILLARY_CLIENT_TOKEN ?? '').trim()
@@ -17,8 +18,9 @@ const RAD = Math.PI / 180
 const DAY = 86400e3
 const CELL_TTL = 14 * DAY // new photos show up within two weeks
 const FACE_TTL = 90 * DAY
+const MODEL_V = 2 // raise when the measuring changes
 const URL_TTL = 6 * 3600e3 // the image links are signed and expire
-const FACE_MAX = 400 // wall textures kept on disk
+const FACE_MAX = 3000 // measured walls kept on disk
 const CAM_H = 2.3
 const FLAT_FOV = 62 * RAD // typical phone; Mapillary does not always know the lens
 const TEX_W = 512
@@ -40,7 +42,8 @@ interface CellRecord {
 interface FaceRecord {
   k: string
   t: number
-  blob: Blob
+  /** null: the photo shows no readable front */
+  model: FacadeModel | null
 }
 /** the wall as seen from the camera, metres: along = signed distance of its left end, dist = distance to its plane */
 export interface WallView {
@@ -59,10 +62,12 @@ class Cache {
   private open() {
     return (this.db ??= new Promise((res) => {
       try {
-        const r = indexedDB.open('elazig-mapillary', 1)
+        const r = indexedDB.open('elazig-mapillary', 2)
         r.onupgradeneeded = () => {
-          r.result.createObjectStore('cells', { keyPath: 'k' })
-          r.result.createObjectStore('faces', { keyPath: 'k' }).createIndex('t', 't')
+          const names = r.result.objectStoreNames
+          if (!names.contains('cells')) r.result.createObjectStore('cells', { keyPath: 'k' })
+          if (names.contains('faces')) r.result.deleteObjectStore('faces') // version 1 kept pictures
+          r.result.createObjectStore('models', { keyPath: 'k' }).createIndex('t', 't')
         }
         r.onsuccess = () => res(r.result)
         r.onerror = r.onblocked = () => res(null)
@@ -97,15 +102,15 @@ class Cache {
     this.mem.set(c.k, c)
     void this.put('cells', c)
   }
-  async face(k: string): Promise<Blob | null> {
-    const f = await this.get<FaceRecord>('faces', k)
-    return f && Date.now() - f.t < FACE_TTL ? f.blob : null
+  async model(k: string): Promise<FaceRecord | null> {
+    const f = await this.get<FaceRecord>('models', k)
+    return f && Date.now() - f.t < FACE_TTL ? f : null
   }
-  async putFace(k: string, blob: Blob) {
-    await this.put('faces', { k, t: Date.now(), blob })
+  async putModel(k: string, model: FacadeModel | null) {
+    await this.put('models', { k, t: Date.now(), model })
     const db = await this.open()
     if (!db) return
-    const st = db.transaction('faces', 'readwrite').objectStore('faces')
+    const st = db.transaction('models', 'readwrite').objectStore('models')
     const n = st.count()
     n.onsuccess = () => {
       let extra = n.result - FACE_MAX
@@ -249,27 +254,17 @@ export class MapillaryService {
     return img
   }
 
-  /** the piece of the photo that shows the wall, straightened, as a texture */
-  async facade(p: StreetPhoto, t: number, view: WallView): Promise<THREE.CanvasTexture | null> {
-    const key = p.id + '|' + [view.wallBearing, view.dist, view.left, view.width, view.bottom, view.top].map((v) => v.toFixed(1)).join('|')
-    const canvas = document.createElement('canvas')
-    canvas.width = TEX_W
-    canvas.height = 2 ** Math.round(Math.log2(Math.min(512, Math.max(128, (TEX_W * (view.top - view.bottom)) / view.width))))
-    const ctx = canvas.getContext('2d')!
-    const hit = await this.cache.face(key)
-    if (hit) {
-      const b = await createImageBitmap(hit)
-      ctx.drawImage(b, 0, 0, canvas.width, canvas.height)
-      b.close()
-    } else {
-      const src = await this.pixels(p, t)
-      if (!src || !projectFacade(src, p, view, canvas)) return null
-      canvas.toBlob((b) => b && void this.cache.putFace(key, b), 'image/jpeg', 0.85)
-    }
-    const tex = new THREE.CanvasTexture(canvas)
-    tex.colorSpace = THREE.SRGBColorSpace
-    tex.anisotropy = 4
-    return tex
+  /** the wall in the photo, straightened and measured; null when it cannot be read, undefined when the photo did not load */
+  async facade(p: StreetPhoto, t: number, view: WallView): Promise<FacadeModel | null | undefined> {
+    const key = MODEL_V + '|' + p.id + '|' + [view.wallBearing, view.dist, view.left, view.width, view.bottom, view.top].map((v) => v.toFixed(1)).join('|')
+    const hit = await this.cache.model(key)
+    if (hit) return hit.model
+    const src = await this.pixels(p, t)
+    if (!src) return undefined
+    const img = projectFacade(src, p, view, TEX_W, Math.round(Math.min(768, Math.max(128, (TEX_W * (view.top - view.bottom)) / view.width))))
+    const model = img && analyseFacade(img, view.width, view.top - view.bottom)
+    void this.cache.putModel(key, model)
+    return model
   }
 }
 
@@ -277,12 +272,9 @@ export class MapillaryService {
  * Equirectangular (or plain photo) to rectilinear: for every texel of the wall the ray from the camera is turned into a
  * bearing and an elevation, and the photo is read there. `wallBearing` is the direction the wall faces.
  */
-export function projectFacade(src: ImageData, photo: { compass: number; pano: boolean }, view: WallView, canvas: HTMLCanvasElement): boolean {
+export function projectFacade(src: ImageData, photo: { compass: number; pano: boolean }, view: WallView, W: number, H: number): ImageData | null {
   const { width: sw, height: sh, data: s } = src
-  const W = canvas.width,
-    H = canvas.height
-  const ctx = canvas.getContext('2d')!
-  const out = ctx.createImageData(W, H)
+  const out = new ImageData(W, H)
   const o = out.data
   const focal = sw / 2 / Math.tan(FLAT_FOV / 2)
   const look = (view.wallBearing + 180) * RAD // from the street towards the wall
@@ -323,9 +315,8 @@ export function projectFacade(src: ImageData, photo: { compass: number; pano: bo
       o[q + 3] = 255
     }
   }
-  if (miss > W * H * 0.12) return false // too much of the wall is outside the frame
-  ctx.putImageData(out, 0, 0)
-  return true
+  if (miss > W * H * 0.12) return null // too much of the wall is outside the frame
+  return out
 }
 
 // ---- game map <-> real world -------------------------------------------------------------------------------------
@@ -368,7 +359,7 @@ interface Site {
   wall: Wall | null | undefined // undefined: not looked at yet
   state: 0 | 1 | 2 | 3 // idle, loading, shown, no photo
   retry: number
-  mesh?: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
+  model?: THREE.Group
 }
 const GRID = 100
 
@@ -376,9 +367,13 @@ export class MapillaryFacades {
   group = new THREE.Group()
   /** metres around the player; 0 switches the photos off */
   radius = 150
-  /** walls that show a real photo right now (drives the credit line) */
+  /** fronts modelled after a photo right now (drives the credit line) */
   shown = 0
   service = new MapillaryService()
+  /** set by the world once the street doors exist: the new front leaves them open */
+  doors: HouseDoors | null = null
+  /** shop and home entrances: those walls keep their sign, awning and door */
+  taken: { x: number; z: number }[] = []
   private grid = new Map<string, Site[]>()
   private live = new Set<Site>()
   private busy = 0
@@ -436,6 +431,11 @@ export class MapillaryFacades {
         nz = -(bx - ax) / len
       const mx = (ax + bx) / 2,
         mz = (az + bz) / 2
+      const own = this.taken.some((q) => {
+        const t = ((q.x - ax) * (bx - ax) + (q.z - az) * (bz - az)) / len
+        return t > -3 && t < len + 3 && Math.abs((q.x - ax) * nx + (q.z - az) * nz) < 4
+      })
+      if (own) continue
       let d = 0
       for (const q of [3, 6, 10, 15, 21])
         if (this.roads.surface(mx + nx * q, mz + nz * q) >= 0) {
@@ -452,15 +452,14 @@ export class MapillaryFacades {
     return best
   }
 
-  /** the photo that sees the wall best, with the wall measured from its camera */
+  /** the photos that see the wall, best first, with the wall measured from each camera */
   private pick(s: Site, w: Wall, photos: { photo: StreetPhoto; t: number }[], y: [number, number]) {
     const K = kx(s.frame)
     const mx = (w.ax + w.bx) / 2,
       mz = (w.az + w.bz) / 2
     // bearing the wall faces: x is east, z is south
     const wallBearing = (Math.atan2(w.nx, -w.nz) / RAD + 360) % 360
-    let best: { photo: StreetPhoto; t: number; view: WallView } | null = null,
-      cost = 1e9
+    const out: { cost: number; photo: StreetPhoto; t: number; view: WallView }[] = []
     for (const { photo, t } of photos) {
       const cx = (photo.lon - s.frame.lon) * K + s.frame.x,
         cz = -(photo.lat - s.frame.lat) * KZ + s.frame.z
@@ -475,15 +474,13 @@ export class MapillaryFacades {
       let hidden = this.bIndex.insideAny(cx, cz)
       for (let k = 1; k < 6 && !hidden; k++) hidden = this.bIndex.insideAny(mx + w.nx * 0.8 + ((cx - mx) * k) / 6, mz + w.nz * 0.8 + ((cz - mz) * k) / 6)
       if (hidden) continue
-      const c = side + (photo.pano ? 0 : 6)
-      if (c >= cost) continue
-      cost = c
+      const cost = side + (photo.pano ? 0 : 6)
       // seen from the street the wall's right end is a (outward normal = (dz, -dx)), so distances run from b to a
       const rx = (w.ax - w.bx) / w.len,
         rz = (w.az - w.bz) / w.len
-      best = { photo, t, view: { wallBearing, dist, left: (w.bx - cx) * rx + (w.bz - cz) * rz, width: w.len, bottom: y[0], top: y[1] } }
+      out.push({ cost, photo, t, view: { wallBearing, dist, left: (w.bx - cx) * rx + (w.bz - cz) * rz, width: w.len, bottom: y[0], top: y[1] } })
     }
-    return best
+    return out.sort((p, q) => p.cost - q.cost)
   }
 
   private async load(s: Site) {
@@ -512,32 +509,37 @@ export class MapillaryFacades {
       }
       const street = this.hf.at(mx + w.nx * 2, mz + w.nz * 2)
       const top = hi + this.heights[s.i]
-      const hit = this.pick(s, w, photos, [0, top - street])
-      const tex = hit && (await this.service.facade(hit.photo, hit.t, hit.view))
-      if (!tex) {
-        s.state = 3
+      // a lorry or a tree may stand before one camera: try the next viewpoints, a few metres apart
+      let model: FacadeModel | null = null,
+        failed = false,
+        tries = 0
+      const seen: number[] = []
+      for (const c of this.pick(s, w, photos, [0, top - street])) {
+        const at = c.view.left
+        if (seen.some((q) => Math.abs(q - at) < 2.5)) continue
+        seen.push(at)
+        const m = await this.service.facade(c.photo, c.t, c.view)
+        if (m === undefined) failed = true
+        else if (m) {
+          model = m
+          break
+        }
+        if (++tries >= 4) break
+      }
+      if (!model) {
+        s.state = failed ? 0 : 3
+        s.retry = performance.now() + 60e3
         return
       }
-      if (s.state !== 1) return tex.dispose()
-      const E = 0.05
-      const g = new THREE.BufferGeometry()
-      const P = [w.bx, street, w.bz, w.ax, street, w.az, w.ax, top, w.az, w.bx, top, w.bz]
-      for (let i = 0; i < 12; i += 3) {
-        P[i] += w.nx * E
-        P[i + 2] += w.nz * E
-      }
-      g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3))
-      g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 2, 3].flatMap(() => [w.nx, 0, w.nz]), 3))
-      g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2))
-      g.setIndex([0, 1, 2, 0, 2, 3])
-      // a plain lit surface: no emission, so at night it is only as bright as the street around it
-      const m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92, metalness: 0 })
-      m.userData.noOv = true
-      s.mesh = new THREE.Mesh(g, m)
-      s.mesh.receiveShadow = true
-      s.mesh.matrixAutoUpdate = false
-      this.group.add(s.mesh)
-      this.balconies.hideWall(w.ax, w.az, w.bx, w.bz, true) // the photo already shows the real balconies
+      if (s.state !== 1) return
+      // wall space: x from b to a (left to right from the street), z outwards
+      const door = this.doors?.onWall(w.ax, w.az, w.bx, w.bz) ?? null
+      const g = buildFacade(model, w.len, top - street, s.i, door === null ? null : w.len - door)
+      g.matrixAutoUpdate = false
+      g.matrix.makeBasis(new THREE.Vector3((w.ax - w.bx) / w.len, 0, (w.az - w.bz) / w.len), new THREE.Vector3(0, 1, 0), new THREE.Vector3(w.nx, 0, w.nz)).setPosition(w.bx, street, w.bz)
+      s.model = g
+      this.group.add(g)
+      this.balconies.hideWall(w.ax, w.az, w.bx, w.bz, true) // the model has its own balconies
       s.state = 2
       this.live.add(s)
     } finally {
@@ -546,12 +548,10 @@ export class MapillaryFacades {
   }
 
   private drop(s: Site) {
-    if (s.mesh) {
-      s.mesh.material.map?.dispose()
-      s.mesh.material.dispose()
-      s.mesh.geometry.dispose()
-      this.group.remove(s.mesh)
-      s.mesh = undefined
+    if (s.model) {
+      for (const m of s.model.children) (m as THREE.Mesh).geometry.dispose()
+      this.group.remove(s.model)
+      s.model = undefined
       const w = s.wall!
       this.balconies.hideWall(w.ax, w.az, w.bx, w.bz, false)
     }
@@ -564,9 +564,7 @@ export class MapillaryFacades {
     this.group.visible = on
     this.shown = on ? this.live.size : 0
     if (!on) return
-    // the photo was taken in daylight: take its baked brightness back a little as it gets dark
-    const k = 0.95 - 0.1 * shared.uNight.value
-    for (const s of this.live) s.mesh!.material.color.setScalar(k)
+    lightFacades()
     this.t += dt
     if (this.t < 0.4) return
     this.t = 0
