@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Oyun Hakkında · The Game Of Elazığ</title>
+<meta name="description" content="The Game Of Elazığ nedir? Şehir, araçlar, modifiye, hasar sistemi, görevler, karakter ve kontroller." />
+<meta property="og:type" content="website" />
+<meta property="og:title" content="Oyun Hakkında · The Game Of Elazığ" />
+<meta property="og:description" content="The Game Of Elazığ nedir? Şehir, araçlar, modifiye, hasar sistemi, görevler, karakter ve kontroller." />
+<meta property="og:image" content="/shots/mosque.jpg" />
+<meta name="theme-color" content="#07090d" />
+<link rel="manifest" href="/manifest.webmanifest" />
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+<link rel="stylesheet" href="/site/site.css" />
+</head>
+<body>
+
+<header class="hd">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Ana sayfa"><img src="/icons/icon-192.png" alt="" /><span>The Game Of Elazığ<small>Açık dünya sürüş oyunu</small></span></a>
+    <nav class="nav" id="nav" aria-label="Ana menü">
+      <a class="l" href="/">Ana Sayfa</a>
+      <a class="l on" href="/hakkinda.html">Oyun Hakkında</a>
+      <a class="l" href="/galeri.html">Galeri</a>
+      <a class="l" href="/indir.html">İndir</a>
+    </nav>
+    <div class="hd-cta">
+      <a class="btn pri sm" href="/play/"><svg class="ic fill" aria-hidden="true"><use href="/site/icons.svg#play"/></svg> Online Oyna</a>
+      <button class="burger" aria-label="Menü" aria-expanded="false" aria-controls="nav"><svg class="ic " aria-hidden="true"><use href="/site/icons.svg#menu"/></svg></button>
+    </div>
+  </div>
+</header>
+<main>
+
+<section class="phead">
+  <div class="bg"><img src="/shots/mosque.jpg" alt="" /></div>
+  <div class="wrap"><div class="crumb"><a href="/">Ana Sayfa</a> <svg class="ic " aria-hidden="true"><use href="/site/icons.svg#chev"/></svg> Oyun Hakkında</div><h1>Oyun hakkında</h1><p class="lead">Elazığ'ı seven bir ekibin, Elazığ'ı seven herkes için yaptığı oyun. Neler sunduğunu, nasıl oynandığını ve hangi yapıtların gerçeğine benzetildiğini burada bulursun.</p></div>
+</section>
+<div class="wrap doc">
+  <aside class="toc" aria-label="İçindekiler">
+    <a href="#sehir" class="on">Şehir ve harita</a><a href="#yapitlar">110 yapıt</a><a href="#surus">Sürüş ve araçlar</a><a href="#modifiye">Modifiye</a><a href="#hasar">Hasar sistemi</a><a href="#gorev">Görev ve hikâye</a><a href="#karakter">Karakter</a><a href="#kontroller">Kontroller</a><a href="#teknik">Teknik bilgiler</a><a href="#sss">Sık sorulanlar</a>
+  </aside>
+  <div class="legal">
+    <section id="sehir" class="rv"><h2><svg class="ic " aria-hidden="true"><use href="/site/icons.svg#map"/></svg> Şehir ve harita</h2>
+      <p>Harput'un kayalıklarından Fırat Üniversitesi'ne, Gar'dan Kültür Parkı'na kadar bu şehir bizim için bir sevda. Oyunun haritası uydurma değil. Yol ağı, bina taban alanları, camiler, parklar ve işletmeler OpenStreetMap'ten alınır; arazi yükseklikleri gerçek verilerle şekillenir. Bu yüzden Harput'taki kale, tarihi çarşı ve şehir merkezi gerçek yerlerinde durur.</p>
+      <p>Merkez ve Harput'a ek olarak Ağın, Alacakaya, Arıcak, Baskil, Keban, Karakoçan, Kovancılar, Maden, Palu ve Sivrice ilçe merkezleri de haritada. İlçelerin yolları ve binaları OpenStreetMap'ten gelir. OSM'de bina verisi eksik olan yerlerde sokaklar boyunca bina blokları üretildi. Gerçek mesafeler yüzlerce kilometre tuttuğu için ilçeler birbirine yaklaştırıldı: her biri Merkez'den ya da komşu ilçeden bir karayoluyla bağlanır. Navigasyondan (telefon) ilçe adını yazıp rota alabilirsin.</p>
+      <img class="fig" loading="lazy" src="/shots/castle.jpg" alt="Harput Kalesi" />
+      <div class="facts"><div><b>11</b><span>yerleşim: Merkez + 10 ilçe</span></div><div><b>10.000+</b><span>bina</span></div><div><b>1.386 m</b><span>Harput Kalesi yüksekliği</span></div><div><b>24 saat</b><span>gün ve gece döngüsü</span></div><div><b>Yağmur</b><span>ve sis, gerçek zamanlı hava</span></div></div>
+      <p>Haritayı <kbd>M</kbd> ile açıp yer arayabilir, yol tarifi alabilirsin. Mahalle adları ekranın üstünde belirir.</p></section>
+
+    <section id="surus" class="rv"><h2><svg class="ic " aria-hidden="true"><use href="/site/icons.svg#car"/></svg> Sürüş ve araçlar</h2>
+      <p>On beş araç sürebilirsin: sedan ve hatchback'ler, spor otomobiller, pikaplar, minibüs ve Martı TAG taksi. Her aracın ağırlığı, torku, yol tutuşu ve fren gücü farklıdır; yokuşta ve virajda fark edersin.</p>
+      <p>Takip kamerası, kokpit ve serbest kamera arasında geçiş yapabilirsin. Kokpitte direksiyonu tutan ellerini görürsün; her araç kendi torpido ve direksiyon tasarımına sahiptir. Galeriden yeni araç alırsın, araçların hepsi menüde ve galeride aynı listedir.</p>
+      <img class="fig" loading="lazy" src="/shots/cockpit.jpg" alt="Kokpit görünümü" /></section>
+
+    <section id="yapitlar" class="rv"><h2><svg class="ic " aria-hidden="true"><use href="/site/icons.svg#castle"/></svg> 110 yapıt, gerçeğine benzetildi</h2>
+      <p>Haritadan seçtiğimiz yüz yapıtı tek tek elle modelledik. Her birinin kendi silüeti, malzemesi ve ayrıntısı var: Harput Kalesi kayanın üstünde, Harput Ulu Camii eğri tuğla minaresi ve gri düz çatısıyla, Şefik Gül Evi çıkmalı ahşap katıyla.</p>
+      <div class="chips"><span class="chip">Harput Kalesi</span><span class="chip">Harput Ulu Camii</span><span class="chip">Sara Hatun Camii</span><span class="chip">Meydan Camii</span><span class="chip">Ağa Camii</span><span class="chip">Arap Baba Türbesi</span><span class="chip">Üryan Baba Türbesi</span><span class="chip">Babamansur Türbesi</span><span class="chip">Ahi Musa Türbesi</span><span class="chip">Meryem Ana Kilisesi</span><span class="chip">Şefik Gül Kültür Evi</span><span class="chip">Kahve Fincanı Müzesi</span><span class="chip">Muzıkî Müzesi</span><span class="chip">Alacalı Camii</span><span class="chip">Harput Esediye Camii</span><span class="chip">Ahmet Bey Camii</span><span class="chip">Harput İlköğretim Okulu</span><span class="chip">TRT Harput Verici İstasyonu</span><span class="chip">Arkeoloji ve Etnografya Müzesi</span><span class="chip">Elazığ Valiliği</span><span class="chip">Elazığ Belediyesi</span><span class="chip">Elazığ Garı</span><span class="chip">Orduevi</span><span class="chip">Atatürk Kültür Merkezi</span><span class="chip">Kültür Parkı Kapısı</span><span class="chip">Elazığ Lisesi</span><span class="chip">Anadolu Lisesi</span><span class="chip">Atatürk Anıtı</span><span class="chip">Beyaz Çeşme</span><span class="chip">50'ler Çarşısı</span><span class="chip">DoubleTree Hotel</span><span class="chip">Akgün Otel</span><span class="chip">Polis Merkezi</span><span class="chip">Süryani Kadim Kilisesi</span><span class="chip">Ermeni Protestan Kilisesi</span><span class="chip">Lunapark Dönme Dolap</span><span class="chip">Devlet Tiyatrosu</span><span class="chip">Nurettin Ardıçoğlu Kültür Merkezi</span><span class="chip">Cineworld</span><span class="chip">İtfaiye Müdürlüğü</span><span class="chip">Ticaret Borsası</span><span class="chip">Hazar Düğün Sarayı</span><span class="chip">Uygur İş Merkezi</span><span class="chip">Karabulut Plaza</span><span class="chip">City Blue Pansiyon</span><span class="chip">Zafran Mesire Yeri</span><span class="chip">Asri Mezarlığı</span><span class="chip">Askerlik Şubesi</span><span class="chip">Salih Omurtak Kışlası</span><span class="chip">54. Bakım Merkezi</span><span class="chip">Subay Lojmanları</span><span class="chip">Bayındırlık Lojmanı</span><span class="chip">Çevre ve Şehircilik İl Müdürlüğü</span><span class="chip">Fırat Liman Başkanlığı</span><span class="chip">Fırat Ü. Rektörlük</span><span class="chip">Fırat Üniversitesi</span><span class="chip">Fırat Ü. Hastanesi</span><span class="chip">Fethi Sekin Şehir Hastanesi (merkez)</span><span class="chip">Fethi Sekin Şehir Hastanesi</span><span class="chip">Fırat Teknokent</span><span class="chip">Fırat Ü. Spor Salonu</span><span class="chip">Eğitim Fakültesi</span><span class="chip">Ahmet Kabaklı KYK Yurdu</span><span class="chip">Anadolu Hastanesi</span><span class="chip">Medikalpak Hastanesi</span><span class="chip">Ruh Hastalıkları Hastanesi</span><span class="chip">Dr. İkbal Demirtaş Hastanesi</span><span class="chip">Gazi Teknik Lisesi</span><span class="chip">Şehit Eyyüp Oğuz Fen Lisesi</span><span class="chip">Gazi Anadolu Lisesi</span><span class="chip">75. Yıl Anadolu Lisesi</span><span class="chip">100. Yıl Meslek Lisesi</span><span class="chip">Mehmet Zeki Okulu</span><span class="chip">Namık Kemal İlkokulu</span><span class="chip">Salim Hazardağlı İlkokulu</span><span class="chip">Mehmet Akif Ersoy İlkokulu</span><span class="chip">İstiklal İlkokulu</span><span class="chip">Çarşı Camii</span><span class="chip">Saray Camii</span><span class="chip">Hasan Tahsinpaşa Camii</span><span class="chip">Kırklar Camii</span><span class="chip">Fetih Camii</span><span class="chip">Doğukent Camii</span><span class="chip">İmam Efendi Camii</span><span class="chip">Malabadi Camii</span><span class="chip">Kışla Camii</span><span class="chip">İhsaniye Camii</span><span class="chip">Bölge Camisi</span><span class="chip">Tevfikiye Camii</span><span class="chip">Onurlar Camii</span><span class="chip">İzzet Paşa Camii</span><span class="chip">Sürsürü Yeşil Camii</span><span class="chip">Müyesser Emin Canpolat Camii</span><span class="chip">Hacı Feti Camii</span><span class="chip">Hacı Mustafa Şahin Camii</span><span class="chip">Çimento Fabrikası Camii</span><span class="chip">Hacı Sabri Camii</span><span class="chip">İmam-ı Azam Camii</span><span class="chip">Hacı Osman Camii</span><span class="chip">Karşıyaka Camii</span><span class="chip">Çırçır Şelalesi (Keban)</span><span class="chip">Palu Kalesi</span><span class="chip">Saklıkapı Kanyonu (Baskil)</span><span class="chip">Golan Kaplıcaları (Karakoçan)</span><span class="chip">Erimli Şelalesi (Arıcak)</span><span class="chip">Gölalan Gölcüğü (Ağın)</span><span class="chip">Alacakaya Mermer Ocağı</span><span class="chip">Hazar Gölü (Sivrice)</span><span class="chip">Maden Bakır Ocağı</span><span class="chip">Kovancılar Saat Kulesi</span></div></section>
+
+    <section id="modifiye" class="rv"><h2><svg class="ic " aria-hidden="true"><use href="/site/icons.svg#wrench"/></svg> Modifiye atölyesi</h2>
+      <p>Şehir Garajı'ndaki atölyede arabana toplam 18 parça takabilirsin. Parçaların bir kısmı performansı, bir kısmı yalnızca görünümü değiştirir.</p>
+      <table class="tb"><thead><tr><th>Grup</th><th>Neler var</th></tr></thead><tbody><tr><td>Teknik</td><td>Motor (3 seviye), turbo, fren (3), lastik (3), hafifletme (2). Tork, fren, yol tutuş ve ağırlık gerçekten değişir.</td></tr><tr><td>Konfor</td><td>Büyük depo, konfor süspansiyonu (kamera sarsıntısı azalır), güçlendirilmiş kaporta, oto onarım kiti.</td></tr><tr><td>Görünüş</td><td>Boya, jant rengi, cam filmi, spoiler (dudak ya da kanat) ve neon zemin ışığı.</td></tr><tr><td>İç mekân</td><td>Torpido, koltuk, direksiyon ve aksan şeridi renkleri. Her aracın kendi iç tasarımı vardır.</td></tr></tbody></table>
+      <p>Her aracın ayarı ayrı saklanır. Boya, jant, spoiler ve neon, dışarıdan görünür.</p></section>
+
+    <section id="hasar" class="rv"><h2><svg class="ic " aria-hidden="true"><use href="/site/icons.svg#crash"/></svg> Hasar sistemi</h2>
+      <p>Araç hasarı yalnızca bir can çubuğu değil, gözle görülür. Çarpma noktasında kaporta çöker, ön ve arka camlarda çatlak ağı oluşur, sert çarpışmada tampon ve aynalar kopup yola düşer. Parçalar fizikle yuvarlanır, bir süre sonra kaybolur.</p>
+      <img class="fig" loading="lazy" src="/shots/crash.jpg" alt="Hasarlı araç" />
+      <p>Zırhlı kaporta hasarı azaltır, onarım kiti aracı yavaşça iyileştirir. Aracı tamir ettiğinde tüm görsel hasar da sıfırlanır.</p></section>
+
+    <section id="gorev" class="rv"><h2><svg class="ic " aria-hidden="true"><use href="/site/icons.svg#taxi"/></svg> Görev ve hikâye</h2>
+      <p>Telefonundan (<kbd>K</kbd>) iş alırsın: taksi yolcusu taşırsın, kurye paketi teslim edersin ya da VIP transfer yaparsın. Yolcu alıp bırakırsın, bahşiş kazanırsın, puanın yükselir.</p>
+      <div class="chips"><span class="chip"><svg class="ic " aria-hidden="true"><use href="/site/icons.svg#taxi"/></svg> Martı TAG taksi</span><span class="chip"><svg class="ic " aria-hidden="true"><use href="/site/icons.svg#bag"/></svg> Kurye</span><span class="chip"><svg class="ic " aria-hidden="true"><use href="/site/icons.svg#star"/></svg> VIP transfer</span><span class="chip"><svg class="ic " aria-hidden="true"><use href="/site/icons.svg#book"/></svg> 8 bölümlük hikâye</span><span class="chip"><svg class="ic " aria-hidden="true"><use href="/site/icons.svg#target"/></svg> 9 uzun vadeli hedef</span></div>
+      <p>Hedefler: belirli bir servete ulaşmak, araç koleksiyonu yapmak, tam seviye modifiye, taksi seferleri, kilometre ve daha fazlası. Her biri para ödülü verir.</p>
+      <img class="fig" loading="lazy" src="/shots/shop.jpg" alt="Market içi" />
+      <p>Market, eczane, fırın, kafe, lokanta, banka ve giyim dükkânlarının içine girebilirsin. Tezgâha yaklaşıp satıcıyla konuşursun.</p></section>
+
+    <section id="karakter" class="rv"><h2><svg class="ic " aria-hidden="true"><use href="/site/icons.svg#user"/></svg> Karakter</h2>
+      <p>Ana menüdeki Karakter ekranında ten rengini, saç stilini ve rengini, sakalı, kıyafet renklerini ve boyunu seçersin. İstersen kameranla yüzünü tarat: ten ve saç rengin karaktere uygulanır.</p>
+      <div class="notice" style="margin:22px 0"><svg class="ic " aria-hidden="true"><use href="/site/icons.svg#lock"/></svg><div><b>Gizlilik.</b> Kamera görüntüsü yalnızca senin cihazında işlenir; kaydedilmez, hiçbir yere gönderilmez. Sadece birkaç renk değeri alınır. Yüzünün şeklini 3 boyuta çevirmez.</div></div></section>
+
+    <section id="kontroller" class="rv"><h2><svg class="ic " aria-hidden="true"><use href="/site/icons.svg#gamepad"/></svg> Kontroller</h2>
+      <table class="tb"><thead><tr><th>Tuş</th><th>İşlev</th></tr></thead><tbody>
+        <tr><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td><td>Gaz, direksiyon, fren ve geri</td></tr>
+        <tr><td><kbd>Boşluk</kbd></td><td>El freni</td></tr>
+        <tr><td><kbd>V</kbd> <kbd>B</kbd></td><td>Kamera değiştir, arkaya bak</td></tr>
+        <tr><td><kbd>M</kbd> <kbd>K</kbd></td><td>Harita, telefon</td></tr>
+        <tr><td><kbd>H</kbd> <kbd>N</kbd></td><td>Korna, radyo</td></tr>
+        <tr><td><kbd>R</kbd> <kbd>P</kbd></td><td>Aracı düzelt, duraklat</td></tr>
+        <tr><td><kbd>T</kbd> <kbd>Y</kbd></td><td>Günün saatini değiştir, yağmuru aç / kapat</td></tr>
+      </tbody></table>
+      <p>Dükkân ve garaj girişlerinde ekrandaki ipucunu izle. Telefonda sürüş yöntemini Ayarlar'dan seçersin: joystick, ekran direksiyonu, ok tuşları ya da telefonu eğerek. Hassasiyet ve grafik kalitesi de ayarlanabilir.</p></section>
+
+    <section id="teknik" class="rv"><h2><svg class="ic " aria-hidden="true"><use href="/site/icons.svg#layers"/></svg> Teknik bilgiler</h2>
+      <p>Oyun three.js ile çizilir, React ve TypeScript ile yazılmıştır. Harita verisi OpenStreetMap katkıcılarına aittir. Oyun bir web uygulamasıdır (PWA): ana ekrana eklenince kendi simgesiyle tam ekran açılır, ilk yüklemeden sonra çevrimdışı da çalışır.</p>
+      <div class="chips"><span class="chip"><svg class="ic " aria-hidden="true"><use href="/site/icons.svg#globe"/></svg> Tarayıcıda çalışır</span><span class="chip"><svg class="ic " aria-hidden="true"><use href="/site/icons.svg#wifi"/></svg> Çevrimdışı destek</span><span class="chip"><svg class="ic " aria-hidden="true"><use href="/site/icons.svg#shield"/></svg> Hesap ve izleme yok</span><span class="chip"><svg class="ic " aria-hidden="true"><use href="/site/icons.svg#phone"/></svg> Telefon, tablet, bilgisayar</span></div></section>
+
+    <section id="sss" class="rv"><h2><svg class="ic " aria-hidden="true"><use href="/site/icons.svg#info"/></svg> Sık sorulanlar</h2>
+      <details class="faq"><summary>Ücretsiz mi?<svg class="ic"><use href="/site/icons.svg#down"/></svg></summary><p>Evet. Hesap açmak ya da bir şey kurmak gerekmez.</p></details>
+      <details class="faq"><summary>İnternet gerekir mi?<svg class="ic"><use href="/site/icons.svg#down"/></svg></summary><p>İlk açılışta oyun dosyaları ve harita verisi indirilir (yaklaşık 3 MB). Sonrasında çevrimdışı açılır.</p></details>
+      <details class="faq"><summary>Telefonda takılıyor, ne yapmalıyım?<svg class="ic"><use href="/site/icons.svg#down"/></svg></summary><p>Ayarlar'dan grafik kalitesini düşür, trafik yoğunluğunu azalt. Oyun, kare hızı düşünce çözünürlüğü kendiliğinden azaltır.</p></details>
+      <details class="faq"><summary>iPhone'da çalışır mı?<svg class="ic"><use href="/site/icons.svg#down"/></svg></summary><p>Safari ile açıp Ana Ekrana Ekle dersen çalışır. Adımlar için İndir sayfasına bak.</p></details>
+      <details class="faq"><summary>Kamera izni neden isteniyor?<svg class="ic"><use href="/site/icons.svg#down"/></svg></summary><p>Yalnızca Karakter ekranındaki yüz tarama için. İzin vermezsen renkleri elle seçersin. Görüntü cihazından çıkmaz.</p></details>
+    </section>
+  </div>
+</div>
+
+<section class="sec"><div class="wrap">
+  <div class="band rv">
+    <h2>Hoş geldin gakgoş, memleket seni bekliyor.</h2>
+    <p>Hesap yok, kurulum yok. Tarayıcıdan aç, istersen telefonuna uygulama gibi yükle. Çayın demli, yolun açık olsun.</p>
+    <div class="cta"><a class="btn pri lg" href="/play/"><svg class="ic fill" aria-hidden="true"><use href="/site/icons.svg#play"/></svg> Online Oyna</a><a class="btn lg" href="/indir.html"><svg class="ic " aria-hidden="true"><use href="/site/icons.svg#download"/></svg> Nasıl indirilir</a></div>
+  </div>
+</div></section>
+</main>
+
+<footer class="ft">
+  <div class="wrap">
+    <div class="ft-grid">
+      <div>
+        <a class="brand" href="/"><img src="/icons/icon-192.png" alt="" /><span>The Game Of Elazığ<small>Açık dünya sürüş oyunu</small></span></a>
+        <p>Gerçek Elazığ haritasında, tarayıcıda çalışan 3D açık dünya sürüş oyunu. Kurulum yok, hesap yok.</p>
+      </div>
+      <div><h4>Sayfalar</h4><ul><li><a href="/">Ana Sayfa</a></li><li><a href="/hakkinda.html">Oyun Hakkında</a></li><li><a href="/galeri.html">Galeri</a></li><li><a href="/indir.html">İndir</a></li></ul></div>
+      <div><h4>Oyun</h4><ul><li><a href="/play/">Online oyna</a></li><li><a href="/indir.html#android">Android'e yükle</a></li><li><a href="/indir.html#ios">iPhone'a yükle</a></li><li><a href="/indir.html#pc">Bilgisayara yükle</a></li></ul></div>
+      <div><h4>Bilgi</h4><ul><li><a href="/hakkinda.html#kontroller">Kontroller</a></li><li><a href="/hakkinda.html#teknik">Teknik bilgiler</a></li><li><a href="/hakkinda.html#sss">Sık sorulanlar</a></li><li><a href="/privacy">Gizlilik politikası</a></li><li><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">Harita verisi: OpenStreetMap</a></li></ul></div>
+    </div>
+    <div class="ft-bot">
+      <span>© 2026 The Game Of Elazığ</span>
+      <span class="made">Powered and secured by <a href="https://yazilimci-kerem.github.io/yazlimci-kerem.github.io/" target="_blank" rel="noopener noreferrer">Kerem Demir</a></span>
+    </div>
+  </div>
+</footer>
+<script src="/site/site.js" defer></script>
+</body>
+</html>
