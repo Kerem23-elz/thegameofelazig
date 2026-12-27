@@ -31,7 +31,7 @@
   <section class="scene" id="s2">
     <span class="mask"><span class="in kicker"><b>Gerçek</b> yollar</span></span>
     <span class="mask"><span class="in title">Binlerce bina</span></span>
-    <span class="mask"><span class="in sub">OpenStreetMap ile birebir</span></span>
+    <span class="mask"><span class="in sub">OpenStreetMap haritasıyla</span></span>
     <i class="hair"></i>
   </section>
 
@@ -204,14 +204,15 @@
     [31.55, 1.5, 'Yağmur yağınca', 'Su sıçrar', []],
     [39.0, 3.0, 'Tezgâha kadar yürü', 'Dükkânlara gir', []],
     [43.05, 1.5, 'Cumhuriyet Meydanı', 'Yöresel lezzetler', []],
-    [47.95, 2.1, 'Bordo beyaz', 'Elazığspor Store', []],
+    [45.3, 1.35, 'Meydanda hayat', 'Gakgoşlar', []],
+    [47.95, 2.1, 'Stadyumun altında', 'Elazığspor Store', []],
     [50.85, 2.4, '14 mağaza', 'AVM’lere gir', []],
     [54.1, 3.2, 'Gece işi', 'Ev soygunu', []],
     [58.05, 2.2, 'Aynı şehirde 8 kişi', 'Çok oyunculu', []],
-    [47.0 + INS, 1.6, 'Keban', 'Çırçır Şelalesi', ['Keban', 'Üç kademeli şelale']],
+    [47.0 + INS, 1.6, 'Keban', 'Keban Barajı', ['Keban', 'Baraj gölü']],
     [49.95 + INS, 1.4, 'Palu', 'Palu Kalesi', ['Palu', 'Kaya üstünde kale']],
     [52.55 + INS, 1.4, 'Sivrice', 'Hazar Gölü', ['Sivrice', 'Göl kıyısı']],
-    [55.15 + INS, 1.2, 'Maden', 'Bakır Ocağı', ['Maden', 'Açık ocak']]]
+    [55.15 + INS, 1.2, 'Baskil', 'İlçe meydanı', ['Baskil', 'Meydan']]]
   dist.forEach(([t, hold, k, ti]) => {
     const s = $('#sd'), ins = $$('.in', s), hair = $('.hair', s)
     tl.call(() => { $('#sdK').textContent = k; $('#sdT').textContent = ti }, null, t - 0.01)

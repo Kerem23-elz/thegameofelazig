@@ -34,3 +34,6 @@ tools/_arsiv
 .env
 .env.*
 !.env.example
+
+# TV master of the promo film, too big for the repo
+/tanitim-1080p.mp4

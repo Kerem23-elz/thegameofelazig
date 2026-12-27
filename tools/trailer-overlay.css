@@ -114,3 +114,6 @@ body.demo-bg::after {
 #ui button { background: rgba(0,0,0,.55); color: #fff; border: 1px solid rgba(255,255,255,.35); padding: 7px 12px; cursor: pointer; letter-spacing: .12em; }
 #ui button:hover { border-color: #fff; }
 body.rec #ui { display: none; }
+
+/* readable over bright walls and sky */
+.in{text-shadow:0 2px 6px rgba(0,0,0,.55),0 0 34px rgba(0,0,0,.6)}
