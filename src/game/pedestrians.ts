@@ -1,12 +1,14 @@
 import * as THREE from 'three'
 import type { Heightfield, RoadData } from './data'
-import type { BuildingIndex, NavGraph } from './roadnet'
+import type { BuildingIndex, NavGraph, RoadIndex } from './roadnet'
 import type { Vehicle } from './vehicle'
 import type { Plaza } from './plazas'
 import { bodyMaterial } from '../graphics/bodyMaterials'
 import { HAIR, JACKETS, PANTS, PART, SCARF, SHIRTS, SKIN } from './humans'
 import { bodyPart, type SculptName } from './body'
 import type { NpcDef } from './shops'
+import { mayWalk, type Arm } from './junctions'
+import { WALK_UP, asphaltLift } from './roads'
 import { KIT_CODE, KIT_SLEEVE, kitId, kitMaterial } from './kit'
 
 export interface Ped {
@@ -70,6 +72,31 @@ export interface Ped {
   gun?: 'bat' | 'pistol' | 'smg' | 'shotgun' | 'rpg'
   punch?: number // seconds since the swing started
   punchArm?: number
+  // walking: the way to the next corner
+  legs?: Leg[]
+  next?: { a: number; b: number; road: number; side: number }
+  on?: boolean // on the carriageway
+  h?: number // height of the paving under the feet
+  held?: number
+  turns?: number
+  sockHex?: string // shorts and socks
+  shoot?: number // seconds left of a kick
+  cheer?: boolean
+}
+interface Leg {
+  x: number
+  z: number
+  h: number
+  arm?: Arm
+  over?: boolean
+}
+interface Way {
+  to: number
+  road: number
+  c: number
+  dx: number
+  dz: number
+  phi: number
 }
 
 const m4 = new THREE.Matrix4()
@@ -146,14 +173,14 @@ export class Pedestrians {
       leather = bodyMaterial('leather')
     const matOf = (n: SculptName) => (n === 'head' || n === 'headF' || n.startsWith('hand') || n.startsWith('fist') || n === 'foreArm' || n === 'bareArm' ? skinM : n === 'hair' || n === 'hairF' || n === 'hairLong' || n === 'beard' ? hairM : n === 'face' ? eyes : n === 'shoe' ? leather : n === 'thigh' || n === 'shin' || n === 'pelvis' ? denim : n === 'coat' || n === 'jacket' ? wool : cloth)
     for (const [n, per] of BODY) {
-      cap(n, bodyPart(n, false), (this.max + 101) * per, matOf(n))
+      cap(n, bodyPart(n, false), (this.max + 150) * per, matOf(n))
       cap(`${n}#`, bodyPart(n, true), HI_MAX * per, matOf(n))
     }
     for (const hi of [false, true]) {
       const t = bodyPart('torso', hi),
         a = bodyPart('sleeve', hi)
-      cap(hi ? 'kit#' : 'kit', t, hi ? HI_MAX : this.max + 101, bodyMaterial('knit', kitMaterial(t, 'body')))
-      cap(hi ? 'kitArm#' : 'kitArm', a, (hi ? HI_MAX : this.max + 101) * 2, bodyMaterial('knit', kitMaterial(t, 'sleeve', a)))
+      cap(hi ? 'kit#' : 'kit', t, hi ? HI_MAX : this.max + 150, bodyMaterial('knit', kitMaterial(t, 'body')))
+      cap(hi ? 'kitArm#' : 'kitArm', a, (hi ? HI_MAX : this.max + 150) * 2, bodyMaterial('knit', kitMaterial(t, 'sleeve', a)))
     }
     for (const g of GUNS) cap(g as Names, PART[g as Gun], this.max, std(g === 'bat' ? 0.7 : 0.38, g === 'bat' ? 0 : 0.6, false))
     const blank = () => this.blank()
@@ -274,6 +301,16 @@ export class Pedestrians {
     d = Math.atan2(Math.sin(d), Math.cos(d))
     p.yaw += d * Math.min(1, 8 * dt)
   }
+  /** footballers and the queue at the ticket office, moved by match.ts */
+  extras: Ped[] = []
+  /** on match days the streets round the stadium fill with supporters */
+  fanZone: { x: number; z: number; r: number } | null = null
+  stranger(): Ped {
+    const p = this.blank()
+    this.look(p)
+    p.active = true
+    return p
+  }
   /** players from other computers, moved by multi.ts */
   guests: Ped[] = []
   guest(): Ped {
@@ -314,10 +351,6 @@ export class Pedestrians {
     h.y = this.groundY !== null ? this.groundY + 0.18 : this.hf.at(x, z) + this.lift(x, z)
   }
 
-  private walkable(n: number): boolean {
-    return this.graph.adj[n].some((ed) => ed.c >= 2 && ed.c <= 4)
-  }
-
   private place(p: Ped, px: number, pz: number, minD: number, maxD: number): boolean {
     const near = this.plazas.filter((z) => Math.hypot(z.x - px, z.z - pz) < 260)
     if (near.length && Math.random() < 0.3) {
@@ -327,6 +360,7 @@ export class Pedestrians {
       p.plaza = pl
       p.x = pl.x + Math.cos(a) * r
       p.z = pl.z + Math.sin(a) * r
+      if (!this.clear(p.x, p.z)) return false
       p.tx = p.x
       p.tz = p.z
       p.wait = Math.random() * 3
@@ -338,34 +372,233 @@ export class Pedestrians {
       const ang = Math.random() * 6.283
       const d = minD + Math.random() * (maxD - minD)
       const n = this.graph.nearest(px + Math.cos(ang) * d, pz + Math.sin(ang) * d, 4, 60)
-      if (n < 0 || !this.walkable(n)) continue
-      const opts = this.graph.adj[n].filter((ed) => ed.c >= 2 && ed.c <= 4)
+      if (n < 0) continue
+      const opts = this.graph.arms[n].filter((q) => this.paved(q))
+      if (!opts.length) continue
       const ed = opts[Math.floor(Math.random() * opts.length)]
       p.a = n
       p.b = ed.to
-      p.t = Math.random() * 0.9
       p.road = ed.road
       p.side = Math.random() < 0.5 ? -1 : 1
       p.speed = 1.1 + Math.random() * 0.7
-      this.pos(p)
-      if (Math.hypot(p.x - px, p.z - pz) < minD * 0.8) continue
+      p.legs = []
+      p.wait = 0
+      const [x, z] = this.beside(n, ed.to, ed.road, p.side, 0.15 + Math.random() * 0.7)
+      if (Math.hypot(x - px, z - pz) < minD * 0.8 || !this.clear(x, z)) continue
+      p.x = x
+      p.z = z
+      p.h = asphaltLift(ed.c) + WALK_UP
       return true
     }
     return false
   }
 
-  private pos(p: Ped) {
+  /** streets with a pavement */
+  private paved(q: { road: number; c: number }) {
+    const r = this.roads[q.road]
+    return q.c >= 2 && q.c <= 4 && !r.b && !r.u
+  }
+  /** a spot on the pavement of the street a-b; side +1 = left of the walking direction (-dz, dx) */
+  private beside(a: number, b: number, road: number, side: number, t: number): [number, number] {
     const g = this.graph
-    const ax = g.xs[p.a],
-      az = g.zs[p.a],
-      bx = g.xs[p.b],
-      bz = g.zs[p.b]
-    const dx = bx - ax,
-      dz = bz - az
-    const l = Math.hypot(dx, dz) || 1
-    const hw = (this.roads[p.road]?.w ?? 8) / 2 + 1.5
-    p.x = ax + dx * p.t + (-dz / l) * hw * p.side
-    p.z = az + dz * p.t + (dx / l) * hw * p.side
+    const dx = g.xs[b] - g.xs[a],
+      dz = g.zs[b] - g.zs[a]
+    const o = ((this.roads[road].w / 2 + 0.95) * side) / (Math.hypot(dx, dz) || 1)
+    return [g.xs[a] + dx * t - dz * o, g.zs[a] + dz * t + dx * o]
+  }
+  /** no carriageway under this point */
+  roadIndex: RoadIndex | null = null
+  private clear(x: number, z: number) {
+    return !this.roadIndex?.asphalt(x, z, -1, -0.15)
+  }
+  private clearPath(x0: number, z0: number, x1: number, z1: number) {
+    const n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 1.5)
+    for (let i = 1; i <= n; i++) if (!this.clear(x0 + ((x1 - x0) * i) / n, z0 + ((z1 - z0) * i) / n)) return false
+    return true
+  }
+  /** where the pavements of two neighbouring streets meet; sa, sb = side of each street seen from the node */
+  private corner(n: number, A: Way, sa: number, B: Way, sb: number): [number, number] | null {
+    const g = this.graph
+    const ha = (this.roads[A.road].w / 2 + 0.95) * sa,
+      hb = (this.roads[B.road].w / 2 + 0.95) * sb
+    const x = g.xs[n],
+      z = g.zs[n]
+    const ax = -A.dz * ha,
+      az = A.dx * ha,
+      bx = -B.dz * hb,
+      bz = B.dx * hb
+    const cr = A.dx * B.dz - A.dz * B.dx
+    if (Math.abs(cr) < 0.2) return A.dx * B.dx + A.dz * B.dz < 0 ? [x + (ax + bx) / 2, z + (az + bz) / 2] : null
+    const u = ((bx - ax) * B.dz - (bz - az) * B.dx) / cr
+    return u < -9 || u > 18 ? null : [x + ax + A.dx * u, z + az + A.dz * u]
+  }
+  private ways(n: number): Way[] {
+    const g = this.graph
+    return g.arms[n]
+      .map((q) => {
+        const dx = g.xs[q.to] - g.xs[n],
+          dz = g.zs[q.to] - g.zs[n]
+        const l = Math.hypot(dx, dz) || 1
+        return { ...q, dx: dx / l, dz: dz / l, phi: Math.atan2(dz, dx) }
+      })
+      .sort((p, q) => p.phi - q.phi)
+  }
+  /** Decides how to go on at the end of the street: round the corner, or over a crosswalk or a side street's mouth. */
+  private plan(p: Ped) {
+    const g = this.graph
+    const ways = this.ways(p.b)
+    const at = ways.findIndex((w) => w.to === p.a)
+    if (at < 0) {
+      p.active = false
+      return
+    }
+    const A = ways[at],
+      N = ways.length,
+      s = p.side
+    const way = (k: number) => ways[(((at - s * k) % N) + N) % N]
+    const walkH = (c: number) => asphaltLift(c) + WALK_UP
+    type Opt = { legs: Leg[]; to: Way; side: number; score: number }
+    const opts: Opt[] = []
+    /** over the painted crosswalk of a street, from its side `from` (seen from the node) to the other */
+    const zebra = (w: Way, from: number): Leg[] | null => {
+      const arm = g.armOf.get(p.b + '>' + w.to)
+      if (!arm?.cross) return null
+      const o = arm.hw + 0.95
+      const v = Math.random() * 1.8 - 0.9
+      const P = (sd: number) => [arm.x - arm.dz * o * sd + arm.dx * v, arm.z + arm.dx * o * sd + arm.dz * v]
+      const [x0, z0] = P(from),
+        [x1, z1] = P(-from)
+      return [
+        { x: x0, z: z0, h: walkH(w.c) },
+        { x: x1, z: z1, h: walkH(w.c), arm, over: true },
+      ]
+    }
+    let legs: Leg[] = []
+    let prev = A,
+      ps = -s
+    for (let k = 1; k <= Math.min(N - 1, 3); k++) {
+      const B = way(k)
+      const c = this.corner(p.b, prev, ps, B, s)
+      if (!c) break
+      legs = [...legs, { x: c[0], z: c[1], h: walkH(B.c) }]
+      if (this.paved(B)) opts.push({ legs, to: B, side: s, score: -(B.dx * A.dx + B.dz * A.dz) + Math.random() * 1.3 })
+      // go on past B: only where people may cross
+      const zb = zebra(B, s)
+      if (zb) legs = [...legs, ...zb]
+      else if (B.c >= 4) {
+        const n = way(k + 1)
+        const c2 = k + 1 < N ? this.corner(p.b, B, -s, n, s) : null
+        if (!c2 || Math.hypot(c2[0] - c[0], c2[1] - c[1]) > 13) break
+        legs = [...legs, { x: c2[0], z: c2[1], h: walkH(B.c), over: true }]
+      } else break
+      prev = B
+      ps = -s
+    }
+    // over to the other side of this same street, and on from there
+    const own = Math.random() < 0.3 ? zebra(A, -s) : null
+    if (own && this.clearPath(p.x, p.z, own[0].x, own[0].z)) {
+      p.legs = own
+      p.next = { a: p.a, b: p.b, road: p.road, side: -s }
+      return
+    }
+    opts.sort((q, r) => r.score - q.score)
+    for (const o of opts) {
+      let x = p.x,
+        z = p.z,
+        ok = true
+      for (const l of o.legs) {
+        if (!l.over && !this.clearPath(x, z, l.x, l.z)) {
+          ok = false
+          break
+        }
+        x = l.x
+        z = l.z
+      }
+      if (!ok) continue
+      p.legs = o.legs
+      p.next = { a: p.b, b: o.to.to, road: o.to.road, side: o.side }
+      return
+    }
+    // nowhere to go without stepping on the road: turn round on the same pavement
+    p.turns = (p.turns ?? 0) + 1
+    if (p.turns > 3) {
+      p.wait = 3 + Math.random() * 5
+      p.turns = 0
+      if (Math.hypot(p.x - this.fx, p.z - this.fz) > 35) p.active = false
+    }
+    p.legs = []
+    p.next = undefined
+    ;[p.a, p.b] = [p.b, p.a]
+    p.side = -p.side
+  }
+  /** may this person step onto the road now? */
+  private mayGo(p: Ped, l: Leg, player: Vehicle | null, others: Vehicle[]) {
+    const lights = !!l.arm?.j.lights
+    if (lights && !mayWalk(l.arm!, this.graph.time)) return false
+    const mx = (p.x + l.x) / 2,
+      mz = (p.z + l.z) / 2
+    const patient = (p.held ?? 0) < 5
+    for (const v of player ? [player, ...others] : others) {
+      const dx = mx - v.x,
+        dz = mz - v.z
+      const d = Math.hypot(dx, dz)
+      if (d < 4.5 && v.speed > 0.3) return false
+      // on green only a car that is turning in matters: the others are held by their red light
+      if (lights && d > 13) continue
+      if (d < 26 && v.speed > 1.5 && patient && (dx * Math.sin(v.psi) + dz * Math.cos(v.psi)) / d > 0.5) return false
+    }
+    return true
+  }
+  /** people on the road right now: cars wait for them */
+  crossers: Ped[] = []
+  private walk(p: Ped, dt: number, player: Vehicle | null, others: Vehicle[]) {
+    if (p.wait > 0) {
+      p.wait -= dt
+      p.move = 0
+      return
+    }
+    if (!p.legs?.length) {
+      this.plan(p)
+      p.move = 0
+      if (!p.legs?.length) return
+    }
+    const l = p.legs[0]
+    if (l.over && !p.on) {
+      if (!this.mayGo(p, l, player, others)) {
+        p.held = (p.held ?? 0) + dt
+        p.move = 0
+        this.faceTo(p, l.x, l.z, dt)
+        return
+      }
+      p.on = true
+      p.held = 0
+    }
+    const dx = l.x - p.x,
+      dz = l.z - p.z
+    const d = Math.hypot(dx, dz)
+    const sp = p.speed * (p.on ? 1.25 : 1)
+    if (d < sp * dt + 0.12) {
+      p.x = l.x
+      p.z = l.z
+      p.h = l.h
+      p.on = false
+      p.legs.shift()
+      if (!p.legs.length && p.next) {
+        if (p.next.a !== p.a) p.turns = 0
+        Object.assign(p, p.next)
+        p.next = undefined
+      }
+      return
+    }
+    p.x += (dx / d) * sp * dt
+    p.z += (dz / d) * sp * dt
+    p.move = sp
+    p.phase += dt * sp * 4.2
+    this.faceTo(p, l.x, l.z, dt)
+    if (p.on) {
+      this.crossers.push(p)
+      p.h = l.h - WALK_UP
+    }
   }
 
   private spawn(p: Ped, px: number, pz: number, minD: number, maxD: number) {
@@ -397,7 +630,10 @@ export class Pedestrians {
     p.hairStyle = p.female ? (Math.random() < 0.8 ? 1 : 0) : Math.random() < 0.1 ? 2 : Math.random() < 0.12 ? 3 : 0
     p.beard = !p.female && Math.random() < 0.38
     p.shoeHex = Math.random() < 0.45 ? '#1c1b1b' : Math.random() < 0.5 ? '#8d8a84' : '#4a3426'
-    if (!p.coat && Math.random() < 0.14) this.wear(p, Math.random() < 0.65 ? 0 : 1)
+    const fz = this.fanZone
+    const mad = !!fz && Math.hypot(p.x - fz.x, p.z - fz.z) < fz.r
+    if (mad && Math.random() < 0.7) p.coat = false
+    if (!p.coat && Math.random() < (mad ? 0.85 : 0.14)) this.wear(p, Math.random() < 0.65 ? 0 : 1)
   }
   /** Elazığspor supporters */
   wear(p: Ped, k: number) {
@@ -422,6 +658,7 @@ export class Pedestrians {
     this.fz = fz
     const hp = this.hero
     this.visNpcs = []
+    this.crossers = []
     for (const n of this.npcList) {
       if (this.visNpcs.length >= 70) break
       if (Math.abs(n.x - fx) > 150 || Math.abs(n.z - fz) > 150) continue
@@ -466,9 +703,9 @@ export class Pedestrians {
         p.y = this.hf.at(p.x, p.z) + 0.18
         continue
       }
-      p.phase += dt * p.speed * 4.2
-      p.move = p.speed
       if (p.plaza) {
+        p.phase += dt * p.speed * 4.2
+        p.move = p.speed
         if (p.wait > 0) {
           p.wait -= dt
           p.move = 0
@@ -479,8 +716,12 @@ export class Pedestrians {
           if (l < 0.6) {
             const a = Math.random() * 6.283,
               r = Math.sqrt(Math.random()) * p.plaza.r * 0.85
-            p.tx = p.plaza.x + Math.cos(a) * r
-            p.tz = p.plaza.z + Math.sin(a) * r
+            const gx = p.plaza.x + Math.cos(a) * r,
+              gz = p.plaza.z + Math.sin(a) * r
+            if (this.clearPath(p.x, p.z, gx, gz)) {
+              p.tx = gx
+              p.tz = gz
+            }
             p.wait = Math.random() < 0.5 ? 2 + Math.random() * 6 : 0
           } else {
             p.x += (dx / l) * p.speed * dt
@@ -489,50 +730,18 @@ export class Pedestrians {
           }
         }
       } else {
-        const g = this.graph
-        const dx = g.xs[p.b] - g.xs[p.a],
-          dz = g.zs[p.b] - g.zs[p.a]
-        const l = Math.hypot(dx, dz) || 1
-        p.t += (p.speed * dt) / l
-        if (p.t >= 1) {
-          const opts = g.adj[p.b].filter((ed) => ed.c >= 2 && ed.c <= 4 && ed.to !== p.a)
-          if (!opts.length) {
-            const back = g.adj[p.b].find((ed) => ed.c >= 2 && ed.c <= 4)
-            if (!back) {
-              p.active = false
-              continue
-            }
-            p.a = p.b
-            p.b = back.to
-            p.road = back.road
-            p.side = -p.side
-          } else {
-            let best = opts[0],
-              bs = -9
-            for (const o of opts) {
-              const ox = g.xs[o.to] - g.xs[p.b],
-                oz = g.zs[o.to] - g.zs[p.b]
-              const s = (ox * dx + oz * dz) / ((Math.hypot(ox, oz) || 1) * l) + Math.random() * 0.9
-              if (s > bs) {
-                bs = s
-                best = o
-              }
-            }
-            p.a = p.b
-            p.b = best.to
-            p.road = best.road
-          }
-          p.t = 0
-        }
-        const ox = p.x,
-          oz = p.z
-        this.pos(p)
-        const mx = p.x - ox,
-          mz = p.z - oz
-        if (mx * mx + mz * mz > 1e-6) p.yaw = Math.atan2(mx, mz)
+        this.walk(p, dt, player, others)
+        if (!p.active) continue
       }
-      if (this.avoid) [p.x, p.z] = this.avoid(p.x, p.z)
-      p.y = this.hf.at(p.x, p.z) + 0.18
+      if (this.avoid && !p.on) {
+        // round a parked car, but never by stepping into the road
+        const [ax, az] = this.avoid(p.x, p.z)
+        if (this.clear(ax, az)) {
+          p.x = ax
+          p.z = az
+        }
+      }
+      p.y = this.hf.at(p.x, p.z) + (p.plaza ? 0.18 : (p.h ?? 0.18))
       this.collide(p, player, others)
     }
     for (const p of this.cops) {
@@ -594,6 +803,8 @@ export class Pedestrians {
     }
     if (player && Math.abs(p.x - player.x) < 4 && Math.abs(p.z - player.z) < 4 && check(player.x, player.z, player.speed, Math.sin(player.psi), Math.cos(player.psi), true)) return
     for (const o of others) {
+      // traffic stays on the road, so nobody is run over while standing on the pavement
+      if (!p.on && !p.hero && !p.mode) break
       if (Math.abs(p.x - o.x) < 4 && Math.abs(p.z - o.z) < 4 && check(o.x, o.z, o.speed, Math.sin(o.psi), Math.cos(o.psi), false)) return
     }
   }
@@ -619,7 +830,7 @@ export class Pedestrians {
   private draw() {
     for (const k of Object.keys(this.meshes) as Names[]) this.n[k] = 0
     let hiLeft = HI_MAX - 1
-    const list = [...this.peds.slice(0, Math.min(this.count, this.peds.length)), ...this.visNpcs, ...this.cops, ...this.guests, this.hero]
+    const list = [...this.peds.slice(0, Math.min(this.count, this.peds.length)), ...this.visNpcs, ...this.cops, ...this.guests, ...this.extras, this.hero]
     for (const p of list) {
       if (!p.active) continue
       const s = p.scale
@@ -680,11 +891,11 @@ export class Pedestrians {
       for (const side of [-1, 1]) {
         const ph = side * sw
         // legs: thigh swings, knee bends when the leg lifts
-        hip.multiplyMatrices(root, this.rot(side * 0.1, 0.93 + bob, 0, ph * (dead ? 0 : 1)))
+        hip.multiplyMatrices(root, this.rot(side * 0.1, 0.93 + bob, 0, side < 0 && p.shoot ? -1.25 * Math.sin((p.shoot / 0.35) * Math.PI) : ph * (dead ? 0 : 1)))
         put('thigh', hip, pants)
         const bend = dead ? 0.2 : Math.max(0, -Math.sin(p.phase * 1 + (side > 0 ? 0 : Math.PI) + 0.6)) * 0.95 * amp
         knee.multiplyMatrices(hip, this.rot(0, -0.4, 0, bend))
-        put('shin', knee, pants)
+        put('shin', knee, p.sockHex ?? pants)
         m4.multiplyMatrices(knee, this.rot(0, -0.44, 0, 0))
         put('shoe', m4, p.shoeHex ?? '#1c1b1b')
         // arms swing against the legs; elbow bends a little more when running
@@ -709,6 +920,9 @@ export class Pedestrians {
             ax = -0.7
             bendA = -1.9
           }
+        } else if (p.cheer) {
+          ax = -2.75 + 0.2 * Math.sin(p.phase * 2)
+          bendA = -0.2
         } else if (!dead && p.mode === 'fight') {
           ax = -0.75
           bendA = -1.9

@@ -12,6 +12,7 @@ import { HouseDoors } from './burglary'
 import type { GroundInfo } from './terrain'
 import * as THREE from 'three'
 import { Heightfield, pointInPoly, type WorldData } from './data'
+import { findJunctions } from './junctions'
 import { BuildingIndex, NavGraph, RoadIndex } from './roadnet'
 import { buildTerrain } from './terrain'
 import { buildRoads } from './roads'
@@ -87,6 +88,7 @@ export class World {
     await step(0.12, 'Yol ağı kuruluyor · ' + data.roads.length.toLocaleString('tr-TR') + ' gerçek yol')
     w.graph = new NavGraph(data.roads)
     w.roadIndex = new RoadIndex(data.roads)
+    w.graph.setJunctions(findJunctions(w.graph, w.roadIndex))
 
     await step(0.2, 'Bina izleri indeksleniyor · ' + data.buildings.length.toLocaleString('tr-TR') + ' bina')
     const extra = fillLots(data, w.hf, w.roadIndex, 8500, EXTRA_LANDMARKS.filter((e) => e.w).map((e) => ({ x: e.x, z: e.z, r: e.a === 'nature' ? 68 : Math.max(e.w!, e.l ?? 0) / 2 + 12 })))
@@ -121,7 +123,7 @@ export class World {
     w.group.add(buildWelcome(data, w.hf, w.roadIndex))
 
     await step(0.5, 'Asfalt seriliyor · caddeler, kaldırımlar')
-    const roadsG = buildRoads(data.roads, w.hf, w.graph).group
+    const roadsG = buildRoads(data.roads, w.hf, w.graph, w.roadIndex).group
     roadsG.name = 'st:roads'
     w.group.add(roadsG)
 

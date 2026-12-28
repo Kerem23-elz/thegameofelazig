@@ -230,6 +230,14 @@ export function HudView({ game, hud }: { game: Game; hud: Hud }) {
         </div>
       )}
       {hud.sleeping && <div className="sleepfade"><Icon name="sleep" size={96} /></div>}
+      {hud.match && (
+        <div className="matchbar">
+          <span>{hud.match.home}</span>
+          <b>{hud.match.score[0]} – {hud.match.score[1]}</b>
+          <span>{hud.match.away}</span>
+          <small>{hud.match.info}</small>
+        </div>
+      )}
       {hud.boost > 0 && !hud.job && <div className="boost"><Icon name="bolt" size={16} /> Hızlı koşu · {hud.boost} sn</div>}
       {hud.shop && (
         <div className="shop-back" onPointerDown={(e) => e.stopPropagation()}>

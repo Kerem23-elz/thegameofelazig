@@ -1,3 +1,4 @@
+import type { Arm, Junction } from './junctions'
 import { SpatialGrid, pointInPoly, type BuildingData, type RoadData } from './data'
 
 export interface Edge {
@@ -7,21 +8,20 @@ export interface Edge {
   c: number
 }
 
-export interface Signal {
-  node: number
-  x: number
-  z: number
-  ax: number
-  az: number
-  offset: number
-}
-
 /** Directed navigation graph built from the real OSM road network. */
 export class NavGraph {
   xs: number[] = []
   zs: number[] = []
   adj: Edge[][] = []
-  signals = new Map<number, Signal>()
+  /** every street leaving a node, whichever way its cars drive */
+  arms: { to: number; road: number; c: number }[][] = []
+  junctions: Junction[] = []
+  /** 'from>node' of a car reaching a junction */
+  approach = new Map<string, Arm>()
+  /** 'node>to' of a street leaving a junction */
+  armOf = new Map<string, Arm>()
+  /** the one clock of all traffic lights: lamps, cars and pedestrians read it */
+  time = 0
   private grid = new SpatialGrid(80)
 
   constructor(public roads: RoadData[]) {
@@ -54,19 +54,25 @@ export class NavGraph {
       }
     })
     for (let i = 0; i < this.xs.length; i++) this.grid.insertPoint(i, this.xs[i], this.zs[i])
+    this.arms = this.xs.map(() => [])
+    for (let i = 0; i < this.xs.length; i++)
+      for (const e of this.adj[i]) {
+        for (const [n, to] of [
+          [i, e.to],
+          [e.to, i],
+        ])
+          if (!this.arms[n].some((q) => q.to === to)) this.arms[n].push({ to, road: e.road, c: e.c })
+      }
+  }
 
-    // signalised junctions: where two or more arterial roads meet
-    for (let i = 0; i < this.xs.length; i++) {
-      if (roadsAt[i].size < 2) continue
-      const major = [...roadsAt[i]].filter((r) => roads[r].c <= 2)
-      if (major.length < 2) continue
-      const first = this.adj[i].find((e) => roads[e.road].c <= 2)
-      if (!first) continue
-      const dx = this.xs[first.to] - this.xs[i],
-        dz = this.zs[first.to] - this.zs[i]
-      const l = Math.hypot(dx, dz) || 1
-      this.signals.set(i, { node: i, x: this.xs[i], z: this.zs[i], ax: dx / l, az: dz / l, offset: (i * 7) % 40 })
-    }
+  /** crossroads with their crosswalks and lights */
+  setJunctions(list: Junction[]) {
+    this.junctions = list
+    for (const j of list)
+      for (const a of j.arms) {
+        this.approach.set(a.to + '>' + a.node, a)
+        this.armOf.set(a.node + '>' + a.to, a)
+      }
   }
 
   nearest(x: number, z: number, maxClass = 5, radius = 120): number {
@@ -82,13 +88,6 @@ export class NavGraph {
       }
     }
     return best
-  }
-
-  /** green = true when the given approach direction currently has right of way. */
-  signalGreen(s: Signal, dx: number, dz: number, t: number): boolean {
-    const along = Math.abs(dx * s.ax + dz * s.az) > 0.7
-    const ph = (t + s.offset) % 40
-    return along ? ph < 17 : ph >= 20 && ph < 37
   }
 
   path(from: number, to: number, maxClass = 5): number[] {
@@ -197,6 +196,26 @@ export class RoadIndex {
       if (d <= hw && (best < 0 || c < best)) best = c
     }
     return best
+  }
+  /** true on the carriageway of any road other than `skip`; bridges and tunnels do not count */
+  asphalt(x: number, z: number, skip = -1, pad = 0): boolean {
+    for (const id of this.grid.query(x, z, x, z)) if (this.owner[id] !== skip && this.covers(id, x, z, pad)) return true
+    return false
+  }
+  covers(id: number, x: number, z: number, pad = 0): boolean {
+    const r = this.roads[this.owner[id]]
+    if (r.b || r.u) return false
+    const s = id * 4
+    const x1 = this.seg[s],
+      z1 = this.seg[s + 1],
+      dx = this.seg[s + 2] - x1,
+      dz = this.seg[s + 3] - z1
+    const t = Math.max(0, Math.min(1, ((x - x1) * dx + (z - z1) * dz) / (dx * dx + dz * dz || 1)))
+    return Math.hypot(x - (x1 + dx * t), z - (z1 + dz * t)) < this.info[id][0] - 1.2 + pad
+  }
+  /** segments of other roads touching a box */
+  segsNear(x0: number, z0: number, x1: number, z1: number, skip: number): number[] {
+    return [...this.grid.query(Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1))].filter((id) => this.owner[id] !== skip)
   }
   /** Index of the road whose surface contains the point (or is closest within a margin), else -1. */
   roadIdx(x: number, z: number, margin = 3): number {

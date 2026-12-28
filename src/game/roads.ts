@@ -2,11 +2,15 @@ import * as THREE from 'three'
 import { WET, wetRoad } from '../graphics/weatherMaterials'
 import { asphaltGrit, roadWear } from '../graphics/tiles'
 import type { Heightfield, RoadData } from './data'
-import type { NavGraph } from './roadnet'
+import type { NavGraph, RoadIndex } from './roadnet'
 import { mulberry } from './data'
 import { makeCanvas } from './util'
 
 const TILE = 500
+/** pavement width, and its height above the asphalt */
+export const WALK_W = 1.7
+export const WALK_UP = 0.06
+export const asphaltLift = (c: number) => 0.16 + (5 - c) * 0.02
 interface Part {
   pos: number[]
   nor: number[]
@@ -123,9 +127,9 @@ export interface RoadMeshes {
   asphaltLift: (c: number) => number
 }
 
-export function buildRoads(roads: RoadData[], hf: Heightfield, graph: NavGraph): RoadMeshes {
+export function buildRoads(roads: RoadData[], hf: Heightfield, graph: NavGraph, index: RoadIndex): RoadMeshes {
   const group = new THREE.Group()
-  const lift = (c: number) => 0.16 + (5 - c) * 0.02
+  const lift = asphaltLift
   type Bucket = { dual: Part; dash: Part; plain: Part; dirt: Part; walk: Part }
   const buckets = new Map<string, Bucket>()
   const bucket = (x: number, z: number): Bucket => {
@@ -181,8 +185,92 @@ export function buildRoads(roads: RoadData[], hf: Heightfield, graph: NavGraph):
     }
   }
 
+  /** raised pavement with a kerb; it stops where another street's asphalt begins */
+  const sidewalk = (part: Part, pts: number[], half: number, side: number, road: number, own: number) => {
+    const top = road + WALK_UP + (own % 4) * 0.003
+    const n = pts.length / 2
+    const mid = side * (half + WALK_W / 2)
+    const P: [number, number, number, number, number][] = []
+    let dist = 0
+    for (let i = 0; i < n; i++) {
+      const a = Math.max(0, i - 1) * 2,
+        b = Math.min(n - 1, i + 1) * 2
+      let tx = pts[b] - pts[a],
+        tz = pts[b + 1] - pts[a + 1]
+      const l = Math.hypot(tx, tz) || 1
+      tx /= l
+      tz /= l
+      if (i) dist += Math.hypot(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1])
+      P.push([pts[i * 2], pts[i * 2 + 1], -tz * side, tx * side, dist])
+    }
+    let open = false
+    const put = (x: number, z: number, nx: number, nz: number, d: number) => {
+      const base = part.pos.length / 3
+      const [sx, sz] = hf.slope(x + nx * (half + WALK_W / 2), z + nz * (half + WALK_W / 2))
+      const l = Math.hypot(sx, 1, sz)
+      const yi = hf.at(x + nx * half, z + nz * half),
+        yo = hf.at(x + nx * (half + WALK_W), z + nz * (half + WALK_W))
+      for (const [o, y, u] of [
+        [half, road - 0.03, 0.02],
+        [half, top, 0.02],
+        [half + WALK_W, top, 0.985],
+        [half + WALK_W, -0.05, 0.985],
+      ]) {
+        const vx = x + nx * o,
+          vz = z + nz * o
+        part.pos.push(vx, (o === half ? yi : yo) + y, vz)
+        part.nor.push(-sx / l, 1 / l, -sz / l)
+        part.uv.push(u, d / 4)
+      }
+      if (open)
+        for (let k = 0; k < 3; k++) {
+          const a = base - 4 + k,
+            b = base + k
+          if (side > 0) part.idx.push(a, a + 1, b, a + 1, b + 1, b)
+          else part.idx.push(a, b, a + 1, a + 1, b, b + 1)
+        }
+      open = true
+    }
+    const mix = (a: (typeof P)[number], b: (typeof P)[number], t: number) => a.map((v, k) => v + (b[k] - v) * t) as (typeof P)[number]
+    for (let i = 0; i + 1 < P.length; i++) {
+      const a = P[i],
+        b = P[i + 1]
+      const segs = index.segsNear(a[0] + a[2] * half, a[1] + a[3] * half, b[0] + b[2] * (half + WALK_W), b[1] + b[3] * (half + WALK_W), own)
+      const bad = (t: number) => {
+        const q = mix(a, b, t)
+        const x = q[0] + q[2] * Math.abs(mid),
+          z = q[1] + q[3] * Math.abs(mid)
+        return segs.some((id) => index.covers(id, x, z, 0.1))
+      }
+      const K = segs.length ? 9 : 1
+      let was = segs.length ? bad(0) : false
+      if (!was && !open) put(...a)
+      for (let k = 1; k <= K; k++) {
+        const now = segs.length ? bad(k / K) : false
+        if (now !== was) {
+          let lo = (k - 1) / K,
+            hi = k / K
+          for (let r = 0; r < 4; r++) {
+            const m = (lo + hi) / 2
+            if (bad(m) === was) lo = m
+            else hi = m
+          }
+          if (now) {
+            put(...mix(a, b, lo))
+            open = false
+          } else put(...mix(a, b, hi))
+          was = now
+        }
+      }
+      if (!was) put(...b)
+      else open = false
+    }
+  }
+
   const PIECE = 140
+  let ri = -1
   for (const r of roads) {
+    ri++
     if (r.u) continue
     const pts = resample(r.p, 9)
     const n = pts.length / 2
@@ -205,8 +293,7 @@ export function buildRoads(roads: RoadData[], hf: Heightfield, graph: NavGraph):
       const vs = 12
       ribbon(b[kind], piece, -half, half, lift(r.c), br, vs)
       if (r.c <= 4 && !r.b) {
-        ribbon(b.walk, piece, half, half + 1.7, 0.1, null, 4)
-        ribbon(b.walk, piece, -half - 1.7, -half, 0.1, null, 4)
+        for (const side of [1, -1]) sidewalk(b.walk, piece, half, side, lift(r.c), ri)
       }
       start = end
     }
@@ -250,6 +337,44 @@ export function buildRoads(roads: RoadData[], hf: Heightfield, graph: NavGraph):
     }
   }
 
+  // ---- crosswalks, stop lines and the yellow studded slabs in front of them ----
+  const paint = new Map<string, { w: Part; y: Part }>()
+  for (const j of graph.junctions)
+    for (const a of j.arms) {
+      const k = Math.floor(a.x / TILE) + ',' + Math.floor(a.z / TILE)
+      let p = paint.get(k)
+      if (!p) paint.set(k, (p = { w: newPart(), y: newPart() }))
+      const quad = (part: Part, u0: number, u1: number, v0: number, v1: number, up: number) => {
+        const b = part.pos.length / 3
+        for (const [u, v] of [
+          [u0, v0],
+          [u1, v0],
+          [u0, v1],
+          [u1, v1],
+        ]) {
+          const x = a.x - a.dz * u + a.dx * v,
+            z = a.z + a.dx * u + a.dz * v
+          part.pos.push(x, hf.at(x, z) + up, z)
+          part.nor.push(0, 1, 0)
+          part.uv.push(u, v)
+        }
+        part.idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2)
+      }
+      const y = lift(a.c) + 0.014
+      if (a.cross) {
+        const n = Math.max(3, Math.floor((a.hw * 2 - 0.4) / 1.0))
+        const st = (a.hw * 2 - 0.4) / n
+        for (let i = 0; i < n; i++) quad(p.w, -a.hw + 0.2 + st * (i + 0.24), -a.hw + 0.2 + st * (i + 0.76), -1.5, 1.5, y)
+        for (const s of [-1, 1]) {
+          const lo = s * (a.hw + 0.16),
+            hi = s * (a.hw + 0.96)
+          quad(p.y, Math.min(lo, hi), Math.max(lo, hi), -1.5, 1.5, lift(a.c) + WALK_UP + 0.016)
+        }
+      }
+      // cars keep right: seen from the junction they arrive on the right-hand side of the arm
+      if (a.in && (j.lights || a.cross)) quad(p.w, -a.hw + 0.25, a.out ? -0.15 : a.hw - 0.25, a.stop - a.walk - 0.2, a.stop - a.walk + 0.2, y)
+    }
+
   const mats = {
     dual: roadMaterial('dual'),
     dash: roadMaterial('dash'),
@@ -276,6 +401,16 @@ export function buildRoads(roads: RoadData[], hf: Heightfield, graph: NavGraph):
     for (let i = 0; i < 5200; i++) {
       ctx.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.09)'
       ctx.fillRect(rnd() * 256, rnd() * 512, 1.6, 1.6)
+    }
+    // concrete kerb stones along both edges, one metre each
+    for (const [x, w] of [
+      [0, 14],
+      [246, 10],
+    ]) {
+      ctx.fillStyle = '#a9a69d'
+      ctx.fillRect(x, 0, w, 512)
+      ctx.fillStyle = 'rgba(40,38,34,.55)'
+      for (let y = 0; y < 512; y += 128) ctx.fillRect(x, y, w, 2)
     }
     const t = new THREE.CanvasTexture(c)
     t.wrapS = t.wrapT = THREE.RepeatWrapping
@@ -308,5 +443,12 @@ export function buildRoads(roads: RoadData[], hf: Heightfield, graph: NavGraph):
     add(b.walk, walkMat)
   }
   for (const p of discs.values()) add(p, mats.plain)
+  const line = (color: string) => new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, color, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 })
+  const whiteM = line('#d8d6cc'),
+    yellowM = line('#d3a92c')
+  for (const p of paint.values()) {
+    add(p.w, whiteM)
+    add(p.y, yellowM)
+  }
   return { group, asphaltLift: lift }
 }

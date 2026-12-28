@@ -1440,6 +1440,9 @@ kbd {
   }
 }
 
+.matchbar{position:absolute;top:88px;left:18px;display:flex;align-items:center;gap:10px;white-space:nowrap;background:rgba(82,14,32,.88);border:1px solid rgba(255,255,255,.18);color:#fff;padding:5px 14px;border-radius:10px;font-weight:700;font-size:14px;pointer-events:none}
+.matchbar b{font-size:19px;font-variant-numeric:tabular-nums}
+.matchbar small{background:rgba(0,0,0,.35);padding:2px 8px;border-radius:6px;font-size:12px}
 .boost{position:absolute;top:132px;left:50%;transform:translateX(-50%);background:rgba(255,196,60,.18);border:1px solid rgba(255,196,60,.5);color:#ffd66b;padding:4px 12px;border-radius:999px;font-weight:700;font-size:13px;pointer-events:none}
 .shop-back{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(3,6,10,.5);backdrop-filter:blur(3px);pointer-events:auto;z-index:30}
 .shop{width:min(420px,92vw);max-height:86vh;overflow:auto;background:rgba(14,18,26,.96);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:16px;color:#eef2f7;box-shadow:0 20px 60px rgba(0,0,0,.6)}

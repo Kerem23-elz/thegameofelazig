@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { buildSignals } from './signals'
 import { Heightfield, hash, mulberry, pointInPoly, type PoiData, type WorldData } from './data'
 import type { BuildingIndex, NavGraph, RoadIndex } from './roadnet'
 import { brandFor, signMaterial, streetPlateMaterial, textSprite } from './signage'
@@ -462,50 +463,8 @@ export function buildProps(world: WorldData, hf: Heightfield, graph: NavGraph, r
   group.add(chunked(platePoles, new THREE.CylinderGeometry(0.05, 0.05, 1, 5).translate(0, 0.5, 0), poleMat, false))
 
   // ---------- traffic signals ----------
-  const sigPoles: Inst[] = []
-  const sigHeads: { x: number; y: number; z: number; grp: 0 | 1; node: number }[] = []
-  for (const s of graph.signals.values()) {
-    const ax = s.ax,
-      az = s.az,
-      bx = -az,
-      bz = ax
-    const R = 8.5
-    const corners: [number, number, 0 | 1][] = [
-      [1, 1, 0],
-      [-1, -1, 0],
-      [1, -1, 1],
-      [-1, 1, 1],
-    ]
-    for (const [sa, sb, g] of corners) {
-      const x = s.x + ax * sa * R + bx * sb * R,
-        z = s.z + az * sa * R + bz * sb * R
-      if (lakeOrIn(x, z, 1)) continue
-      const y = hf.at(x, z)
-      sigPoles.push({ x, y, z, sx: 1, sy: 5.2, sz: 1, ry: 0 })
-      sigHeads.push({ x, y: y + 5.2, z, grp: g, node: s.node })
-    }
-  }
-  group.add(chunked(sigPoles, new THREE.CylinderGeometry(0.08, 0.1, 1, 6).translate(0, 0.5, 0), poleMat, false))
-  const lampGeo = new THREE.SphereGeometry(0.45, 7, 4)
-  const lampMat = new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false })
-  const sigMesh = new THREE.InstancedMesh(lampGeo, lampMat, Math.max(1, sigHeads.length))
-  sigMesh.count = sigHeads.length
-  sigMesh.frustumCulled = false
-  const m4 = new THREE.Matrix4()
-  sigHeads.forEach((h, i) => {
-    sigMesh.setMatrixAt(i, m4.makeTranslation(h.x, h.y, h.z))
-    sigMesh.setColorAt(i, new THREE.Color('#00ff55'))
-  })
-  group.add(sigMesh)
-  const housing = new THREE.InstancedMesh(new THREE.BoxGeometry(0.7, 1.7, 0.7).translate(0, -0.1, 0), new THREE.MeshStandardMaterial({ color: '#16181b', roughness: 0.6 }), Math.max(1, sigHeads.length))
-  housing.count = sigHeads.length
-  sigHeads.forEach((h, i) => housing.setMatrixAt(i, m4.makeTranslation(h.x, h.y, h.z)))
-  housing.frustumCulled = false
-  group.add(housing)
-  const GREEN = new THREE.Color('#10ff60'),
-    YELLOW = new THREE.Color('#ffc800'),
-    RED = new THREE.Color('#ff1a1a')
-  let sigTimer = 0
+  const lights = buildSignals(graph, hf)
+  group.add(lights.group)
 
   // ---------- POI signage ----------
   const poiSigns: { mesh: THREE.Object3D; x: number; z: number; far: number }[] = []
@@ -731,19 +690,7 @@ export function buildProps(world: WorldData, hf: Heightfield, graph: NavGraph, r
       for (const p of poiSigns) p.mesh.visible = (p.x - camX) ** 2 + (p.z - camZ) ** 2 < p.far * p.far
       for (const l of labels) l.s.visible = (l.x - camX) ** 2 + (l.z - camZ) ** 2 < 700 * 700
     }
-    sigTimer += dt
-    if (sigTimer > 0.25 && sigHeads.length) {
-      sigTimer = 0
-      sigHeads.forEach((h, i) => {
-        const s = graph.signals.get(h.node)!
-        const ph = (time + s.offset) % 40
-        let state: THREE.Color
-        if (h.grp === 0) state = ph < 17 ? GREEN : ph < 20 ? YELLOW : RED
-        else state = ph >= 20 && ph < 37 ? GREEN : ph >= 37 ? YELLOW : RED
-        sigMesh.setColorAt(i, state)
-      })
-      if (sigMesh.instanceColor) sigMesh.instanceColor.needsUpdate = true
-    }
+    lights.update()
   }
   return { group, fuelStops, landmarks, lamps, update }
 }

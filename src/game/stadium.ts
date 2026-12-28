@@ -11,7 +11,32 @@ let glowM: THREE.MeshBasicMaterial | null = null
 let netM: THREE.MeshBasicMaterial | null = null
 let boardM: THREE.MeshBasicMaterial | null = null
 const glow = () => (glowM ??= new THREE.MeshBasicMaterial({ color: '#fff4cf', toneMapped: false }))
-const net = () => (netM ??= new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false }))
+/** 12 cm mesh, one texture tile per metre */
+const net = () => {
+  if (netM) return netM
+  const cv = document.createElement('canvas')
+  cv.width = cv.height = 128
+  const x = cv.getContext('2d')!
+  x.strokeStyle = '#fff'
+  x.lineWidth = 2
+  for (let i = 0; i <= 8; i++) {
+    x.moveTo(i * 16, 0)
+    x.lineTo(i * 16, 128)
+    x.moveTo(0, i * 16)
+    x.lineTo(128, i * 16)
+  }
+  x.stroke()
+  const t = new THREE.CanvasTexture(cv)
+  t.wrapS = t.wrapT = THREE.RepeatWrapping
+  t.anisotropy = 8
+  return (netM = new THREE.MeshBasicMaterial({ color: '#f2f2f2', map: t, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false }))
+}
+const netPlane = (w: number, h: number) => {
+  const g = new THREE.PlaneGeometry(w, h)
+  const uv = g.attributes.uv
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w, uv.getY(i) * h)
+  return g
+}
 const board = () => (boardM ??= new THREE.MeshBasicMaterial({ color: '#10161d', toneMapped: false }))
 
 /** flat rounded rectangle path (half sizes hx, hz, corner radius r) */
@@ -246,7 +271,9 @@ export function ataturkStadyumu(k: Ctx) {
     // goal: posts, crossbar, net box
     for (const px of [-3.66, 3.66]) c.cyl(0.06, 0.06, 2.44, px, 0, gz, white, 8)
     c.cyl(0.06, 0.06, 7.32, 0, 2.44, gz, white, 8, false, 0, Math.PI / 2)
-    c.add(new THREE.BoxGeometry(7.32, 2.44, 2.2).translate(0, 1.22, s * 1.1), net(), c.place(0, 0, gz))
+    c.add(netPlane(7.32, 2.44), net(), c.place(0, 1.22, gz + s * 2.2))
+    c.add(netPlane(7.32, 2.2).rotateX(-Math.PI / 2), net(), c.place(0, 2.44, gz + s * 1.1))
+    for (const px of [-3.66, 3.66]) c.add(netPlane(2.2, 2.44).rotateY(Math.PI / 2), net(), c.place(px, 1.22, gz + s * 1.1))
   }
   // ---- advertising boards around the track ----
   const adCols = ['#d63a2f', '#2d6cb3', '#f2b705', '#2b9a5d', '#e8e8e8', '#6a3d9a'].map((h) => plain(h, 0.6))
@@ -397,7 +424,7 @@ export function ataturkStadyumu(k: Ctx) {
   }
   for (let i = 0; i < 12; i++) leaf(-71.5, -60 + i * 11, 1 + rnd() * 0.3)
   // the club shop looks out on Stadyum Meydanı: no trees before its windows
-  for (let i = 0; i < 3; i++) leaf(-38 + i * 14, 80, 1 + rnd() * 0.3)
+  for (let i = 0; i < 3; i++) leaf([-46, -36, -1][i], 80, 1 + rnd() * 0.3)
   for (let i = 0; i < 6; i++) leaf(-30 + i * 12, -80, 1 + rnd() * 0.3)
   for (let i = 0; i < 8; i++) for (const sx of [73.8]) c.cyl(0.07, 0.09, 4.2, sx + 1, 0, -56 + i * 16, steelD, 6)
 }
