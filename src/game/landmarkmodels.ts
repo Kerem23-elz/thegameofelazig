@@ -139,6 +139,52 @@ export function resolveLandmarks(data: WorldData, bIndex: BuildingIndex, roads: 
   return out
 }
 
+/** do two convex outlines (x,z pairs) overlap? */
+function overlap(a: number[], b: number[]): boolean {
+  for (const p of [a, b])
+    for (let i = 0; i < p.length; i += 2) {
+      const j = (i + 2) % p.length
+      const nx = p[j + 1] - p[i + 1],
+        nz = p[i] - p[j]
+      const span = (q: number[]) => {
+        let lo = 1e9,
+          hi = -1e9
+        for (let k = 0; k < q.length; k += 2) {
+          const d = q[k] * nx + q[k + 1] * nz
+          lo = Math.min(lo, d)
+          hi = Math.max(hi, d)
+        }
+        return [lo, hi]
+      }
+      const [a0, a1] = span(a),
+        [b0, b1] = span(b)
+      if (a1 <= b0 || b1 <= a0) return false
+    }
+  return true
+}
+
+/** invented blocks of flats (index >= from) that stand in the footprint of a landmark model */
+export function blocksOnLandmarks(t: LMTarget[], buildings: { p: number[] }[], from: number): Set<number> {
+  const s = new Set<number>()
+  for (const x of t) {
+    if (x.a === 'nature' || keepGeneric(x)) continue
+    // the stadium's fence, flags and forecourt lie outside its walls
+    const m = x.a === 'stadium' ? 9 : 1.5
+    const hw = x.w / 2 + m,
+      hl = x.l / 2 + m
+    const ca = Math.cos(x.ang),
+      sa = Math.sin(x.ang)
+    const rect = [[-hw, -hl], [hw, -hl], [hw, hl], [-hw, hl]].flatMap(([u, v]) => [x.cx + u * ca - v * sa, x.cz + u * sa + v * ca])
+    const R = Math.hypot(hw, hl) + 20
+    for (let i = from; i < buildings.length; i++) {
+      const p = buildings[i].p
+      if (i === x.bi || Math.abs(p[0] - x.cx) > R || Math.abs(p[1] - x.cz) > R) continue
+      if (overlap(rect, p)) s.add(i)
+    }
+  }
+  return s
+}
+
 /** level the ground under every landmark so models never sink into, or float above, the hillside */
 export function levelGround(t: LMTarget[], hf: Heightfield) {
   for (const x of t) {

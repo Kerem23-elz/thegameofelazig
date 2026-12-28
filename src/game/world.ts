@@ -11,7 +11,7 @@ import { buildVendors } from './vendors'
 import { HouseDoors } from './burglary'
 import type { GroundInfo } from './terrain'
 import * as THREE from 'three'
-import { Heightfield, type WorldData } from './data'
+import { Heightfield, pointInPoly, type WorldData } from './data'
 import { BuildingIndex, NavGraph, RoadIndex } from './roadnet'
 import { buildTerrain } from './terrain'
 import { buildRoads } from './roads'
@@ -27,7 +27,7 @@ import { EXTRA_LANDMARKS } from './signature'
 import { buildGarages, planGarages } from './garages'
 import { buildHome, type HomeInfo } from './home'
 import { buildShops, type Shop, type NpcDef } from './shops'
-import { buildLandmarkModels, levelGround, replacedBuildings, resolveLandmarks } from './landmarkmodels'
+import { blocksOnLandmarks, buildLandmarkModels, levelGround, replacedBuildings, resolveLandmarks } from './landmarkmodels'
 import type * as THREE_T from 'three'
 import { buildProps, type FuelStop, type Landmark, type PropsResult } from './props'
 import { tick } from './util'
@@ -90,8 +90,13 @@ export class World {
 
     await step(0.2, 'Bina izleri indeksleniyor · ' + data.buildings.length.toLocaleString('tr-TR') + ' bina')
     const extra = fillLots(data, w.hf, w.roadIndex, 8500, EXTRA_LANDMARKS.filter((e) => e.w).map((e) => ({ x: e.x, z: e.z, r: e.a === 'nature' ? 68 : Math.max(e.w!, e.l ?? 0) / 2 + 12 })))
+    // none of them may stand in a landmark (the stadium, a mosque, a school…)
+    const real = data.buildings.length
     data.buildings = data.buildings.concat(extra.buildings)
-    data.pois = data.pois.concat(extra.shops)
+    const onSite = blocksOnLandmarks(resolveLandmarks(data, new BuildingIndex(data.buildings), w.roadIndex), data.buildings, real)
+    const gone = [...onSite].map((i) => data.buildings[i].p)
+    data.buildings = data.buildings.filter((_, i) => !onSite.has(i))
+    data.pois = data.pois.concat(extra.shops.filter((s) => !gone.some((p) => pointInPoly(p, s.x, s.z))))
     const gp = planGarages(data, w.hf, w.roadIndex, data.buildings)
     data.buildings = data.buildings.concat(gp.footprints)
     w.bIndex = new BuildingIndex(data.buildings)
