@@ -35,6 +35,8 @@ import { MapRenderer, type MapMarkers } from './map'
 import { clamp, damp, lerp } from './util'
 import type { Ped } from './pedestrians'
 import { KIT_SLEEVE } from './kit'
+import { WALK_UP, asphaltLift } from './roads'
+import { MatchDay, STADIUM, floodlit, type MatchView } from './match'
 
 export interface ShopView {
   name: string
@@ -81,6 +83,8 @@ export interface Hud {
   foot: boolean
   shop: ShopView | null
   boost: number
+  /** scoreboard, while the player is near the stadium */
+  match: MatchView | null
   sleeping: boolean
   /** burglary in progress */
   job: { noise: number; time: number; got: number; value: number } | null
@@ -169,6 +173,7 @@ export class Game {
     foot: false,
     shop: null,
     boost: 0,
+    match: null,
     sleeping: false, job: null, picking: false,
   }
   settings: Settings = { quality: 'medium', traffic: 45, volume: 0.7, fov: 62, units: 'kmh', showFps: false, showHints: true, motionFx: true, radioStart: 0, touchSize: 1, steerMode: 'stick', sens: 1, tiltInvert: false, autoPerf: true }
@@ -335,6 +340,9 @@ export class Game {
   }
   taxiRating = 5
   inHome = false
+  /** in the stands of Atatürk Stadyumu */
+  inStand = false
+  match!: MatchDay
   /** burglary: the flat, the lock being picked, the bag of stolen goods and the current job */
   private flat: FlatInfo | null = null
   pick: { door: HouseDoor; t: number; step: number; miss: number; lo: number; w: number } | null = null
@@ -476,6 +484,7 @@ export class Game {
     this.peds.setCount(this.settings.traffic * 1.7)
     this.scene.add(this.peds.group)
     this.peds.solid = w.bIndex
+    this.peds.roadIndex = w.roadIndex
     this.peds.avoid = (x, z) => {
       for (const o of w.solids) {
         const dx = x - o.x,
@@ -487,8 +496,20 @@ export class Game {
     }
     this.peds.lift = (x, z) => {
       const c = w.roadIndex.surface(x, z)
-      return c >= 0 ? 0.165 + (5 - c) * 0.02 : 0.18
+      if (c < 0) return 0.18
+      return asphaltLift(c) + (c < 5 && !w.roadIndex.asphalt(x, z) ? WALK_UP : 0.005)
     }
+    this.match = new MatchDay({ scene: this.scene, hf: w.hf, peds: this.peds, audio: this.audio, notify: (t, k) => this.notify(t, k), fans: { low: 1800, medium: 4500, high: 8000, ultra: 11500 }[this.settings.quality] })
+    w.solids.push(...this.match.solids)
+    // everything that stands inside the bowl answers to the floodlights
+    const bowl = (o: THREE.Object3D) => o.traverse((m) => {
+      const mat = (m as THREE.Mesh).material
+      for (const q of Array.isArray(mat) ? mat : mat ? [mat] : []) if ((q as THREE.MeshStandardMaterial).isMeshStandardMaterial) floodlit(q)
+    })
+    w.group.getObjectByName('st:landmarks')?.children.forEach((c) => {
+      if (Math.hypot(c.position.x - STADIUM.x, c.position.z - STADIUM.z) < 5) bowl(c)
+    })
+    bowl(this.peds.group)
     this.peds.onHeroHit = (sp) => this.combat.hurtHero(sp * 5)
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const g = this
@@ -504,7 +525,7 @@ export class Game {
       player: () => g.player,
       parked: () => g.parked,
       onFoot: () => g.onFoot,
-      armed: () => g.onFoot && !g.inShop && !g.inHome && !g.shopOpen && !g.hud.sleeping && !g.hud.overlay && g.hud.mode === 'play' && g.peds.hero.down < 0,
+      armed: () => g.onFoot && !g.inStand && !g.inShop && !g.inHome && !g.shopOpen && !g.hud.sleeping && !g.hud.overlay && g.hud.mode === 'play' && g.peds.hero.down < 0,
       camYaw: () => g.footYaw + g.orbit,
       camPitch: () => g.aimPitch(),
       kick: (k) => (g.orbitPitch = clamp(g.orbitPitch - k, -0.75, 0.9)),
@@ -1043,6 +1064,56 @@ export class Game {
     this.keys.clear()
     this.notify(s.n + ' · içeri girdin')
   }
+  // ---------- match day ----------
+  private matchSpot(): 'gak' | 'mar' | 'gate' | '' {
+    const h = this.peds.hero
+    if (this.shopOpen || this.inHome || this.inShop) return ''
+    return this.match.atGate(h.x, h.z) ? 'gate' : this.match.window(h.x, h.z)
+  }
+  private matchPrompt(): string {
+    const m = this.match,
+      s = this.matchSpot()
+    if (!s) return ''
+    if (!m.open) return m.next()
+    if (s === 'gate') return m.ticket ? '[E] Tribüne gir' : 'Önce gişeden bilet al'
+    if (m.ticket) return 'Biletin hazır · turnikeden içeri gir'
+    return s === 'gak' ? '[E] Gakgoşlar tribünü · kale arkası ₺100' : '[E] Maraton tribünü ₺200'
+  }
+  private useMatch() {
+    const m = this.match,
+      s = this.matchSpot()
+    if (!m.open || !s) return this.notify(m.next())
+    if (s === 'gate') {
+      const p = m.enter()
+      if (!p) return this.notify('Önce gişeden bilet al', 'bad')
+      this.inStand = true
+      const q = m.hold(p.x, p.z)
+      this.peds.groundY = q.y - 0.18
+      this.footYaw = p.yaw
+      this.orbit = 0
+      this.orbitPitch = 0.1
+      this.peds.moveHero(q.x, q.z, p.yaw, 0)
+      this.camPos.set(q.x, q.y + 2, q.z)
+      return this.notify(m.ticket === 'gak' ? 'Gakgoşlar tribünündesin · E: çık' : 'Maraton tribünündesin · E: çık', 'good')
+    }
+    if (m.ticket) return this.notify('Biletin zaten var · turnikeden gir')
+    const pr = s === 'gak' ? 100 : 200
+    if (this.money < pr) return this.notify(`Bilet için ₺${pr} gerekli`, 'bad')
+    this.money -= pr
+    m.ticket = s
+    this.save()
+    this.notify(`Bilet alındı · ${s === 'gak' ? 'Gakgoşlar tribünü' : 'Maraton'} · −₺${pr}`, 'good')
+  }
+  private leaveStand() {
+    if (!this.inStand) return
+    this.inStand = false
+    this.peds.groundY = null
+    const g = this.match.gate()
+    this.peds.moveHero(g.x, g.z, 0, 0)
+    this.footYaw = 0
+    this.orbit = this.orbitPitch = 0
+    this.camPos.set(g.x, this.ctx.hf.at(g.x, g.z) + 2, g.z - 4)
+  }
   private leaveShop() {
     if (!this.inShop) return
     this.inShop = null
@@ -1567,7 +1638,9 @@ export class Game {
       if (this.nearLeave()) return this.leaveHome()
       return
     }
+    if (this.onFoot && this.inStand) return this.leaveStand()
     if (this.onFoot && this.nearHomeDoor()) return this.enterHome()
+    if (this.onFoot && this.matchSpot()) return this.useMatch()
     if (this.onFoot) {
       const sh = this.nearShop()
       const cd = Math.hypot(this.peds.hero.x - this.player.x, this.peds.hero.z - this.player.z)
@@ -1702,6 +1775,14 @@ export class Game {
       this.footHold = sp
       return
     }
+    if (this.inStand) {
+      const q = this.match.hold(x, z)
+      this.peds.groundY = q.y - 0.18
+      this.peds.moveHero(q.x, q.z, yaw, sp)
+      this.footHold = sp
+      return
+    }
+    ;[x, z] = MatchDay.push(x, z)
     if (this.inHome) {
       const R = this.room()
       const px = hero.x
@@ -2232,6 +2313,7 @@ export class Game {
   private respawnPlayer(cost: number, msg: string) {
     if (this.job) this.leaveFlat()
     if (this.inShop) this.leaveShop()
+    this.leaveStand()
     this.onFoot = false
     this.hud.foot = false
     this.peds.removeHero()
@@ -2288,6 +2370,7 @@ export class Game {
     this.multi.update(dt)
     this.updateCamera(dt, mode)
     this.world.props.update(dt, performance.now() / 1000, this.sky.night, this.camera.position.x, this.camera.position.z, () => undefined)
+    this.match.update(playing || mode === 'menu' ? dt : 0, this.sky.hour, this.sky.night, this.camera.position, playing)
     this.world.plazaUpdate(this.sky.night)
     this.world.busUpdate(this.sky.night)
     this.world.balconies.radius = { low: 0, medium: 90, high: 130, ultra: 170 }[this.settings.quality]
@@ -2379,6 +2462,7 @@ export class Game {
     const focus = this.onFoot ? (Object.assign(Object.create(v), { x: hero.x, z: hero.z }) as Vehicle) : v
     this.traffic.update(h, focus, { chase: this.heat >= 1 })
     this.peds.eye.copy(this.camera.position)
+    this.traffic.walkers = this.peds.crossers
     this.peds.update(h, focus.x, focus.z, v, this.traffic.all().map((x) => x.v).filter((x) => x.group.visible))
     const ais = this.traffic.all()
     for (const a of ais) if (a.v.group.visible) a.v.step(h, this.ctx)
@@ -2417,6 +2501,10 @@ export class Game {
   }
 
   private gameplay(dt: number) {
+    if (this.inStand && this.match.state === 'none') {
+      this.leaveStand()
+      this.notify('Tribünler boşaldı · stadyumdan çıktın')
+    }
     this.crimeTick(dt)
     this.storyTick(dt)
     this.combat.update(dt)
@@ -2876,6 +2964,21 @@ export class Game {
       cam.updateProjectionMatrix()
       return
     }
+    if (this.inStand) {
+      // over the shoulder, from the row behind, down to the pitch
+      const p = this.aimPitch(),
+        fx = Math.sin(yaw),
+        fz = Math.cos(yaw)
+      const back = this.match.hold(hero.x - fx * 2.6, hero.z - fz * 2.6)
+      target.set(hero.x - fx * 2.6 - fz * 0.7, Math.max(hero.y + 2.25, back.y + 1.95), hero.z - fz * 2.6 + fx * 0.7)
+      this.camPos.lerp(target, 1 - Math.exp(-12 * dt))
+      cam.position.copy(this.camPos)
+      cam.up.set(0, 1, 0)
+      cam.lookAt(cam.position.x + fx * Math.cos(p), cam.position.y - Math.sin(p) - 0.12, cam.position.z + fz * Math.cos(p))
+      cam.fov = damp(cam.fov, this.settings.fov + 4, 5, dt)
+      cam.updateProjectionMatrix()
+      return
+    }
     if (this.combat.aiming) {
       // over-the-shoulder view along the line of fire
       const p = this.aimPitch(),
@@ -3074,6 +3177,7 @@ export class Game {
       wp = cb.weapon
     h.hero = this.onFoot ? { hp: Math.ceil(cb.hp), armor: Math.ceil(cb.armor), weapon: wp.n, id: wp.id, clip: cb.clip[wp.id] ?? 0, ammo: cb.ammo[wp.id] ?? 0, melee: !wp.clip, reloading: cb.reloadT > 0, aim: cb.aiming || (this.locked && wp.clip > 0), hit: cb.hitMark > 0, lock: this.locked || this.noLock || this.touchActive } : null
     h.boost = Math.ceil(this.boost)
+    h.match = this.match.view(this.inStand || Math.hypot(this.camera.position.x - STADIUM.x, this.camera.position.z - STADIUM.z) < 260)
     if (this.onFoot) {
       const sh = this.shopOpen || this.inHome || this.inShop ? null : this.nearShop()
       const hr = this.peds.hero
@@ -3081,7 +3185,7 @@ export class Game {
       const talker = this.shopOpen ? null : this.peds.nearestTalker(hr.x, hr.z, 2.7)
       const lt = this.nearLoot()
       const hd = this.inHome || this.inShop ? null : this.nearHouseDoor()
-      h.prompt = this.hud.sleeping ? '' : this.pick ? '[E] Pimi oturt' : this.job ? (lt ? `[E] ${lt.n} · al` : this.nearLeave() ? '[E] Sessizce çık' : 'Eşyaları topla · koşma, ses yapma') : this.inShop ? (this.shopOpen ? '' : this.nearCounter() ? (this.mallCounter() ? `[E] ${this.mallCounter()!.brand.n} · ${this.mallCounter()!.brand.role} ile alışveriş` : `[E] ${this.inShop.npc.role} ile alışveriş`) : this.nearShopDoor() ? '[E] Dışarı çık' : (this.inShop.kind === 'mall' ? 'Mağazalara gir, tezgâha yaklaş: alışveriş · çıkış kapısına yaklaş: çık' : 'Tezgâha yaklaş: alışveriş · kapıya yaklaş: çık')) : this.inHome ? (this.nearBed() ? '[E] Uyu · sabaha kadar' : this.nearLeave() ? '[E] Evden çık' : 'Yatağa yaklaş: uyu · kapıya yaklaş: çık') : this.nearHomeDoor() ? '[E] Evime gir · Kaya Apartmanı' : !this.shopOpen && !sh && this.nearCar() ? '[E] Araca bin' : !this.shopOpen && !sh && steal ? (steal.own ? `[E] ${steal.own.spec.name} · araca bin` : `[E] ${steal.kerb ? SPECS[steal.kerb.spec].name : steal.ai!.v.spec.name} · aracı çal`) : this.nearBusStop() && !this.shopOpen ? '[E] Otobüse bin · ₺5 · ' + this.nearBusStop()!.n : this.shopOpen ? '' : sh ? ((INTERIOR_KINDS as string[]).includes(sh.kind) ? `[E] ${sh.n} · içeri gir` : `[E] ${sh.n} · ${sh.npc.role} ile konuş`) : hd && !talker && !this.nearCar() ? (hd.robbed ? 'Bu ev boşaltılmış' : '[E] Kilidi zorla · ev soy') : talker ? `[E] ${talker.name ?? 'Yayayla'} ile konuş` : this.nearCar() ? '[E] Araca bin' : !h.hero!.lock ? 'Nişan ve dövüş için ekrana tıkla' : ''
+      h.prompt = this.hud.sleeping ? '' : this.inStand ? '[E] Stadyumdan çık' : this.matchSpot() ? this.matchPrompt() : this.pick ? '[E] Pimi oturt' : this.job ? (lt ? `[E] ${lt.n} · al` : this.nearLeave() ? '[E] Sessizce çık' : 'Eşyaları topla · koşma, ses yapma') : this.inShop ? (this.shopOpen ? '' : this.nearCounter() ? (this.mallCounter() ? `[E] ${this.mallCounter()!.brand.n} · ${this.mallCounter()!.brand.role} ile alışveriş` : `[E] ${this.inShop.npc.role} ile alışveriş`) : this.nearShopDoor() ? '[E] Dışarı çık' : (this.inShop.kind === 'mall' ? 'Mağazalara gir, tezgâha yaklaş: alışveriş · çıkış kapısına yaklaş: çık' : 'Tezgâha yaklaş: alışveriş · kapıya yaklaş: çık')) : this.inHome ? (this.nearBed() ? '[E] Uyu · sabaha kadar' : this.nearLeave() ? '[E] Evden çık' : 'Yatağa yaklaş: uyu · kapıya yaklaş: çık') : this.nearHomeDoor() ? '[E] Evime gir · Kaya Apartmanı' : !this.shopOpen && !sh && this.nearCar() ? '[E] Araca bin' : !this.shopOpen && !sh && steal ? (steal.own ? `[E] ${steal.own.spec.name} · araca bin` : `[E] ${steal.kerb ? SPECS[steal.kerb.spec].name : steal.ai!.v.spec.name} · aracı çal`) : this.nearBusStop() && !this.shopOpen ? '[E] Otobüse bin · ₺5 · ' + this.nearBusStop()!.n : this.shopOpen ? '' : sh ? ((INTERIOR_KINDS as string[]).includes(sh.kind) ? `[E] ${sh.n} · içeri gir` : `[E] ${sh.n} · ${sh.npc.role} ile konuş`) : hd && !talker && !this.nearCar() ? (hd.robbed ? 'Bu ev boşaltılmış' : '[E] Kilidi zorla · ev soy') : talker ? `[E] ${talker.name ?? 'Yayayla'} ile konuş` : this.nearCar() ? '[E] Araca bin' : !h.hero!.lock ? 'Nişan ve dövüş için ekrana tıkla' : ''
     }
     else if (v.speed < 3 && !h.prompt && h.mode === 'play') h.prompt = '[E] Araçtan çık'
     h.mode = this.hud.mode
@@ -3119,6 +3223,7 @@ export class Game {
       this.pinList = [
         ...this.world.shops.filter((s) => s.kind === 'mall').map((s) => ({ x: s.x, z: s.z, ch: 'A', col: '#7a4fd0', label: s.n })),
         ...this.world.shops.filter((s) => s.kind === 'fan').map((s) => ({ x: s.x, z: s.z, ch: '23', col: '#6d1429', label: 'Elazığspor Store' })),
+        { ...this.match.office(), ch: 'M', col: '#8c1c36', label: 'Stadyum gişesi · Elazığspor maçı' },
         ...this.world.shops.filter((s) => s.kind === 'fence').map((s) => ({ x: s.x, z: s.z, ch: 'E', col: '#5a5044', label: s.n })),
         ...this.world.plazas.filter((p) => this.world.shops.some((s) => s.kind === 'vendor' && Math.hypot(s.x - p.x, s.z - p.z) < p.r + 4)).map((p) => ({ x: p.x, z: p.z, ch: 'Y', col: '#c4742a', label: 'Yöresel lezzetler' })),
       ]

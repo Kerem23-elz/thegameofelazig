@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { lampOf } from './junctions'
 import type { NavGraph } from './roadnet'
 import { SPECS, type CarSpec } from './carmodel'
 import { Vehicle, type PhysicsCtx } from './vehicle'
@@ -60,7 +61,8 @@ export class TrafficManager {
   group = new THREE.Group()
   count = 55
   private rnd = Math.random
-  time = 0
+  /** pedestrians who are crossing right now */
+  walkers: { x: number; z: number }[] = []
 
   constructor(
     private ctx: PhysicsCtx,
@@ -199,7 +201,7 @@ export class TrafficManager {
   }
 
   update(h: number, player: Vehicle, bust: { chase: boolean }) {
-    this.time += h
+    this.graph.time += h
     const g = this.graph
     const px = player.x,
       pz = player.z
@@ -234,11 +236,15 @@ export class TrafficManager {
     const v = a.v
     const g = this.graph
     // extend path
-    while (a.path.length - a.pi < 5) {
+    // at least five nodes and 90 m, so that a red light is seen in time
+    let seen = 0
+    for (let i = a.pi + 1; i < a.path.length; i++) seen += Math.hypot(g.xs[a.path[i]] - g.xs[a.path[i - 1]], g.zs[a.path[i]] - g.zs[a.path[i - 1]])
+    while (a.path.length - a.pi < 5 || (seen < 90 && a.path.length - a.pi < 40)) {
       const n = a.path.length
       const nx = this.nextNode(a.path[n - 2] ?? a.path[n - 1], a.path[n - 1], 4)
       if (nx < 0) break
       a.path.push(nx)
+      seen += Math.hypot(g.xs[nx] - g.xs[a.path[n - 1]], g.zs[nx] - g.zs[a.path[n - 1]])
     }
     if (a.pi >= a.path.length) {
       a.stuck = 99
@@ -345,20 +351,30 @@ export class TrafficManager {
         if (acc > 90) break
       }
     }
-    // traffic signals
-    for (let i = a.pi; i < Math.min(a.path.length, a.pi + 2); i++) {
-      const sig = g.signals.get(a.path[i])
-      if (!sig) continue
-      const [x1, z1] = node(i),
-        [x0, z0] = node(i - 1)
-      const ddx = x1 - x0,
-        ddz = z1 - z0
-      const dl2 = Math.hypot(ddx, ddz) || 1
-      const dist = Math.hypot(x1 - v.x, z1 - v.z)
-      const green = g.signalGreen(sig, ddx / dl2, ddz / dl2, this.time)
-      const stopAt = 9
-      if (!green && dist > stopAt - 3 && dist < stopAt + 4 + vF * vF / 8) target = Math.min(target, Math.max(0, (dist - stopAt) * 0.7))
-      break
+    // traffic lights: stop at the painted line of the street the car arrives on
+    {
+      let far = Math.hypot(node(a.pi)[0] - v.x, node(a.pi)[1] - v.z)
+      for (let i = a.pi; i < a.path.length && far < 90; i++) {
+        if (i > a.pi) far += Math.hypot(node(i)[0] - node(i - 1)[0], node(i)[1] - node(i - 1)[1])
+        const arm = g.approach.get(a.path[i - 1] + '>' + a.path[i])
+        if (!arm || !arm.j.lights) continue
+        const lamp = lampOf(arm.j, arm.group, g.time)
+        const gap = far - arm.stop - v.spec.length / 2 - 0.4
+        if (lamp === 'G' || gap < -2.5) continue
+        // on amber a car that can no longer stop comfortably drives on
+        if (lamp === 'Y' && gap < (vF * vF) / 7) continue
+        if (gap < 6 + (vF * vF) / 6) target = Math.min(target, Math.max(0, gap * 0.6))
+        break
+      }
+    }
+    // people on the road
+    for (const w of this.walkers) {
+      const rx = w.x - v.x,
+        rz = w.z - v.z
+      const ahead = rx * fx + rz * fz - v.spec.length / 2
+      if (ahead < -1 || ahead > 5 + (vF * vF) / 5) continue
+      if (Math.abs(rx * lx + rz * lz) > v.spec.width / 2 + (ahead < 9 ? 2.6 : 1.5)) continue
+      target = Math.min(target, Math.max(0, (ahead - 2.2) * 0.7))
     }
     // following distance
     let blocked = false

@@ -419,6 +419,69 @@ export class GameAudio {
     o.start(t)
     o.stop(t + len + 0.05)
   }
+  private stand: { hum: GainNode; high: GainNode } | null = null
+  /** the murmur of a full stadium, 0..1 */
+  crowd(vol: number) {
+    if (!this.ready || (!this.stand && vol < 0.01)) return
+    const c = this.ctx
+    if (!this.stand) {
+      const line = (f: number, q: number) => {
+        const s = c.createBufferSource()
+        s.buffer = this.noiseBuf
+        s.loop = true
+        s.playbackRate.value = 0.8 + Math.random() * 0.3
+        const b = c.createBiquadFilter()
+        b.type = 'bandpass'
+        b.frequency.value = f
+        b.Q.value = q
+        const g = c.createGain()
+        g.gain.value = 0
+        s.connect(b).connect(g).connect(this.master)
+        s.start()
+        return g
+      }
+      this.stand = { hum: line(430, 0.9), high: line(1050, 1.3) }
+    }
+    const t = c.currentTime,
+      w = 0.85 + 0.15 * Math.sin(t * 0.7) * Math.sin(t * 1.9)
+    this.stand.hum.gain.setTargetAtTime(vol * 0.2 * w, t, 0.3)
+    this.stand.high.gain.setTargetAtTime(vol * vol * 0.13 * w, t, 0.3)
+  }
+  /** a goal, or an "oooh" */
+  cheer(vol: number, joy: boolean) {
+    if (vol < 0.02) return
+    this.burst('bandpass', joy ? 620 : 520, joy ? 1150 : 260, 0.75 * vol, joy && vol > 0.5 ? 4.2 : 1.3, 0.7)
+    if (joy) this.burst('bandpass', 1500, 1900, 0.3 * vol, vol > 0.5 ? 3.4 : 0.9, 1.1)
+  }
+  standDrum(vol: number, clap: boolean) {
+    this.thump(118, 52, 0.5 * vol, 0.22)
+    if (clap) this.burst('bandpass', 1900, 1300, 0.22 * vol, 0.09, 0.8)
+  }
+  whistle(vol: number, n: number) {
+    if (!this.ready || vol < 0.02) return
+    const c = this.ctx
+    for (let i = 0; i < n; i++) {
+      const t = c.currentTime + i * 0.55,
+        len = i === n - 1 ? 0.75 : 0.35
+      const o = c.createOscillator(),
+        m = c.createOscillator(),
+        mg = c.createGain(),
+        g = c.createGain()
+      o.frequency.value = 2850
+      m.frequency.value = 38
+      mg.gain.value = 170
+      m.connect(mg).connect(o.frequency)
+      g.gain.setValueAtTime(0.0001, t)
+      g.gain.exponentialRampToValueAtTime(0.16 * vol, t + 0.02)
+      g.gain.setValueAtTime(0.16 * vol, t + len - 0.05)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + len)
+      o.connect(g).connect(this.master)
+      o.start(t)
+      m.start(t)
+      o.stop(t + len + 0.02)
+      m.stop(t + len + 0.02)
+    }
+  }
   shot(pitch: number, vol: number) {
     this.burst('lowpass', 7000 * pitch, 500, 0.9 * vol, 0.16)
     this.burst('bandpass', 1500 * pitch, 260, 0.45 * vol, 0.45) // echo off the buildings
