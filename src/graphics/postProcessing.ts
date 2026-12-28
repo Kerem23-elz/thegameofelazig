@@ -35,7 +35,7 @@ const GradeShader = {
       for (int i = 0; i < 7; i++) {
         float f = float(i) / 6.0;
         vec2 o = -dir * blur * f;
-        float ch = (0.0004 + uSpeed * 0.002) * r;
+        float ch = (0.0001 + uSpeed * 0.0018) * r;
         col.r += texture2D(tDiffuse, vUv + o + dir * ch).r;
         col.g += texture2D(tDiffuse, vUv + o).g;
         col.b += texture2D(tDiffuse, vUv + o - dir * ch).b;
@@ -45,11 +45,10 @@ const GradeShader = {
       // cinematic grade: teal shadows, warm highlights, mild S-curve, saturation
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
       col = mix(col * vec3(0.96, 1.0, 1.03), col * vec3(1.07, 1.0, 0.9), smoothstep(0.05, 0.9, l));
-      col = mix(vec3(l), col, 0.92 + 0.16 * uNight);
-      col = pow(max(col, 0.0), vec3(1.04));
+      col = max(mix(vec3(l), col, 1.1 + 0.04 * uNight), 0.0) * 1.05;
       // vignette
       float vig = smoothstep(0.95, 0.25, r);
-      col *= mix(0.62, 1.0, vig);
+      col *= mix(0.84, 1.0, vig);
       // damage tint
       col = mix(col, col * vec3(1.5, 0.45, 0.4), uDamage * smoothstep(0.25, 0.85, r) * 0.75);
       col += uFlash * 0.25;

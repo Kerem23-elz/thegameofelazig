@@ -11,16 +11,24 @@ import { updateWetness } from './weatherMaterials'
 export type Quality = 'low' | 'medium' | 'high' | 'ultra'
 
 /** most pixels a frame may cost, whatever the screen: a 4K phone or TV is drawn smaller and scaled up by the browser */
-const PIXELS: Record<Quality, number> = { low: 1.0e6, medium: 2.1e6, high: 3.7e6, ultra: 8.3e6 }
+const PIXELS: Record<Quality, number> = { low: 1.0e6, medium: 2.4e6, high: 4.2e6, ultra: 8.3e6 }
 const PIXELS_TOUCH: Record<Quality, number> = { low: 0.75e6, medium: 1.2e6, high: 1.8e6, ultra: 2.6e6 }
 export const isTouch = () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches
 
 export function pixelRatioFor(q: Quality, scale: number): number {
   const w = Math.max(1, window.innerWidth),
     h = Math.max(1, window.innerHeight)
-  const want = q === 'ultra' && !isTouch() ? Math.max(window.devicePixelRatio, 3840 / w) : Math.min(window.devicePixelRatio, { low: 1, medium: 1.25, high: 1.75, ultra: 2 }[q])
+  const want = q === 'ultra' && !isTouch() ? Math.max(window.devicePixelRatio, 3840 / w) : Math.min(q === 'high' && !isTouch() ? Math.max(1.25, window.devicePixelRatio) : window.devicePixelRatio, { low: 1, medium: 1.5, high: 2, ultra: 2 }[q])
   const cap = Math.sqrt((isTouch() ? PIXELS_TOUCH : PIXELS)[q] / (w * h))
   return Math.max(0.3, Math.min(3, want, cap) * scale)
+}
+
+/** the canvas itself: always as fine as the screen (up to twice), whatever size the 3D picture inside is drawn at */
+export function screenRatio(q: Quality, scale: number): number {
+  const inner = pixelRatioFor(q, scale)
+  if (q === 'low') return inner
+  const cap = Math.sqrt((isTouch() ? 2.6e6 : 8.3e6) / (Math.max(1, window.innerWidth) * Math.max(1, window.innerHeight)))
+  return Math.max(inner, Math.min(window.devicePixelRatio, 2, cap))
 }
 
 export interface GraphicsState {
@@ -64,7 +72,9 @@ export class Graphics {
     // people inside a car cannot be made out from across the street
     for (let i = 1; i < s.cars.length; i++) {
       const c = s.cars[i]
-      if (c.occupants) c.occupants.visible = c.group.position.distanceToSquared(camera.position) < 40 * 40
+      const d2 = c.group.position.distanceToSquared(camera.position) * (camera.fov / 62) ** 2 // a zoomed-in view counts as closer
+      if (c.occupants) c.occupants.visible = d2 < 40 * 40
+      c.model.setDetail(d2 < 45 * 45)
     }
     // near cascade every other frame, the wide ones less often: the lag is invisible and it halves the cost
     const sm = this.h.renderer.shadowMap

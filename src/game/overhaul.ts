@@ -23,6 +23,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js'
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js'
 import type { PostFX } from '../graphics/postProcessing'
+import { isTouch } from '../graphics'
 import { reliefTexture } from '../graphics/surfaces'
 import { puddleRoughnessMap, SKY_REFLECTION } from '../graphics/weatherMaterials'
 import { shared } from './shared'
@@ -217,7 +218,7 @@ float ovPud = 0.0;
 #if OV_KIND == 3
   {
     float ovSplash = (1.0 - smoothstep(0.0, 0.85, ovH)) * ovGm;
-    float ovDirt = ovSplash * (0.45 + 0.55 * ovN2) * (0.5 + 0.5 * ovWet) * uOvDust;
+    float ovDirt = ovSplash * (0.45 + 0.55 * ovN2) * (0.06 + 0.6 * ovWet) * uOvDust; // washed cars: road dirt only in the rain
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.22, 0.18, 0.13), clamp(ovDirt, 0.0, 0.65) * 0.7);
     roughnessFactor = mix(roughnessFactor, 0.75, clamp(ovDirt, 0.0, 0.65));
     float bead = smoothstep(0.62, 0.7, ovTri(vOvW * 38.0, ovW3)) * ovWet * ovUp;
@@ -358,7 +359,7 @@ const LensShader = {
     void main(){
       vec2 c = vUv - 0.5; float r = length(c * vec2(uAspect, 1.0));
       float sp = uSpeed;
-      float ca = (0.0006 + sp * 0.0026) * uLens * r * r * 4.0;
+      float ca = (0.00015 + sp * 0.0022) * uLens * r * r * 4.0;
       float bl = sp * 0.045 * uBlur * smoothstep(0.12, 0.85, r);
       vec3 col;
       if (bl > 0.0004) {
@@ -402,7 +403,7 @@ const LensShader = {
         col += min(acc / float(uRayTaps) * uSunTint * uRays * fall * 0.15, vec3(0.13));
       }
       // the lens is sharpest in the middle and goes a touch soft towards the corners
-      float soft = smoothstep(0.42, 1.0, r) * 1.7 * uLens;
+      float soft = smoothstep(0.55, 1.1, r) * 0.7 * uLens;
       if (soft > 0.05) {
         vec2 q = uTexel * soft;
         col = col * 0.4 + (texture2D(tDiffuse, vUv + q).rgb + texture2D(tDiffuse, vUv - q).rgb + texture2D(tDiffuse, vUv + vec2(q.x, -q.y)).rgb + texture2D(tDiffuse, vUv + vec2(-q.x, q.y)).rgb) * 0.15;
@@ -413,27 +414,55 @@ const LensShader = {
 }
 
 const FinalShader = {
-  uniforms: { tDiffuse: { value: null as THREE.Texture | null }, uGrade: { value: 1 }, uGrain: { value: 1 }, uSharp: { value: 1 }, uTime: { value: 0 }, uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) } },
+  uniforms: { tDiffuse: { value: null as THREE.Texture | null }, uGrade: { value: 1 }, uGrain: { value: 1 }, uSharp: { value: 1 }, uAA: { value: 1 }, uTime: { value: 0 }, uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform float uGrade, uGrain, uSharp, uTime; uniform vec2 uTexel; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float uGrade, uGrain, uSharp, uAA, uTime; uniform vec2 uTexel; varying vec2 vUv;
     float h21(vec2 p){ p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
+    // Catmull-Rom in five reads: a picture drawn smaller than the screen keeps clean edges instead of showing its pixels
+    vec3 fetch(vec2 uv){
+      vec2 sp = uv / uTexel, c1 = floor(sp - 0.5) + 0.5, f = sp - c1;
+      vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
+      vec2 w12 = w1 + w2, a = (c1 - 1.0) * uTexel, b = (c1 + w2 / w12) * uTexel, d = (c1 + 2.0) * uTexel;
+      vec4 r = vec4(texture2D(tDiffuse, b).rgb, 1.0) * w12.x * w12.y;
+      r += vec4(texture2D(tDiffuse, vec2(b.x, a.y)).rgb, 1.0) * w12.x * w0.y;
+      r += vec4(texture2D(tDiffuse, vec2(a.x, b.y)).rgb, 1.0) * w0.x * w12.y;
+      r += vec4(texture2D(tDiffuse, vec2(d.x, b.y)).rgb, 1.0) * w3.x * w12.y;
+      r += vec4(texture2D(tDiffuse, vec2(b.x, d.y)).rgb, 1.0) * w12.x * w3.y;
+      return max(r.rgb / r.a, 0.0);
+    }
     void main(){
-      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      vec3 c = fetch(vUv);
       vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, uTexel.y)).rgb, s = texture2D(tDiffuse, vUv - vec2(0.0, uTexel.y)).rgb;
       vec3 e = texture2D(tDiffuse, vUv + vec2(uTexel.x, 0.0)).rgb, w = texture2D(tDiffuse, vUv - vec2(uTexel.x, 0.0)).rgb;
+      // stair steps along a strong edge are smoothed in the direction of the edge (stands in for SMAA on medium)
+      vec3 lw = vec3(0.3, 0.59, 0.11);
+      float ln = dot(n, lw), ls = dot(s, lw), le = dot(e, lw), lW = dot(w, lw), lc = dot(c, lw);
+      float hi = max(lc, max(max(ln, ls), max(le, lW))), lo = min(lc, min(min(ln, ls), min(le, lW)));
+      float edge = uAA * smoothstep(0.06, 0.16, (hi - lo) / (hi + 0.08));
+      if (edge > 0.01) {
+        vec2 gd = vec2(ln - ls, lW - le);
+        vec2 dr = gd / max(max(abs(gd.x), abs(gd.y)), 1e-4) * uTexel;
+        vec3 al = 0.5 * (texture2D(tDiffuse, vUv + dr * 0.5).rgb + texture2D(tDiffuse, vUv - dr * 0.5).rgb);
+        vec3 a2 = al * 0.5 + 0.25 * (texture2D(tDiffuse, vUv + dr * 1.4).rgb + texture2D(tDiffuse, vUv - dr * 1.4).rgb);
+        float l2 = dot(a2, lw);
+        c = mix(c, l2 < lo || l2 > hi ? al : a2, edge * 0.8);
+      }
       vec3 mn = min(min(n, s), min(e, w)), mx = max(max(n, s), max(e, w));
-      vec3 sh = clamp(c + (c * 4.0 - n - s - e - w) * 0.14 * uSharp, mn - 0.04, mx + 0.04);
+      vec3 sh = clamp(c + (c * 4.0 - n - s - e - w) * 0.11 * uSharp * (1.0 - 0.7 * edge), min(mn, c) - 0.015, max(mx, c) + 0.015);
       c = max(sh, 0.0);
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       vec3 g = c;
-      g = mix(vec3(l), g, 1.0 + 0.06 * uGrade);
-      g = (g - 0.5) * (1.0 + 0.10 * uGrade) + 0.5;
+      // vibrance: dull colours gain the most, strong ones and skin hardly change
+      float sat = max(g.r, max(g.g, g.b)) - min(g.r, min(g.g, g.b));
+      g = mix(vec3(l), g, 1.0 + (0.32 - 0.3 * smoothstep(0.1, 0.6, sat)) * uGrade);
+      g = mix(g, g * g * (3.0 - 2.0 * g), 0.22 * uGrade);
+      g *= 1.0 + 0.05 * uGrade;
       g += vec3(-0.004, 0.0, 0.006) * uGrade * (1.0 - smoothstep(0.0, 0.4, l));
       g *= mix(vec3(1.0), vec3(1.025, 1.0, 0.965), smoothstep(0.5, 1.0, l) * uGrade);
       c = clamp(g, 0.0, 1.0);
-      float gr = h21(vUv * 1800.0 + fract(uTime) * 97.0) + h21(vUv * 1300.0 - fract(uTime * 1.7) * 61.0) - 1.0;
-      c += gr * (0.018 * uGrain) * (1.0 - 0.6 * l) + (h21(vUv * 900.0) - 0.5) / 255.0;
+      // no film grain (it read as coarse pixels); one step of dither keeps the sky free of bands
+      c += (h21(gl_FragCoord.xy * 0.0131) - 0.5) / 255.0 * (1.0 + 0.0 * (uGrain + uTime));
       gl_FragColor = vec4(c, 1.0);
     }`,
 }
@@ -899,7 +928,7 @@ export class WorldVisualOverhaul {
     }
     // SMAA
     // the multisampled buffer already smooths edges of geometry; SMAA adds the ones inside textures and highlights
-    const smaa = s.smaa && q === 'ultra'
+    const smaa = s.smaa && (q === 'high' || q === 'ultra') && !isTouch()
     if (smaa && !this.smaaPass) {
       try {
         this.smaaPass = new (SMAAPass as unknown as new () => SMAAPass)()
@@ -909,15 +938,15 @@ export class WorldVisualOverhaul {
         this.settings.smaa = false
       }
     } else if (this.smaaPass) this.smaaPass.enabled = smaa
+    this.fin.uniforms.uAA.value = this.smaaPass?.enabled ? 0 : 1
     this.fin.enabled = q !== 'low'
     this.qCache = q
   }
 
   private createAo(q: string) {
     try {
-      const r = this.h.renderer.getSize(new THREE.Vector2())
-      const pr = this.h.renderer.getPixelRatio()
-      const p = new AOPass(this.h.camera, q === 'ultra' ? 0.6 : 0.5, r.x * pr, r.y * pr)
+      const r = this.h.post.composer.readBuffer
+      const p = new AOPass(this.h.camera, q === 'ultra' ? 0.6 : 0.5, r.width, r.height)
       this.h.post.composer.insertPass(p, 1)
       this.aoPass = p
     } catch (e) {

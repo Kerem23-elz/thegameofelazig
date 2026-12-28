@@ -1,3 +1,4 @@
+import { carGloss } from '../graphics/carMaterials'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { mulberry } from './data'
@@ -119,22 +120,29 @@ const paintCache = new Map<string, THREE.MeshPhysicalMaterial>()
 export function paint(color: string): THREE.MeshPhysicalMaterial {
   let m = paintCache.get(color)
   if (!m) {
-    m = new THREE.MeshPhysicalMaterial({ color, metalness: 0.35, roughness: 0.36, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1 })
+    m = carGloss(new THREE.MeshPhysicalMaterial({ color, metalness: 0.42, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.025 }), 'paint')
     m.userData.ov = 'car'
     paintCache.set(color, m)
   }
   return m
 }
-const glassBase = new THREE.MeshPhysicalMaterial({ color: '#0a0f14', metalness: 0.3, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.3, transparent: true, opacity: 0.58, depthWrite: false })
+const glassBase = carGloss(new THREE.MeshPhysicalMaterial({ color: '#0a0f14', metalness: 0.3, roughness: 0.03, clearcoat: 1, clearcoatRoughness: 0.02, transparent: true, opacity: 0.6, depthWrite: false }), 'glass')
 const tireMat = new THREE.MeshStandardMaterial({ color: '#17171a', roughness: 0.9 })
-const rimBase = new THREE.MeshStandardMaterial({ color: '#c9ccd1', metalness: 0.9, roughness: 0.25 })
+const rimBase = carGloss(new THREE.MeshStandardMaterial({ color: '#d3d6da', metalness: 0.92, roughness: 0.2 }), 'metal')
+/** the inside of a two-tone alloy wheel; its face is turned bright */
+const rimDark = carGloss(new THREE.MeshStandardMaterial({ color: '#2a2d32', metalness: 0.8, roughness: 0.3 }), 'metal')
+const pianoMat = carGloss(new THREE.MeshPhysicalMaterial({ color: '#060709', roughness: 0.2, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.03 }), 'glass')
+/** daytime running light and the thin line of the tail lamps: lit whenever the car is on the road */
+const drlMat = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: new THREE.Color('#eaf3ff'), emissiveIntensity: 2.4, roughness: 0.2 })
+const tailLed = new THREE.MeshStandardMaterial({ color: '#ff2a2a', emissive: new THREE.Color('#ff1212'), emissiveIntensity: 1.7, roughness: 0.2 })
+drlMat.userData.noOv = tailLed.userData.noOv = true
 const trimMat = new THREE.MeshStandardMaterial({ color: '#1a1c20', roughness: 0.6, metalness: 0.2 })
 /** flat mirror glass: takes the sky and street from the environment */
 const mirrorMat = new THREE.MeshStandardMaterial({ color: '#dfe7ec', metalness: 1, roughness: 0.06, envMapIntensity: 2.6 })
 mirrorMat.userData.noOv = true
 let armMats: { sleeve: THREE.MeshStandardMaterial; skin: THREE.MeshStandardMaterial } | null = null
-const chromeMat = new THREE.MeshStandardMaterial({ color: '#d8dbe0', metalness: 1, roughness: 0.12 })
-const headMatTpl = new THREE.MeshStandardMaterial({ color: '#fff7df', emissive: new THREE.Color('#fff2c4'), emissiveIntensity: 0.25, roughness: 0.2 })
+const chromeMat = carGloss(new THREE.MeshStandardMaterial({ color: '#e2e5e9', metalness: 1, roughness: 0.08 }), 'metal')
+const headMatTpl = new THREE.MeshStandardMaterial({ color: '#eef4ff', emissive: new THREE.Color('#fff3dc'), emissiveIntensity: 0.25, roughness: 0.2 })
 
 export interface CarModel {
   group: THREE.Group
@@ -147,6 +155,8 @@ export interface CarModel {
   bar?: { red: THREE.MeshBasicMaterial; blue: THREE.MeshBasicMaterial }
   headLights: THREE.SpotLight[]
   dmg: DamageFx
+  /** seats, dials, brakes and trim are drawn only on cars near enough for them to be seen */
+  setDetail(on: boolean): void
   cockpit: { wheel: THREE.Object3D; needleSpeed: THREE.Object3D; needleRpm: THREE.Object3D; eye: THREE.Vector3; arms: THREE.Group; updateArms: () => void }
 }
 
@@ -587,8 +597,8 @@ function makeDamageFx(
 }
 
 export function buildCarModel(spec: CarSpec, color?: string, withLights = false, cust?: CarLook): CarModel {
-  const glassMat = cust?.tint ? (() => { const m = glassBase.clone(); m.opacity = cust.tint === 1 ? 0.88 : 0.97; m.color.set('#04070a'); return m })() : glassBase
-  const rimMat = cust?.rim ? new THREE.MeshStandardMaterial({ color: cust.rim, metalness: 0.9, roughness: 0.25 }) : rimBase
+  const glassMat = cust?.tint ? (() => { const m = carGloss(new THREE.MeshPhysicalMaterial({ color: '#04070a', metalness: 0.3, roughness: 0.03, clearcoat: 1, clearcoatRoughness: 0.02, transparent: true, depthWrite: false }), 'glass'); m.opacity = cust.tint === 1 ? 0.88 : 0.97; m.color.set('#04070a'); return m })() : glassBase
+  const rimMat = cust?.rim ? carGloss(new THREE.MeshStandardMaterial({ color: cust.rim, metalness: 0.9, roughness: 0.2 }), 'metal') : rimBase
   let cabinMats = cabinFor(spec.id)
   if (cust && (cust.dash || cust.seat || cust.wheel)) {
     const cl = {} as typeof cabinMats
@@ -637,7 +647,7 @@ export function buildCarModel(spec: CarSpec, color?: string, withLights = false,
     g.computeVertexNormals()
     return g
   }
-  const bodyMesh = new THREE.Mesh(shell.outer, [paintMat, glassMat, trimMat])
+  const bodyMesh = new THREE.Mesh(shell.outer, [paintMat, glassMat, boxy || k === 'pickup' ? trimMat : pianoMat])
   bodyMesh.castShadow = true
   body.add(bodyMesh)
   const surface = (nu: number, nv: number, at: (u: number, v: number) => [number, number, number], mat: THREE.Material, flip: boolean) => {
@@ -726,7 +736,7 @@ export function buildCarModel(spec: CarSpec, color?: string, withLights = false,
   // bumpers, grille, lights
   const classic = spec.id === 'sahin' || spec.id === 'murat'
   const isCar = !boxy && k !== 'pickup'
-  const glossBlack = new THREE.MeshStandardMaterial({ color: '#07080a', roughness: 0.14, metalness: 0.4 })
+  const glossBlack = pianoMat
   const headMat = headMatTpl.clone()
   const brakeMat = new THREE.MeshStandardMaterial({ color: '#7a0808', emissive: new THREE.Color('#ff1010'), emissiveIntensity: 0.25, roughness: 0.15 })
   const lipY = classic ? 0.47 : shape.ground + 0.075,
@@ -841,27 +851,34 @@ export function buildCarModel(spec: CarSpec, color?: string, withLights = false,
           sideStrip(sx, front - 0.03, front - 0.11, lo + 0.01, hi - 0.01, 0.005, new THREE.MeshStandardMaterial({ color: '#d9791b', roughness: 0.25 }))
         } else {
           const span = wl - a,
-            r = Math.min(lh * 0.36, 0.045)
-          for (const q of [0.32, 0.66]) {
+            r = Math.min(lh * 0.3, 0.032)
+          // three square LED lenses side by side
+          for (const q of [0.24, 0.5, 0.76]) {
             const cx = a + span * q,
               cy = (lo + hi) / 2 + sl * (q - 0.4) * 0.5
-            facePatch(1, sx * (cx - r * 1.25), sx * (cx + r * 1.25), [cy - r * 1.2, cy + r * 1.2], [cy - r * 1.2, cy + r * 1.2], 0.008, chromeMat, 2)
-            facePatch(1, sx * (cx - r), sx * (cx + r), [cy - r, cy + r], [cy - r, cy + r], 0.012, headMat, 2)
+            facePatch(1, sx * (cx - r * 1.25), sx * (cx + r * 1.25), [cy - r * 0.95, cy + r * 0.95], [cy - r * 0.95, cy + r * 0.95], 0.008, chromeMat, 6)
+            facePatch(1, sx * (cx - r), sx * (cx + r), [cy - r * 0.72, cy + r * 0.72], [cy - r * 0.72, cy + r * 0.72], 0.012, headMat, 6)
           }
-          facePatch(1, sx * (a + 0.02), sx * (wl - 0.012), [lo + 0.006, lo + 0.017], [lo + 0.006 + sl * 0.6, lo + 0.017 + sl * 0.6], 0.012, headMat, 20)
+          facePatch(1, sx * (a + 0.02), sx * (wl - 0.012), [lo + 0.005, lo + 0.014], [lo + 0.005 + sl * 0.6, lo + 0.014 + sl * 0.6], 0.013, drlMat, 20)
+          facePatch(1, sx * (wl - 0.021), sx * (wl - 0.012), [lo + 0.01 + sl * 0.6, hi - 0.012], [lo + 0.01 + sl * 0.6, hi - 0.012], 0.013, drlMat, 20)
           sideStrip(sx, front - 0.03, front - 0.2, lo + sl * 0.6 + 0.01, hi - 0.01, 0.004, glossBlack)
         }
         // tail lamps wrap round the corner
         const yT = k === 'bus' ? 1.15 : tailTop - 0.03
         const inner = classic || k === 'pickup' || boxy ? 0.36 : id === 'mustang' ? 0.24 : 0.22
         const tall = k === 'pickup' ? 0.32 : boxy ? 0.36 : classic ? 0.13 : 0.125
-        facePatch(-1, sx * W * (inner - 0.008), sx * (wl + 0.012), [yT - tall - 0.008, yT + 0.004], [yT - tall - 0.02, yT + 0.008], 0.003, glossBlack, 9)
+        const wt = isCar && !classic ? W * 0.49 : wl // right round to the corner of the body
+        facePatch(-1, sx * W * (inner - 0.008), sx * (wt + 0.012), [yT - tall - 0.008, yT + 0.004], [yT - tall - 0.02, yT + 0.008], 0.003, glossBlack, 9)
         if (id === 'mustang') for (let q = 0; q < 3; q++) facePatch(-1, sx * W * (0.25 + q * 0.065), sx * W * (0.295 + q * 0.065), [yT - tall, yT - 0.008], [yT - tall, yT - 0.008], 0.008, brakeMat, 8)
         else {
-          facePatch(-1, sx * W * inner, sx * wl, [yT - tall, yT], [yT - tall, yT], 0.007, brakeMat, 8)
+          facePatch(-1, sx * W * inner, sx * wt, [yT - tall, yT], [yT - tall, yT], 0.007, brakeMat, 8)
           facePatch(-1, sx * W * (inner + 0.015), sx * W * (inner + 0.09), [yT - tall * 0.6, yT - tall * 0.38], [yT - tall * 0.6, yT - tall * 0.38], 0.011, new THREE.MeshStandardMaterial({ color: '#e6e2dc', roughness: 0.2 }), 6)
         }
-        sideStrip(sx, rear + 0.03, rear + (classic ? 0.07 : 0.22), yT - tall * 0.95, yT - 0.015, 0.005, brakeMat)
+        if (isCar && !classic && id !== 'mustang') {
+          facePatch(-1, sx * W * (inner + 0.01), sx * (wt - 0.02), [yT - 0.02, yT - 0.01], [yT - 0.02, yT - 0.01], 0.012, tailLed, 30)
+          facePatch(-1, sx * W * (inner + 0.01), sx * (wt - 0.02), [yT - tall + 0.012, yT - tall + 0.022], [yT - tall + 0.012, yT - tall + 0.022], 0.012, tailLed, 30)
+        }
+        if (classic || !isCar) sideStrip(sx, rear + 0.03, rear + (classic ? 0.07 : 0.22), yT - tall * 0.95, yT - 0.015, 0.005, brakeMat)
       }
       // door mirrors: painted shell, black foot, a real mirror face
       const mz = cab[3][0] - (boxy ? 0.05 : 0.3),
@@ -924,6 +941,12 @@ export function buildCarModel(spec: CarSpec, color?: string, withLights = false,
         sideStrip(sx, cuts[cuts.length - 1], doorF, yb - 0.004, yb + 0.003, 0.0025, gap)
       }
       if (classic) sideStrip(sx, rear + 0.3, front - 0.3, 0.52, 0.545, 0.01, trimMat)
+      // bright line under the side windows; black on the sports cars
+      if (isCar) sideStrip(sx, shape.sideRear - 0.02, zFB - 0.03, belt - 0.004, belt + 0.009, 0.006, k === 'coupe' ? gap : chromeMat)
+      if (SPORTY.has(id)) {
+        sideStrip(sx, zr + 0.02, zf - 0.02, g0 + 0.0, g0 + 0.045, 0.028, gap)
+        for (const q of [0.09, 0.2]) add(0.014, 0.075, 0.15, gap, sx * W * q, g0 + 0.075, rear + 0.075)
+      }
       // bonnet gap
       if (!boxy) topStrip(sx * W * 0.405, sx * W * 0.41, zFB + 0.06, front - 0.17, 0.002, gap)
       // wipers
@@ -931,7 +954,7 @@ export function buildCarModel(spec: CarSpec, color?: string, withLights = false,
       const tips = ev || boxy ? [] : k === 'coupe' ? [0.3, 0.36] : sx > 0 ? [0.31] : []
       for (const f of tips) {
         const ex = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.16, 14, 1, true).rotateX(Math.PI / 2), chromeMat)
-        ex.position.set(sx * W * f, g0 + 0.07, rear + 0.1)
+        ex.position.set(sx * W * f, g0 + 0.075, bend(sx * W * f, g0 + 0.075, rear) + 0.05)
         body.add(ex)
       }
     }
@@ -959,9 +982,9 @@ export function buildCarModel(spec: CarSpec, color?: string, withLights = false,
       for (const sx of [-1, 1]) topStrip(sx * W * 0.14, sx * W * 0.24, zFB + 0.5, zFB + 0.72, 0.003, glossBlack)
     }
     if (id === 'gtr') {
-      add(W * 0.9, 0.03, 0.3, paintMat, 0, tailH + 0.3, rear + 0.24)
+      add(W * 0.84, 0.026, 0.26, pianoMat, 0, tailH + 0.23, rear + 0.3)
       for (const sx of [-1, 1]) {
-        add(0.035, 0.26, 0.12, paintMat, sx * W * 0.34, tailH + 0.17, rear + 0.26)
+        add(0.03, 0.2, 0.12, pianoMat, sx * W * 0.32, tailH + 0.13, rear + 0.32)
         topStrip(sx * W * 0.13, sx * W * 0.25, zFB + 0.35, zFB + 0.55, 0.003, glossBlack)
       }
     }
@@ -1087,10 +1110,14 @@ export function buildCarModel(spec: CarSpec, color?: string, withLights = false,
   void fz
   void frontZ
   const segs0 = LOD ? 32 : 14
+  // low tyres on big wheels for modern cars, tall ones for the old Tofaş and the working vehicles
+  const rr = classic || boxy || k === 'pickup' ? 0.68 : k === 'coupe' || SPORTY.has(spec.id) ? 0.79 : 0.755
+  const twoTone = !cust?.rim && !classic && !boxy && k !== 'pickup'
+  const spokeM = twoTone ? rimDark : rimMat
   const lathe = (p: number[][]) => new THREE.LatheGeometry(p.map(([r, y]) => new THREE.Vector2(r * R, y)), segs0).rotateZ(Math.PI / 2)
   const tw = k === 'bus' ? 0.14 : k === 'coupe' ? 0.12 : k === 'pickup' ? 0.125 : 0.105
-  const tireGeo = lathe([[0.68, -tw * 0.86], [0.8, -tw], [0.93, -tw * 0.95], [0.985, -tw * 0.76], [1, -tw * 0.45], [1, tw * 0.45], [0.985, tw * 0.76], [0.93, tw * 0.95], [0.8, tw], [0.68, tw * 0.86]])
-  const rimGeo = lathe([[0.6, -tw * 0.7], [0.68, -tw * 0.86], [0.7, -tw * 0.9], [0.7, tw * 0.9], [0.68, tw * 0.86], [0.61, tw * 0.6], [0.6, -tw * 0.7]])
+  const tireGeo = lathe([[rr, -tw * 0.86], [rr + 0.07, -tw], [0.93, -tw * 0.95], [0.985, -tw * 0.76], [1, -tw * 0.45], [1, tw * 0.45], [0.985, tw * 0.76], [0.93, tw * 0.95], [rr + 0.07, tw], [rr, tw * 0.86]])
+  const rimGeo = lathe([[rr - 0.07, -tw * 0.7], [rr, -tw * 0.86], [rr + 0.018, -tw * 0.92], [rr + 0.018, tw * 0.94], [rr - 0.005, tw * 0.93], [rr - 0.045, tw * 0.72], [rr - 0.07, tw * 0.5], [rr - 0.07, -tw * 0.7]])
   const linerGeo = new THREE.CylinderGeometry(R + 0.058, R + 0.058, 0.26, 16, 1, true, 0, Math.PI).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2)
   const linerMat = new THREE.MeshStandardMaterial({ color: '#0b0b0d', roughness: 0.95, side: THREE.DoubleSide })
   const archGeo = new THREE.CircleGeometry(R + 0.058, 20)
@@ -1104,32 +1131,38 @@ export function buildCarModel(spec: CarSpec, color?: string, withLights = false,
       tire.castShadow = true
       const rim = new THREE.Mesh(rimGeo, rimMat)
       spin.add(tire, rim)
-      const dish = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.61, R * 0.61, 0.02, segs0).rotateZ(Math.PI / 2), linerMat)
+      const dish = new THREE.Mesh(new THREE.CylinderGeometry(R * (rr - 0.06), R * (rr - 0.06), 0.02, segs0).rotateZ(Math.PI / 2), linerMat)
       dish.position.x = -sx * tw * 0.25
       spin.add(dish)
-      const disc = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.44, R * 0.44, 0.03, segs0).rotateZ(Math.PI / 2), discMat)
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(R * (rr - 0.2), R * (rr - 0.2), 0.03, segs0).rotateZ(Math.PI / 2), discMat)
       disc.position.x = -sx * 0.01
       spin.add(disc)
-      const nSp = k === 'coupe' ? 10 : k === 'bus' ? 8 : classic ? 12 : 5
+      const pair = twoTone && !ev // five double spokes
+      const nSp = pair ? 10 : k === 'coupe' ? 10 : k === 'bus' ? 8 : classic ? 12 : 5
       const wS = ev ? 0.42 : nSp > 6 ? 0.1 : 0.2 // the electric car has broad aero blades
       for (let s = 0; s < nSp; s++) {
-        const g = new THREE.BoxGeometry(0.03, R * wS, R * 0.58, 1, 1, 2)
-        const p = g.attributes.position as THREE.BufferAttribute
-        for (let i = 0; i < p.count; i++) {
-          const o = p.getZ(i) / (R * 0.58) + 0.5
-          p.setY(i, p.getY(i) * (1.25 - 0.5 * o))
-          p.setX(i, p.getX(i) + sx * (tw * 0.62 - 0.03 * Math.sin(o * Math.PI)))
+        const len = rr - 0.1
+        const ang = pair ? ((s >> 1) / 5) * Math.PI * 2 + (s % 2 ? 0.17 : -0.17) : (s / nSp) * Math.PI * 2
+        // a dark spoke, and on two-tone wheels its bright turned face
+        for (const face of twoTone && LOD ? [false, true] : [false]) {
+          const g = new THREE.BoxGeometry(face ? 0.004 : 0.034, R * wS * (face ? 0.66 : 1), R * len, 1, 1, LOD ? 4 : 1)
+          const p = g.attributes.position as THREE.BufferAttribute
+          for (let i = 0; i < p.count; i++) {
+            const o = p.getZ(i) / (R * len) + 0.5
+            p.setY(i, p.getY(i) * (pair ? 0.95 + 0.3 * o * o : 1.25 - 0.5 * o))
+            p.setX(i, p.getX(i) + sx * (tw * 0.6 - 0.036 * Math.cos(o * Math.PI * 0.5) + (face ? 0.0185 : 0)))
+          }
+          g.computeVertexNormals()
+          g.translate(0, 0, R * (len / 2 + 0.05)).rotateX(ang)
+          spin.add(new THREE.Mesh(g, face ? rimBase : LOD ? spokeM : rimMat))
         }
-        g.computeVertexNormals()
-        g.translate(0, 0, R * 0.34).rotateX((s / nSp) * Math.PI * 2)
-        spin.add(new THREE.Mesh(g, rimMat))
       }
       const hub = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.13, R * 0.15, 0.04, 16).rotateZ(-sx * Math.PI / 2), rimMat)
-      hub.position.x = sx * tw * 0.62
+      hub.position.x = sx * (tw * 0.6 - 0.012)
       spin.add(hub)
       mergeStatic(spin, new Set())
       pivot.add(spin)
-      const cal = new THREE.Mesh(new THREE.BoxGeometry(0.05, R * 0.3, R * 0.24), new THREE.MeshStandardMaterial({ color: k === 'coupe' ? '#d11a1a' : '#555a60', roughness: 0.4 }))
+      const cal = new THREE.Mesh(new THREE.BoxGeometry(0.05, R * 0.3, R * 0.24), new THREE.MeshStandardMaterial({ color: SPORTY.has(spec.id) ? '#d11a1a' : '#6a6f76', roughness: 0.35 }))
       cal.position.set(sx * 0.005, R * 0.3, R * 0.2)
       pivot.add(cal)
       body.add(pivot)
@@ -1457,7 +1490,25 @@ export function buildCarModel(spec: CarSpec, color?: string, withLights = false,
   mergeStatic(body, new Set<THREE.Object3D>([bodyMesh, bumperF, bumperR]))
   mergeStatic(cabin, new Set())
   const dmg = makeDamageFx(body, paintMat, cab, front, rear, W, H, belt, L, k, bumperF, bumperR)
-  return { group, body, pivots, spinners, brakeMat, headMat, paintMat, bar, headLights, dmg, cockpit: { wheel: wheelSpin, needleSpeed, needleRpm, eye, arms, updateArms } }
+  // everything but the shell, the painted parts, the lamps and the wheels proper
+  const keep = new Set<THREE.Material>([paintMat, headMat, brakeMat, tireMat, rimMat, rimBase, ...(bar ? [bar.red, bar.blue] : [])])
+  const fine: THREE.Object3D[] = [cabin]
+  for (const p of [...body.children, ...body.children.flatMap((c) => (c.type === 'Group' && c !== cabin ? c.children : [])), ...spinners.flatMap((s) => s.children)]) {
+    const m = p as THREE.Mesh
+    if (m.isMesh && m !== bodyMesh && !Array.isArray(m.material) && !keep.has(m.material) && !(m.material as THREE.MeshBasicMaterial).isMeshBasicMaterial) fine.push(m)
+  }
+  let hidden: THREE.Object3D[] | null = null
+  const setDetail = (on: boolean) => {
+    if (on === !hidden) return
+    if (hidden) {
+      for (const o of hidden) o.visible = true
+      hidden = null
+    } else {
+      hidden = fine.filter((o) => o.visible) // a part lost in a crash stays lost
+      for (const o of hidden) o.visible = false
+    }
+  }
+  return { group, body, pivots, spinners, brakeMat, headMat, paintMat, bar, headLights, dmg, setDetail, cockpit: { wheel: wheelSpin, needleSpeed, needleRpm, eye, arms, updateArms } }
 }
 
 /** One cheap opaque version of a car for instancing: painted panels, glass and everything else as three geometries. */

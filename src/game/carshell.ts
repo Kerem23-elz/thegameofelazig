@@ -67,11 +67,14 @@ export function buildShell(L: number, W: number, H: number, wheelR: number, arch
     const t = Math.min(1.25, e / 0.6)
     const q = Math.min(1.1, Math.abs(x) / (W * 0.48))
     const v = Math.max(-1.2, Math.min(1.2, (y - 0.5) / 0.4))
-    return z - Math.sign(z) * t * t * ((boxy ? 0.09 : 0.2) * Math.pow(q, 2.5) + (boxy ? 0 : 0.05) * v * v)
+    return z - Math.sign(z) * t * t * ((boxy ? 0.09 : s.square > 0.9 ? 0.2 : 0.27) * Math.pow(q, 2.4) + (boxy ? 0 : 0.05) * v * v)
   }
   const plan = (z: number) => {
-    const d = Math.max(0, Math.abs(z) - (F - 0.55)) / 0.55
-    return W * 0.495 * (0.91 + 0.09 * Math.sqrt(Math.max(0, 1 - d * d)))
+    // modern bodies draw in towards nose and tail over a longer way than the folded-box ones
+    const r = s.square > 0.6 ? 0.55 : 0.85,
+      k = s.square > 0.6 ? 0.09 : 0.12
+    const d = Math.max(0, Math.abs(z) - (F - r)) / r
+    return W * 0.495 * (1 - k + k * Math.sqrt(Math.max(0, 1 - d * d)))
   }
   const endRound = (z: number) => {
     const q = Math.max(0, 1 - (F - Math.abs(z)) / 0.13)
@@ -89,10 +92,12 @@ export function buildShell(L: number, W: number, H: number, wheelR: number, arch
     const w = plan(z)
     const yS = shoulderAt(z)
     let yb = s.ground + 0.05 * Math.max(0, Math.abs(z) - F + 0.5) + endRound(z) * 0.06
-    let arch = 0
+    let arch = 0,
+      haunch = 0
     for (const zw of archZ) {
       const d = Math.abs(z - zw)
       if (d < AR) yb = Math.min(yS - 0.06, wheelR + Math.sqrt(AR * AR - d * d) * 0.98)
+      haunch = Math.max(haunch, Math.exp(-((d / 0.46) ** 2)))
       arch = Math.max(arch, Math.exp(-(((d - AR) / 0.07) ** 2)), d < AR ? 1 : 0)
     }
     const crown = boxy ? 0.012 : 0.035 + 0.02 * Math.min(1, Math.max(0, (F - Math.abs(z)) / 0.6))
@@ -103,14 +108,17 @@ export function buildShell(L: number, W: number, H: number, wheelR: number, arch
     const yE = yB + Math.max(0, cab - rc - yB)
     const xB = w * 0.915
     const xE = xB - (yE - yB) * s.tumble
-    return { w, yS, yb, yB, yE, yC: Math.max(cab, yE + 0.008), xB, xE, arch }
+    return { w, yS, yb, yB, yE, yC: Math.max(cab, yE + 0.008), xB, xE, arch, haunch }
   }
   type Sec = ReturnType<typeof section>
   const flank = (c: Sec, y: number) => {
     const low = s.ground
     const t = Math.max(0, Math.min(1, (y - low) / (c.yS - low)))
-    let x = 1 - 0.05 * (1 - t) ** 3 - (0.022 + 0.012 * (1 - s.square)) * t ** 3 // tucked sill, leaning shoulder
-    x += 0.011 * Math.exp(-(((t - 0.8) / 0.055) ** 2)) * (1 - s.square * 0.5) - 0.008 * Math.exp(-(((t - 0.62) / 0.12) ** 2))
+    const m = 1 - s.square // how much the sides are modelled
+    let x = 1 - (0.05 + 0.03 * m) * (1 - t) ** 3 - (0.022 + 0.016 * m) * t ** 3 // tucked sill, leaning shoulder
+    x += (0.006 + 0.013 * m) * Math.exp(-(((t - 0.82) / 0.05) ** 2)) - (0.006 + 0.016 * m) * Math.exp(-(((t - 0.6) / 0.14) ** 2)) // crisp waistline over a hollow
+    x += 0.007 * m * Math.exp(-(((t - 0.24) / 0.09) ** 2)) // second line low on the doors
+    x += 0.026 * m * c.haunch * Math.exp(-(((t - 0.68) / 0.24) ** 2)) // muscles over the wheels
     const top = Math.max(0, (t - 0.94) / 0.06)
     x -= 0.03 * top * top
     return c.w * x + 0.014 * c.arch * Math.max(0, 1 - Math.abs(y - c.yb) / 0.22)
