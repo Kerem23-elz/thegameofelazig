@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { buildCarProxy, SPECS } from './carmodel'
+import { carGloss } from '../graphics/carMaterials'
 import { mulberry, type Heightfield, type RoadData } from './data'
 import type { BuildingIndex, NavGraph, RoadIndex } from './roadnet'
 import type { Vehicle } from './vehicle'
@@ -106,9 +107,9 @@ export class KerbCars {
         }
       }
     })
-    const paint = new THREE.MeshPhysicalMaterial({ metalness: 0.35, roughness: 0.36, clearcoat: 1, clearcoatRoughness: 0.05 })
+    const paint = carGloss(new THREE.MeshPhysicalMaterial({ metalness: 0.42, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.03 }), 'paint')
     paint.userData.noOv = true
-    const glass = new THREE.MeshStandardMaterial({ color: '#0b0f13', metalness: 0.55, roughness: 0.06, envMapIntensity: 1.5 })
+    const glass = carGloss(new THREE.MeshStandardMaterial({ color: '#0b0f13', metalness: 0.55, roughness: 0.05 }), 'glass')
     glass.userData.noOv = true
     const rest = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.3 })
     rest.userData.noOv = true

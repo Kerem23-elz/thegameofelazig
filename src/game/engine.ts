@@ -6,7 +6,7 @@ import { animateFlags } from './landmarks'
 import { SkySystem } from './sky'
 import { Particles } from './effects'
 import { PostFX } from '../graphics/postProcessing'
-import { Graphics, isTouch, pixelRatioFor } from '../graphics'
+import { Graphics, isTouch, pixelRatioFor, screenRatio } from '../graphics'
 import { WorldVisualOverhaul } from './overhaul'
 import { WorldStreamer } from './streaming'
 import { GameAudio, STATIONS } from './audio'
@@ -709,14 +709,14 @@ export class Game {
       this.stuck = 60
     } else if (this.perfLow >= 3 && this.stuck > 0) return
     else if (this.perfLow >= 3) next = Math.max(min, this.resScale - (fps < want * 0.6 ? 0.2 : 0.1))
-    else if (this.perfHigh >= 24) next = Math.min(1, this.resScale + 0.05)
+    else if (this.perfHigh >= 16) next = Math.min(1, this.resScale + 0.08)
     else return
     this.perfLow = this.perfHigh = 0
     if (next === this.resScale) return
     if (next < this.resScale) this.before = fps
     this.resScale = next
     // only the drawing size changes: shadows, traffic and materials are left alone so the switch itself is not felt
-    this.renderer.setPixelRatio(pixelRatioFor(q, next))
+    this.renderer.setPixelRatio(screenRatio(q, next))
     this.post.setSamples(this.samples())
     this.streamer?.setQuality(q, this.reach())
     this.onResize()
@@ -725,13 +725,20 @@ export class Game {
   /** edge samples per pixel: a 4K picture has fine edges already (and SMAA after it), and more samples there fill the video memory */
   private samples() {
     if (isTouch()) return 2
-    const r = this.renderer.getPixelRatio()
+    const r = pixelRatioFor(this.settings.quality, this.resScale)
     return innerWidth * innerHeight * r * r > 4.5e6 ? 2 : 4
   }
 
+  private scaledFor = ''
   applyQuality() {
     const q = this.settings.quality
-    this.renderer.setPixelRatio(pixelRatioFor(q, this.resScale))
+    if (this.scaledFor !== q) {
+      this.scaledFor = q
+      // 4K is reached from below: it starts a little finer than the screen and grows only while the graphics card keeps up
+      this.resScale = q === 'ultra' && !isTouch() ? Math.min(1, Math.max(0.5, (innerWidth * devicePixelRatio * 1.25) / 3840)) : 1
+      this.perfLow = this.perfHigh = this.before = this.stuck = 0
+    }
+    this.renderer.setPixelRatio(screenRatio(q, this.resScale))
     this.renderer.shadowMap.enabled = q !== 'low'
     const touch = isTouch()
     this.sky.shadows.setQuality(q, touch)
@@ -878,8 +885,11 @@ export class Game {
     this.renderer.setSize(w, h, false)
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
-    this.post?.resize(w * this.renderer.getPixelRatio(), h * this.renderer.getPixelRatio())
-    this.overhaul?.resize(w * this.renderer.getPixelRatio(), h * this.renderer.getPixelRatio())
+    const r = pixelRatioFor(this.settings.quality, this.resScale)
+    const iw = Math.max(1, Math.round(w * r)),
+      ih = Math.max(1, Math.round(h * r))
+    this.post?.resize(iw, ih)
+    this.overhaul?.resize(iw, ih)
   }
 
   private readControls() {
