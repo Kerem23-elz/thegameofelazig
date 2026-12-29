@@ -187,6 +187,71 @@ const clothTint: Tint = (x, y, z) => {
   const k = 1 - 30 * Math.max(0, folds(x, y, z, 0.0028))
   return [k, k, k]
 }
+/** the flat cap of Elazığ: a wide eight-cornered crown sewn from eight pieces, a button on top, a short peak */
+const kasket: Sdf = (x0, y, z) => {
+  const x = Math.abs(x0)
+  const ty = y - 1.748 + (z + 0.01) * 0.16 // tipped towards the brow
+  const zz = z + 0.004
+  const oct = Math.max(x, Math.abs(zz), (x + Math.abs(zz)) * 0.7654)
+  const crown = smax(oct - 0.132, Math.abs(ty) - 0.013 - (ty > 0 ? 0.03 : 0.004) * Math.sqrt(Math.max(0, 1 - oct / 0.134)), 0.016)
+  let band = ell(x, y, z, 0, 1.655, -0.014, 0.0905, 0.13, 0.109)
+  band = smax(smax(band, 1.652 - y - z * 0.05, 0.004), y - 1.75, 0.01)
+  const peak = Math.max(ell(x, y, z, 0, 1.664 - x * x * 2.4 - Math.max(0, z - 0.08) * 0.2, 0.082, 0.074, 0.0052, 0.07), 0.05 - z)
+  let d = smin(smin(crown, band, 0.012), peak, 0.006)
+  d = smin(d, ell(x, y, z, 0, 1.793, -0.004, 0.0095, 0.006, 0.0095), 0.003)
+  return d
+}
+const kasketTint: Tint = (x, y, z) => {
+  const a = Math.atan2(x, z + 0.004)
+  const r = Math.hypot(x, z + 0.004)
+  const seam = Math.abs(Math.sin(a * 4)) < Math.min(1, 0.006 / Math.max(r, 0.01)) && y > 1.735 ? 0.55 : 1
+  const weave = 0.9 + 0.14 * Math.sin(x * 900 + y * 300) * Math.sin(z * 900 - y * 300)
+  const k = seam * weave * (y < 1.672 && z < 0.06 ? 0.72 : 1)
+  return [k, k * 0.98, k * 0.95]
+}
+/** waistcoat: buttoned, deep V, welt pockets, points at the hem */
+const vestV = (y: number) => 0.004 + Math.max(0, y - 1.215) * 0.44
+const yelek: Sdf = (x0, y, z) => {
+  const x = Math.abs(x0)
+  let d = torso(x0, y, z) - 0.011
+  const hem = 0.93 - (z > 0 ? Math.max(0, 0.05 - Math.abs(x - 0.05)) * 0.6 : 0)
+  d = smax(d, hem - y, 0.005)
+  d = smax(d, x - 0.15 - Math.max(0, 1.2 - y) * 0.5, 0.007) // arm holes
+  if (z > 0 && y > 1.2) d = smax(d, vestV(y) - 0.006 - x, 0.004)
+  d = smax(d, -cone(x, y, z, [0, 1.4, -0.01], [0, 1.6, -0.01], 0.074, 0.09), 0.008)
+  if (z > 0) d -= 0.0032 * Math.exp(-(((x - vestV(y) - 0.012) / 0.011) ** 2)) * (y > 1.21 ? 1 : 0) // lapels
+  return d
+}
+const yelekTint: Tint = (x0, y, z) => {
+  const x = Math.abs(x0)
+  let k = 1 - 22 * Math.max(0, folds(x0, y, z, 0.0022))
+  const front = z > 0.03
+  if (front && y < 1.21 && Math.abs(x0) < 0.0022) k *= 0.4 // the overlap of the two fronts
+  if (front && y < 1.2) for (let i = 0; i < 5; i++) if (Math.hypot(x0 - 0.012, y - 0.985 - i * 0.05) < 0.0072) return [5.2, 4.1, 2.3] // brass buttons
+  if (front && Math.abs(x - vestV(y) - 0.026) < 0.0026) k *= 0.6 // stitching
+  if (front && x > 0.07 && x < 0.125 && Math.abs(y - 1.04 - (x - 0.07) * 0.18) < 0.004) k *= 0.45
+  if (front && x > 0.075 && x < 0.115 && Math.abs(y - 1.255) < 0.0035) k *= 0.5
+  if (Math.abs(x0 * 60 - Math.round(x0 * 60)) < 0.07) k *= 1.35 // chalk stripe
+  return [k, k, k]
+}
+/** woollen sash wound several times round the waist, its fringed end hanging at the side */
+const kusak: Sdf = (x0, y, z) => {
+  const a = Math.atan2(x0, z)
+  const mid = 0.925 + Math.sin(a) * 0.008
+  let d = torso(x0, Math.max(0.88, y), z) - 0.02 - 0.0028 * Math.sin(y * 230 + a * 3 + Math.sin(a * 5) * 0.9)
+  d = smax(d, Math.abs(y - mid) - 0.07, 0.012)
+  d = smin(d, ell(x0, y, z, 0.115, 0.95, 0.094, 0.026, 0.03, 0.02), 0.014) // knot
+  const tail = Math.max(Math.abs(x0 - 0.128 - (0.95 - y) * 0.12) - 0.026 - (0.95 - y) * 0.03, Math.abs(z - 0.112 - Math.sin(x0 * 160) * 0.004) - 0.0055, y - 0.95, 0.77 - y)
+  return smin(d, tail, 0.008)
+}
+const kusakTint: Tint = (x, y, z) => {
+  const a = Math.atan2(x, z)
+  const s = Math.sin(y * 230 + a * 3 + Math.sin(a * 5) * 0.9)
+  const k = 0.8 + 0.28 * s
+  if (y < 0.795 && z > 0.09 && x > 0.08) return Math.sin(x * 900) > 0 ? [2.6, 5.5, 3.6] : [0.7, 0.6, 0.6] // fringe
+  if (Math.abs(y - 0.945 - Math.sin(a * 24) * 0.006) < 0.004) return [1.9, 5.8, 3.4] // woven zigzag
+  return [k, k, k]
+}
 const pelvis: Sdf = (x0, y, z) => {
   const x = Math.abs(x0)
   let d = ell(x, y, z, 0, 0.945, -0.006, 0.137, 0.09, 0.097)
@@ -340,7 +405,7 @@ function face(detail: number): THREE.BufferGeometry {
   return mergeGeometries(parts)!
 }
 
-export type SculptName = 'headF' | 'hairF' | 'torsoF' | 'jacket' | 'sleeve' | 'bareArm' | 'torso' | 'pelvis' | 'head' | 'hair' | 'hairLong' | 'scarf' | 'beard' | 'cap' | 'coat' | 'upArm' | 'foreArm' | 'cuff' | 'hand' | 'fist' | 'handL' | 'fistL' | 'thigh' | 'shin' | 'shoe' | 'face'
+export type SculptName = 'kasket' | 'yelek' | 'kusak' | 'headF' | 'hairF' | 'torsoF' | 'jacket' | 'sleeve' | 'bareArm' | 'torso' | 'pelvis' | 'head' | 'hair' | 'hairLong' | 'scarf' | 'beard' | 'cap' | 'coat' | 'upArm' | 'foreArm' | 'cuff' | 'hand' | 'fist' | 'handL' | 'fistL' | 'thigh' | 'shin' | 'shoe' | 'face'
 const DEF: Record<Exclude<SculptName, 'face'>, [Sdf, number[], number[], number, number, Tint?]> = {
   torso: [torso, [-0.25, 0.83, -0.18], [0.25, 1.5, 0.18], 0.0078, 0.024, topTint],
   torsoF: [torsoF, [-0.24, 0.83, -0.18], [0.24, 1.5, 0.18], 0.0078, 0.024, topTint],
@@ -355,6 +420,9 @@ const DEF: Record<Exclude<SculptName, 'face'>, [Sdf, number[], number[], number,
   hairLong: [hairLong, [-0.12, 1.34, -0.15], [0.12, 1.72, 0.04], 0.006, 0.017, hairTint],
   scarf: [scarf, [-0.18, 1.32, -0.15], [0.18, 1.76, 0.13], 0.0075, 0.018],
   beard: [beard, [-0.09, 1.47, -0.02], [0.09, 1.62, 0.12], 0.0042, 0.011, hairTint],
+  kasket: [kasket, [-0.15, 1.63, -0.155], [0.15, 1.815, 0.17], 0.0052, 0.015, kasketTint],
+  yelek: [yelek, [-0.21, 0.87, -0.19], [0.21, 1.52, 0.19], 0.0062, 0.02, yelekTint],
+  kusak: [kusak, [-0.23, 0.75, -0.2], [0.23, 1.03, 0.2], 0.0062, 0.021, kusakTint],
   cap: [cap, [-0.11, 1.62, -0.14], [0.11, 1.76, 0.185], 0.006, 0.014],
   coat: [coat, [-0.29, 0.4, -0.25], [0.29, 1.22, 0.25], 0.0115, 0.03, coatTint],
   upArm: [upArm, [-0.085, -0.37, -0.085], [0.085, 0.08, 0.085], 0.0085, 0.021, clothTint],

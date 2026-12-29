@@ -15,11 +15,14 @@ export function carGloss<T extends THREE.MeshStandardMaterial>(m: T, kind: 'pain
     before.call(m, sh, r)
     sh.uniforms.uCgNight = shared.uNight
     sh.uniforms.uCgK = CAR_REFLECTION
+    sh.uniforms.uCgSnow = shared.uSnow
+    if (kind === 'paint') sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCgP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCgP = position;')
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
-uniform float uCgNight, uCgK;
+uniform float uCgNight, uCgK, uCgSnow;
+${kind === 'paint' ? 'varying vec3 vCgP;' : ''}
 float cgH(vec2 p) { p = mod(p, 289.0); vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }`,
       )
       .replace(
@@ -61,6 +64,24 @@ float cgH(vec2 p) { p = mod(p, 289.0); vec3 q = fract(vec3(p.xyx) * 0.1031); q +
 { // metallic paint: deep where the body turns away, bright where it faces you
   float cgF = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
   diffuseColor.rgb *= 0.74 + 0.42 * cgF * cgF;
+  float cgD = length(vViewPosition);
+  float cgNr = 1.0 - smoothstep(4.0, 14.0, cgD);
+#ifdef USE_CLEARCOAT
+  if (cgNr > 0.0) {
+    // hair scratches in the lacquer: only seen as arcs around a highlight
+    vec2 cgS2 = vCgP.xz * 90.0 + vCgP.y * 40.0;
+    float cgSc = cgH(floor(vec2(cgS2.x + cgS2.y * 0.31, cgS2.y * 0.08))) - 0.5, cgSd = cgH(floor(vec2(cgS2.y - cgS2.x * 0.27, cgS2.x * 0.07)) + 41.0) - 0.5;
+    clearcoatNormal = normalize(clearcoatNormal + vec3(cgSc, cgSd, 0.0) * 0.012 * cgNr);
+  }
+#endif
+  // road film on the sills and behind the wheels
+  float cgM2 = smoothstep(0.62, 0.22, vCgP.y) * (0.35 + 0.65 * cgH(floor(vCgP.zy * vec2(26.0, 34.0)))) * 0.3;
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.20, 0.17, 0.13), cgM2);
+  if (uCgSnow > 0.003) {
+    float cgU = (vec4(normal, 0.0) * viewMatrix).y;
+    float cgSn = smoothstep(0.72, 0.95, cgU + (cgH(floor(vCgP.xz * 18.0)) - 0.5) * 0.12) * smoothstep(0.15, 0.8, uCgSnow);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.87, 0.95), cgSn);
+  }
 }`,
       )
   }

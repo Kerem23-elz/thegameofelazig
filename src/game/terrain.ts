@@ -1,3 +1,4 @@
+import { later } from './streaming'
 import * as THREE from 'three'
 import { mulberry, type Heightfield, type WorldData } from './data'
 import { fbm2, makeCanvas, noiseTexture, smoothstep } from './util'
@@ -261,6 +262,13 @@ export function buildTerrain(world: WorldData, hf: Heightfield): THREE.Group {
   const rock = new THREE.Color('#6d6558')
   const c = new THREE.Color()
   const SKIRT = 14
+  // outlying tiles are coarse, but along the lake shore a coarse one would cut through the water
+  const cellAt = (reg: Region | null, mx: number, mz: number, nx: number, nz: number) => {
+    if (reg) return reg.cell
+    const s = hf.lakeDist(mx, mz),
+      r = Math.hypot(nx, nz) / 2
+    return s > -r * 1.4 - 130 && s < r * 1.4 + 60 ? 10 : 50
+  }
   for (let tz = 0; tz < tilesZ; tz++)
     for (let tx = 0; tx < tilesX; tx++) {
       const ox = x0 + tx * TILE,
@@ -272,7 +280,8 @@ export function buildTerrain(world: WorldData, hf: Heightfield): THREE.Group {
       let reg: Region | null = null
       for (const r of regions) if (mx >= r.fine.x0 && mx <= r.fine.x1 && mz >= r.fine.z0 && mz <= r.fine.z1) { reg = r; break }
       if (!reg && !bgMat) reg = regions[0]
-      const cellSize = reg ? reg.cell : 50
+      const make = function* (into: THREE.Group) {
+      const cellSize = cellAt(reg, mx, mz, nx, nz)
       const mat = reg ? reg.mat : bgMat!
       const rect = reg ? reg.rect : bgRect
       // a tile that straddles the edge of a fine region still reads the nearest region's texture only if its centre is inside
@@ -304,6 +313,7 @@ export function buildTerrain(world: WorldData, hf: Heightfield): THREE.Group {
           const n = 0.88 + 0.24 * fbm2(x * 0.01, z * 0.01, 3)
           c.setRGB(1, 1, 1).lerp(rock, rf).multiplyScalar(n)
           col.set([c.r, c.g, c.b], k * 3)
+          if (i === cx && j % 6 === 5) yield
         }
       const idx: number[] = []
       for (let j = 0; j < cz; j++)
@@ -344,7 +354,9 @@ export function buildTerrain(world: WorldData, hf: Heightfield): THREE.Group {
       g.computeBoundingBox()
       const m = new THREE.Mesh(g, mat)
       m.receiveShadow = true
-      group.add(m)
+      into.add(m)
+      }
+      later(group, { kind: 'terrain', x: mx, z: mz, r: Math.hypot(nx, nz) / 2, make })
     }
 
   group.add(buildFarTerrain(world, hf))
@@ -362,7 +374,7 @@ export function buildTerrain(world: WorldData, hf: Heightfield): THREE.Group {
   const info: GroundInfo = {
     y(x, z) {
       const { reg, ox, oz, nx, nz } = regionAt(x, z)
-      const cs = reg ? reg.cell : 50
+      const cs = cellAt(reg, ox + nx / 2, oz + nz / 2, nx, nz)
       const sx = nx / Math.max(1, Math.round(nx / cs)),
         sz = nz / Math.max(1, Math.round(nz / cs))
       const i = Math.floor((x - ox) / sx),

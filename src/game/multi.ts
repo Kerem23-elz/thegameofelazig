@@ -73,6 +73,7 @@ function cleanLook(v: unknown): Look {
     beard: o.beard === true,
     female: o.female === true,
     height: num(o.height, 0.9, 1.12, 1),
+    ...(o.gakgos === true ? { gakgos: true } : {}),
     ...(typeof o.kit === 'number' ? { kit: Math.round(num(o.kit, 0, 1)) } : {}),
   }
 }
@@ -222,7 +223,7 @@ export class Multi {
     const now = performance.now()
     for (const r of this.others.values()) if (r.s && now - r.at < 1500) all.push([r.id, r2(r.s.x), r2(r.s.z), r2(r.s.psi), r2(r.s.vx), r2(r.s.vz), r2(r.s.steer), r.s.f])
     room.say({ t: 'b', b: all }, true)
-    if (++this.slow % 20 === 0) room.say({ t: 'env', h: r2(g.sky.hour), r: r2(g.sky.rainTarget) })
+    if (++this.slow % 20 === 0) room.say({ t: 'env', h: r2(g.sky.hour), r: r2(g.sky.rainTarget), s: r2(g.sky.snowTarget) })
   }
 
   private fromGuest(pid: number, d: Data, fast: boolean) {
@@ -238,7 +239,7 @@ export class Multi {
         return room.kick(pid)
       }
       const r = this.add(pid, cleanName(d.n))
-      room.say({ t: 'ok', id: pid, h: r2(this.g.sky.hour), r: r2(this.g.sky.rainTarget) }, false, pid)
+      room.say({ t: 'ok', id: pid, h: r2(this.g.sky.hour), r: r2(this.g.sky.rainTarget), s: r2(this.g.sky.snowTarget) }, false, pid)
       // introduce the newcomer to the room and the room to the newcomer
       room.say({ t: 'in', id: pid, n: r.name }, false, undefined, pid)
       room.say({ t: 'in', id: 0, n: this.hud.me }, false, pid)
@@ -304,6 +305,7 @@ export class Multi {
     diff = Math.min(diff, 24 - diff)
     if (diff > 0.12) sky.setHour(h)
     sky.rainTarget = num(d.r, 0, 1)
+    sky.snowTarget = num(d.s, 0, 1)
   }
 
   private state(pid: number, s: unknown) {
@@ -364,7 +366,7 @@ export class Multi {
   private setLook(r: Remote, l: unknown) {
     r.look = cleanLook(l)
     const k = r.look
-    Object.assign(r.ped, { skinHex: k.skin, hairHex: k.hair, hairStyle: k.style, beard: k.beard, kit: k.kit, sleeves: k.kit === undefined, shirtHex: k.shirt, pantsHex: k.pants, shoeHex: k.shoe, female: k.female, scale: k.height, scarf: -1 })
+    Object.assign(r.ped, { skinHex: k.skin, hairHex: k.hair, hairStyle: k.style, beard: k.beard, kit: k.kit, sleeves: k.kit === undefined, shirtHex: k.shirt, pantsHex: k.pants, shoeHex: k.shoe, female: k.female, scale: k.height, scarf: -1, gakgos: k.gakgos })
     if (r.v) this.seat(r)
   }
   private seat(r: Remote) {

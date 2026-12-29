@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { mulberry, type Heightfield, type PoiData, type WorldData } from './data'
 import type { BuildingIndex, RoadIndex } from './roadnet'
-import { Collector, plain } from './landmarkmodels'
+import { Collector, plain, recorder } from './landmarkmodels'
+import { later } from './streaming'
 import { brandFor, signMaterial } from './signage'
 import { makeCanvas } from './util'
 import { FIRST, LAST, ROLE, type ShopKind } from './shopdata'
@@ -89,14 +90,14 @@ const E = new THREE.Euler()
 const mat = (x: number, y: number, z: number, ry = 0, rx = 0) => new THREE.Matrix4().compose(V.set(x, y, z), Q.setFromEuler(E.set(rx, ry, 0, 'YXZ')), new THREE.Vector3(1, 1, 1))
 const put = (c: Collector, g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, ry = 0, rx = 0) => c.add(g, m, mat(x, y, z, ry, rx))
 
-function product(c: Collector, kind: ShopKind, w: number, rnd: () => number) {
+function product(c: Collector, kind: ShopKind, w: number, rnd: () => number, x: number, y: number, z: number) {
   // goods on shelves inside the display bay
   const cols = kind === 'pharmacy' ? ['#f4f4f0', '#2ea35a', '#dfe9e4', '#f0f0f0'] : kind === 'bakery' ? ['#b8803c', '#d9a65a', '#8a5a2b'] : kind === 'cafe' ? ['#e9a7b6', '#8a5a3a', '#f2e0c0'] : kind === 'bank' ? ['#2b4f8c', '#e8e8e8'] : ['#d9382c', '#f0b429', '#3c9a4d', '#2f6fb5', '#f2f2f2', '#9b59b6']
   for (let row = 0; row < 3; row++) {
-    c.box(w, 0.04, 0.4, 0, 0.55 + row * 0.55, 0.3, plain('#8b6b45'), plain('#8b6b45'))
+    c.box(w, 0.04, 0.4, x, y + 0.55 + row * 0.55, z + 0.3, plain('#8b6b45'), plain('#8b6b45'))
     for (let i = 0; i < Math.floor(w / 0.22); i++) {
       const col = cols[Math.floor(rnd() * cols.length)]
-      c.box(0.14 + rnd() * 0.06, 0.2 + rnd() * 0.12, 0.2, -w / 2 + 0.15 + i * 0.22, 0.57 + row * 0.55, 0.3, plain(col), plain(col))
+      c.box(0.14 + rnd() * 0.06, 0.2 + rnd() * 0.12, 0.2, x - w / 2 + 0.15 + i * 0.22, y + 0.57 + row * 0.55, z + 0.3, plain(col), plain(col))
     }
   }
 }
@@ -122,7 +123,6 @@ export function buildShops(data: WorldData, hf: Heightfield, roadIndex: RoadInde
   const fuelStops: ShopsResult['fuelStops'] = []
   const handled = new Set<PoiData>()
   const skipBuildings = new Set<number>()
-  const holders: { g: THREE.Group; x: number; z: number }[] = []
 
   // choose the POIs: all brands/shops, capped pharmacies nearest to the centre
   const cand = data.pois.filter((p) => !p.m && p.n && p.n.length > 1 && (KIND[p.k] || brandFor(p.n, p.k).fuel))
@@ -136,15 +136,23 @@ export function buildShops(data: WorldData, hf: Heightfield, roadIndex: RoadInde
     return d
   }
 
-  const finish = (c: Collector, x: number, y: number, z: number, ry: number) => {
-    const g = new THREE.Group()
-    c.build(g, false)
-    g.position.set(x, y, z)
-    g.rotation.y = ry
-    g.visible = false
-    group.add(g)
-    holders.push({ g, x, z })
-  }
+  const finish = (c: ReturnType<typeof recorder>, signs: string, x: number, y: number, z: number, ry: number) =>
+    later(group, {
+      kind: 'shops',
+      x,
+      z,
+      r: 10,
+      *make(into) {
+        const real = mkCollector(signs)
+        c.play(real)
+        yield
+        const g = new THREE.Group()
+        real.build(g, false)
+        g.position.set(x, y, z)
+        g.rotation.y = ry
+        into.add(g)
+      },
+    })
 
   // ---------- fuel station ----------
   const buildFuel = (poi: PoiData): boolean => {
@@ -180,7 +188,7 @@ export function buildShops(data: WorldData, hf: Heightfield, roadIndex: RoadInde
     }
     if (bi < 0 && bIndex.insideAny(cx, cz, 5)) return false
     const rnd = mulberry(Math.floor(cx * 7 + cz * 3))
-    const c = mkCollector('fuel')
+    const c = recorder()
     const id = shops.length
     const asphalt = plain('#7a7d80', 0.9)
     const white = plain('#eef0f2', 0.5)
@@ -224,7 +232,7 @@ export function buildShops(data: WorldData, hf: Heightfield, roadIndex: RoadInde
     const [wx, wz] = toW(-2, 5.4)
     addNpc(id, 'fuel', wx, wz, rot + Math.PI * 0.8, rnd)
     shops.push({ id, n: poi.n, kind: 'fuel', x: dx, z: dz, npc, fuel: true })
-    finish(c, cx, hf.at(cx, cz), cz, rot)
+    finish(c, 'fuel', cx, hf.at(cx, cz), cz, rot)
     const [fxp, fzp] = toW(0, 3)
     fuelStops.push({ x: fxp, z: fzp, name: poi.n })
     handled.add(poi)
@@ -243,7 +251,7 @@ export function buildShops(data: WorldData, hf: Heightfield, roadIndex: RoadInde
       nx = 0,
       nz = 0,
       w = 6
-    const c = mkCollector(poi.k)
+    const c = recorder()
     if (bi >= 0) {
       const b = bIndex.buildings[bi]
       const n = b.p.length / 2
@@ -310,9 +318,7 @@ export function buildShops(data: WorldData, hf: Heightfield, roadIndex: RoadInde
     // display bay: frame, back wall glow, shelves, glass front
     c.box(bay, 2.4, 0.8, bayX, 0.1, 0.4, plain('#2a2d31'), plain('#2a2d31'))
     c.box(bay - 0.12, 2.2, 0.06, bayX, 0.15, 0.04, glowMat, glowMat)
-    const shelf = new Collector()
-    product(shelf, kind, bay - 0.4, rnd)
-    for (const [m, geoList] of shelf.buckets) for (const g of geoList) c.add(g, m, mat(bayX, 0.1, 0.02))
+    product(c, kind, bay - 0.4, rnd, bayX, 0.1, 0.02)
     if (kind === 'clothes') for (let i = 0; i < 2; i++) mannequin(c, bayX - bay * 0.22 + i * bay * 0.44, 0.35, ['#c0392b', '#2f5d8a', '#3d7a5a'][Math.floor(rnd() * 3)])
     put(c, new THREE.PlaneGeometry(bay - 0.12, 2.2), glassMat, bayX, 1.25, 0.8)
     // entrance
@@ -365,7 +371,7 @@ export function buildShops(data: WorldData, hf: Heightfield, roadIndex: RoadInde
     const [ccx, ccz] = toW(doorX + 1.0, 1.1)
     const npc = addNpc(id, kind, ccx, ccz, rot - 0.5, rnd)
     shops.push({ id, n: poi.n, kind, x: dxp, z: dzp, npc, fuel: false })
-    finish(c, ox, hf.at(ox, oz), oz, rot)
+    finish(c, poi.k, ox, hf.at(ox, oz), oz, rot)
     handled.add(poi)
     return true
   }
@@ -384,10 +390,9 @@ export function buildShops(data: WorldData, hf: Heightfield, roadIndex: RoadInde
     fuelStops,
     handled,
     skipBuildings,
-    update(night, fx, fz) {
+    update(night) {
       glowMat.emissiveIntensity = 0.15 + 0.95 * night
       greenGlow.emissiveIntensity = 0.5 + 1.2 * night
-      for (const h of holders) h.g.visible = Math.hypot(h.x - fx, h.z - fz) < 240
     },
   }
 }

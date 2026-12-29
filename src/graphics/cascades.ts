@@ -67,6 +67,8 @@ export class SunShadows {
   private n = 0
   private single = false
   private on = true
+  /** 0..2: how much less often the maps are drawn on a struggling computer */
+  slow = 0
   constructor(private scene: THREE.Scene) {
     for (let i = 0; i < 3; i++) {
       const l = new THREE.DirectionalLight()
@@ -132,7 +134,7 @@ export class SunShadows {
       l.color.copy(key.color)
       // only the first one lights the scene, see the shader above
       l.intensity = i === 0 ? key.intensity : 0
-      const due = first || jump || (this.n + i) % EVERY[i] === 0
+      const due = first || jump || (this.n + i) % (EVERY[i] * (1 + this.slow)) === 0
       if (this.on && !due) return
       const c = l.shadow.camera
       const texel = (c.right - c.left) / l.shadow.mapSize.x

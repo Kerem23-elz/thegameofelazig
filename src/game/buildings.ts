@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { Heightfield, hash, polyCentroid, pointInPoly, type BuildingData } from './data'
 import { shared } from './shared'
+import { later } from './streaming'
 import { BAY, N_CHAINS, ROWS, SIGN_H, SIGN_Y0, signAtlas, type ShopWall } from './streetshops'
 
 const TILE = 500
@@ -90,6 +91,8 @@ interface Acc {
   meta: number[]
   bay: number[]
   idx: number[]
+  /** shop walls in this tile */
+  walls: ShopWall[]
 }
 
 export function makeFacadeMaterial(): THREE.MeshStandardMaterial {
@@ -293,7 +296,9 @@ export function makeFacadeMaterial(): THREE.MeshStandardMaterial {
 
 export function buildBuildings(buildings: BuildingData[], hf: Heightfield, mosquePoly: Set<number>, skip?: Set<number>): BuildingsResult {
   const group = new THREE.Group()
-  const tiles = new Map<string, Acc>()
+  const tiles = new Map<string, number[]>()
+  /** walls with shops of every building, in the order of its edges */
+  const wallsOf = new Map<number, ShopWall[]>()
   const shopWalls: ShopWall[] = []
   const mosques: MosqueInfo[] = []
   const heights: number[] = []
@@ -305,8 +310,10 @@ export function buildBuildings(buildings: BuildingData[], hf: Heightfield, mosqu
   const roofSolar: { x: number; y: number; z: number; ry: number }[] = []
   const roofDishes: { x: number; y: number; z: number; ry: number }[] = []
 
-  buildings.forEach((b, bi) => {
-    {
+  /** without `a`: works out sizes, shops and roof equipment once. With `a`: writes the walls and roof of the house into it. */
+  const house = (bi: number, a: Acc | null) => {
+    const b = buildings[bi]
+    if (!a) {
       // walls face outward only for one winding: normalise so no footprint renders inside-out
       let sa = 0
       const m = b.p.length / 2
@@ -348,15 +355,14 @@ export function buildBuildings(buildings: BuildingData[], hf: Heightfield, mosqu
     }
     const y0 = minG - 0.6,
       y1 = maxG + H
-    heights.push(H)
-    baseY.push(y0)
-    if (skip?.has(bi)) return
-
-    const key = Math.floor(cx / TILE) + ',' + Math.floor(cz / TILE)
-    let a = tiles.get(key)
     if (!a) {
-      a = { pos: [], nor: [], col: [], uv: [], meta: [], bay: [], idx: [] }
-      tiles.set(key, a)
+      heights.push(H)
+      baseY.push(y0)
+      if (skip?.has(bi)) return
+      const key = Math.floor(cx / TILE) + ',' + Math.floor(cz / TILE)
+      const l = tiles.get(key)
+      if (l) l.push(bi)
+      else tiles.set(key, [bi])
     }
     const r = hash(bi * 3.1)
     const pitched = !isMosque && !harput && n === 4 && t !== 4 && t !== 5 && area < 900 && (t === 6 || hash(bi * 4.1) < (area < 250 ? 0.85 : 0.42))
@@ -375,7 +381,8 @@ export function buildBuildings(buildings: BuildingData[], hf: Heightfield, mosqu
     // walls: storeys are counted from the street, whatever is below shows as a plinth
     const gl = minG + (maxG - minG) * 0.55
     let edgeU = 0
-    const apt: AptBlock | null = metaT > 6.5 && !harput && floors >= 2 ? { x: cx, z: cz, y0, y1, g: gl, floors, seed: wallMeta[1], color: '#' + wc.getHexString(), walls: [] } : null
+    let shopWall = 0
+    const apt: AptBlock | null = !a && metaT > 6.5 && !harput && floors >= 2 ? { x: cx, z: cz, y0, y1, g: gl, floors, seed: wallMeta[1], color: '#' + wc.getHexString(), walls: [] } : null
     if (apt) apts.push(apt)
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n
@@ -389,9 +396,9 @@ export function buildBuildings(buildings: BuildingData[], hf: Heightfield, mosqu
       if (len < 0.05) continue
       const nx = dz / len,
         nz = -dx / len
-      const base = a.pos.length / 3
-      a.pos.push(ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y1, az)
-      for (let k = 0; k < 4; k++) {
+      const base = a ? a.pos.length / 3 : 0
+      if (a) a.pos.push(ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y1, az)
+      for (let k = 0; a && k < 4; k++) {
         a.nor.push(nx, 0, nz)
         a.col.push(wc.r, wc.g, wc.b)
         a.meta.push(...wallMeta)
@@ -404,17 +411,28 @@ export function buildBuildings(buildings: BuildingData[], hf: Heightfield, mosqu
       const first = Math.ceil((edgeU + margin) / cell - 1e-6)
       const u0 = metaT > 6.5 ? first * cell - margin : edgeU,
         u1 = u0 + len
-      if (nb) {
+      if (nb && !a) {
+        const w: ShopWall = { ax, az, bx, bz, g: gl, u0, first, count: nb, code, mask: 2 ** nb - 1, vi: 0 }
+        shopWalls.push(w)
+        const l = wallsOf.get(bi)
+        if (l) l.push(w)
+        else wallsOf.set(bi, [w])
+      } else if (nb && a) {
+        // the wall remembers which of its shops were closed while it was away
+        const w = wallsOf.get(bi)![shopWall++]
+        w.vi = base
+        a.walls.push(w)
         while (a.bay.length < base * 3) a.bay.push(0)
-        const mask = 2 ** nb - 1
-        for (let k = 0; k < 4; k++) a.bay.push(first, nb, mask)
-        shopWalls.push({ ax, az, bx, bz, g: gl, u0, first, count: nb, code, mask, acc: a, vi: base })
+        for (let k = 0; k < 4; k++) a.bay.push(first, nb, w.mask)
       }
       apt?.walls.push(ax, az, bx, bz, u0)
-      a.uv.push(u0, y0 - gl, u1, y0 - gl, u1, y1 - gl, u0, y1 - gl)
-      a.idx.push(base, base + 2, base + 1, base, base + 3, base + 2)
+      a?.uv.push(u0, y0 - gl, u1, y0 - gl, u1, y1 - gl, u0, y1 - gl)
+      a?.idx.push(base, base + 2, base + 1, base, base + 3, base + 2)
       edgeU = u1 + 1.7
     }
+    if (a) roofOf(a)
+    else kit()
+    function roofOf(a: Acc) {
     // roof
     const contour: THREE.Vector2[] = []
     for (let i = 0; i < n; i++) contour.push(new THREE.Vector2(p[i * 2], p[i * 2 + 1]))
@@ -532,6 +550,8 @@ export function buildBuildings(buildings: BuildingData[], hf: Heightfield, mosqu
         }
       }
     }
+    }
+    function kit() {
     // rooftop clutter: stair-head box, water tank, solar water heater, dish
     if (!isMosque && !pitched && !harput && t !== 4 && floors >= 2.5 && area > 60) {
       const rr = hash(bi * 9.7)
@@ -577,30 +597,53 @@ export function buildBuildings(buildings: BuildingData[], hf: Heightfield, mosqu
       const mz = cz + sa * (u0 + u1) * 0.5 + ca * (v0 + v1) * 0.5
       mosques.push({ x: mx, z: mz, y: minG, roofY: y1, w: u1 - u0, l: v1 - v0, angle: ang, name: b.n })
     }
-  })
+    }
+  }
+  for (let i = 0; i < buildings.length; i++) house(i, null)
 
   const mat = makeFacadeMaterial()
-  for (const a of tiles.values()) {
-    const g = new THREE.BufferGeometry()
-    g.setAttribute('position', new THREE.Float32BufferAttribute(a.pos, 3))
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(a.nor, 3))
-    g.setAttribute('color', new THREE.Float32BufferAttribute(a.col, 3))
-    g.setAttribute('aUv', new THREE.Float32BufferAttribute(a.uv, 2))
-    g.setAttribute('aMeta', new THREE.Float32BufferAttribute(a.meta, 4))
-    while (a.bay.length < a.pos.length) a.bay.push(0)
-    const bay = new THREE.Float32BufferAttribute(a.bay, 3)
-    g.setAttribute('aBay', bay)
-    for (const w of shopWalls)
-      if (w.acc === a) {
-        w.attr = bay
-        w.acc = undefined
-      }
-    g.setIndex(a.idx)
-    g.computeBoundingSphere()
-    const m = new THREE.Mesh(g, mat)
-    m.castShadow = true
-    m.receiveShadow = true
-    group.add(m)
+  for (const [key, list] of tiles) {
+    const [tx, tz] = key.split(',').map(Number)
+    let walls: ShopWall[] = []
+    later(group, {
+      kind: 'buildings',
+      x: (tx + 0.5) * TILE,
+      z: (tz + 0.5) * TILE,
+      r: TILE * 0.75,
+      *make(into) {
+        const a: Acc = { pos: [], nor: [], col: [], uv: [], meta: [], bay: [], idx: [], walls: [] }
+        for (let i = 0; i < list.length; i++) {
+          house(list[i], a)
+          if (i % 12 === 11) yield
+        }
+        const g = new THREE.BufferGeometry()
+        g.setAttribute('position', new THREE.Float32BufferAttribute(a.pos, 3))
+        g.setAttribute('normal', new THREE.Float32BufferAttribute(a.nor, 3))
+        g.setAttribute('color', new THREE.Float32BufferAttribute(a.col, 3))
+        yield
+        g.setAttribute('aUv', new THREE.Float32BufferAttribute(a.uv, 2))
+        g.setAttribute('aMeta', new THREE.Float32BufferAttribute(a.meta, 4))
+        while (a.bay.length < a.pos.length) a.bay.push(0)
+        const bay = new THREE.Float32BufferAttribute(a.bay, 3)
+        g.setAttribute('aBay', bay)
+        // a shop may have been closed while the house was going up
+        for (const w of a.walls) {
+          w.attr = bay
+          for (let v = 0; v < 4; v++) bay.setZ(w.vi + v, w.mask)
+        }
+        walls = a.walls
+        g.setIndex(a.idx)
+        g.computeBoundingSphere()
+        const m = new THREE.Mesh(g, mat)
+        m.castShadow = true
+        m.receiveShadow = true
+        into.add(m)
+      },
+      drop() {
+        for (const w of walls) w.attr = undefined
+        walls = []
+      },
+    })
   }
   // instanced rooftop details
   const dummy = new THREE.Object3D()
@@ -613,9 +656,13 @@ export function buildBuildings(buildings: BuildingData[], hf: Heightfield, mosqu
       if (l) l.push(it)
       else cells.set(k, [it])
     }
-    for (const l of cells.values()) block(geo, mat, l, cast)
+    geo.userData.shared = true
+    for (const [k, l] of cells) {
+      const [i, j] = k.split(',').map(Number)
+      later(group, { kind: 'roof', x: (i + 0.5) * 400, z: (j + 0.5) * 400, r: 290, make: (into) => block(into, geo, mat, l, cast) })
+    }
   }
-  const block = (geo: THREE.BufferGeometry, mat: THREE.Material, items: { x: number; y: number; z: number; ry?: number; c?: THREE.Color }[], cast: boolean) => {
+  const block = (into: THREE.Group, geo: THREE.BufferGeometry, mat: THREE.Material, items: { x: number; y: number; z: number; ry?: number; c?: THREE.Color }[], cast: boolean) => {
     const im = new THREE.InstancedMesh(geo, mat, items.length)
     items.forEach((it, i) => {
       dummy.position.set(it.x, it.y, it.z)
@@ -629,8 +676,7 @@ export function buildBuildings(buildings: BuildingData[], hf: Heightfield, mosqu
     im.castShadow = cast
     im.receiveShadow = true
     im.computeBoundingSphere()
-    im.userData.cap = 900 // a few pixels tall at most beyond this
-    group.add(im)
+    into.add(im)
   }
   inst(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ roughness: 0.9 }), roofBoxes)
   inst(new THREE.CylinderGeometry(0.75, 0.75, 1.5, 12).translate(0, 0.75, 0), new THREE.MeshStandardMaterial({ color: '#d7dde2', roughness: 0.5, metalness: 0.2 }), roofTanks)

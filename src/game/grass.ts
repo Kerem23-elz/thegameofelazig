@@ -82,8 +82,9 @@ export class Grass {
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uTime = shared.uTime
       sh.uniforms.uR = this.uR
+      sh.uniforms.uSnow = shared.uSnow
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec2 aSide; attribute float aT; attribute vec4 iPos; attribute vec4 iCol; attribute float iRank; uniform float uTime, uR; varying vec3 vG;')
+        .replace('#include <common>', '#include <common>\nuniform float uSnow; attribute vec2 aSide; attribute float aT; attribute vec4 iPos; attribute vec4 iCol; attribute float iRank; uniform float uTime, uR; varying vec3 vG;')
         .replace(
           '#include <beginnormal_vertex>',
           `vec3 gRoot = (modelMatrix * vec4(iPos.xyz, 1.0)).xyz;
@@ -101,7 +102,7 @@ export class Grass {
           // fewer but wider blades with distance, then nothing
           float gKeep = 1.0 / (1.0 + pow(gd / 14.0, 1.8));
           float gGrow = (1.0 - smoothstep(gKeep * 0.8, gKeep, iRank)) * (1.0 - smoothstep(uR * 0.72, uR, gd));
-          float gH = iCol.w * gGrow;
+          float gH = iCol.w * gGrow * (1.0 - uSnow * 0.72);
           float gWide = 1.0 + gd * 0.13;
           vec2 gOff = gRot * (position.xz * (0.4 + 0.6 * gGrow) + aSide * gWide * gGrow);
           float gWv = gRoot.x * 0.16 + gRoot.z * 0.11;
@@ -110,7 +111,8 @@ export class Grass {
           vec3 transformed = iPos.xyz + vec3(gOff.x + gw, position.y * gH - 0.01, gOff.y + gw * 0.5);
           // small and distant tufts take the colour of the turf, otherwise they read as dark spots
           float gFar = max(1.0 - gGrow, smoothstep(6.0, 26.0, gd));
-          vG = iCol.rgb * mix(mix(0.7, 1.15, gFar), mix(1.8, 1.45, gFar), aT) * (0.92 + 0.2 * gust * aT); // bent blades catch the light`,
+          vG = iCol.rgb * mix(mix(0.7, 1.15, gFar), mix(1.8, 1.45, gFar), aT) * (0.92 + 0.2 * gust * aT);
+          vG = mix(vG, vec3(0.80, 0.87, 0.95), uSnow * (1.0 - 0.45 * aT)); // bent blades catch the light`,
         )
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vG;')

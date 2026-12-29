@@ -16,6 +16,10 @@ const CAPS: Record<string, number> = {
   'st:plazas': 1800,
   'st:landmarks': 4200,
   'st:keban': 7000,
+  // small things: the mannequins of the club shop, food stalls, the gun shops
+  'st:clubstores': 130,
+  'st:vendors': 260,
+  gunshops: 220,
 }
 
 interface Unit {
@@ -27,7 +31,61 @@ interface Unit {
   hidden: boolean
 }
 
+/**
+ * A piece of the city that does not exist until somebody comes near. `make` is a generator: it may stop after every few
+ * milliseconds of work, so building a district is spread over many frames. When the player has moved on the piece is thrown
+ * away again, on the graphics card as well as in memory, and made anew on the way back.
+ */
+export interface Piece {
+  /** kind, for the viewing distance */
+  kind: keyof typeof RANGE
+  x: number
+  z: number
+  r: number
+  make(into: THREE.Group): Generator<void, void> | void
+  /** called when the piece is thrown away */
+  drop?(): void
+}
+/** metres from the edge of a piece at which it is built, at quality "high" */
+const RANGE = { terrain: 7000, roads: 2200, buildings: 3400, landmarks: 3400, shops: 230, garage: 300, roof: 900 }
+
+interface Live extends Piece {
+  parent: THREE.Object3D
+  g: THREE.Group | null
+  gen: Generator<void, void> | null
+  score: number
+}
+let queue: Live[] = []
+const still = () => undefined
+/** registers a piece; the streamer of the world that is being built picks it up */
+export function later(parent: THREE.Object3D, p: Piece) {
+  queue.push(Object.assign(p, { parent, g: null, gen: null, score: 0 }))
+}
+
 export class WorldStreamer {
+  private pieces: Live[] = []
+  private want: Live[] = []
+  private vx = 0
+  private vz = 0
+  private px = 0
+  private pz = 0
+  /** gets every new piece before it is drawn for the first time */
+  onBuilt: (g: THREE.Object3D) => void = () => undefined
+  /** has the graphics card translate new materials in the background; the piece is shown when they are ready */
+  compile: ((g: THREE.Object3D) => Promise<unknown>) | null = null
+  private known = new WeakSet<THREE.Material>()
+  private hasNew(g: THREE.Object3D) {
+    let any = false
+    g.traverse((o) => {
+      const m = (o as THREE.Mesh).material
+      for (const q of Array.isArray(m) ? m : m ? [m] : [])
+        if (!this.known.has(q)) {
+          this.known.add(q)
+          any = true
+        }
+    })
+    return any
+  }
   private units: Unit[] = []
   private k = 1
   private lastX = 1e9
@@ -36,9 +94,16 @@ export class WorldStreamer {
   private box = new THREE.Box3()
   private sph = new THREE.Sphere()
   /** units currently hidden / total, for the debug panel */
-  stats = { hidden: 0, total: 0 }
+  stats = { hidden: 0, total: 0, live: 0, pieces: 0 }
 
   constructor(root: THREE.Object3D) {
+    // pieces of another world (one that is being left) stay in the list for its own streamer
+    const mine = (p: Live) => {
+      for (let o: THREE.Object3D | null = p.parent; o; o = o.parent) if (o === root) return true
+      return false
+    }
+    this.pieces = queue.filter(mine)
+    queue = queue.filter((p) => !mine(p))
     root.updateMatrixWorld(true)
     for (const g of root.children) {
       const cap = CAPS[g.name]
@@ -46,6 +111,107 @@ export class WorldStreamer {
       for (const c of g.children) this.add(c, cap, 0)
     }
     this.stats.total = this.units.length
+  }
+
+  private rangeOf(p: Live) {
+    const r = RANGE[p.kind]
+    // the ground keeps its outline against the sky; the rest is not needed behind the haze
+    return p.kind === 'terrain' ? r * Math.max(0.7, this.k) : p.kind === 'shops' || p.kind === 'garage' ? r : Math.min(r * this.k, this.haze)
+  }
+
+  /** lists what is missing around the camera and throws away what lies behind */
+  private survey(x: number, z: number) {
+    const v = Math.hypot(this.vx, this.vz)
+    this.want.length = 0
+    let live = 0
+    for (const p of this.pieces) {
+      const dx = p.x - x,
+        dz = p.z - z,
+        c = Math.hypot(dx, dz),
+        d = c - p.r,
+        cap = this.rangeOf(p)
+      if (p.g) {
+        live++
+        if (d > cap * 1.12 + 60) {
+          this.release(p)
+          live--
+        }
+      } else if (d < cap) {
+        // what lies ahead comes first, what lies behind last
+        const ahead = v > 2 && c > 1 ? (dx * this.vx + dz * this.vz) / (c * v) : 0
+        p.score = Math.max(0, d) * (1 - 0.45 * ahead) + (p.kind === 'terrain' ? -150 : p.kind === 'roads' ? -80 : 0)
+        this.want.push(p)
+      } else if (p.gen) this.release(p)
+    }
+    this.want.sort((a, b) => b.score - a.score) // the next one is at the end
+    this.stats.live = live
+    this.stats.pieces = this.pieces.length
+  }
+
+  private release(p: Live) {
+    const g = p.g ?? this.half.get(p)
+    if (g) {
+      g.traverse((o) => {
+        const m = o as THREE.InstancedMesh
+        if (m.isMesh && !m.geometry.userData.shared) m.geometry.dispose()
+        if (m.isInstancedMesh) m.dispose()
+      })
+      g.removeFromParent()
+    }
+    this.half.delete(p)
+    p.g = p.gen = null
+    p.drop?.()
+  }
+  private half = new Map<Live, THREE.Group>()
+
+  /** works on the list for at most `ms`; returns false when nothing is left to do */
+  private work(ms: number): boolean {
+    const end = performance.now() + ms
+    while (this.want.length) {
+      const p = this.want[this.want.length - 1]
+      let g = this.half.get(p)
+      if (!g) {
+        this.half.set(p, (g = new THREE.Group()))
+        p.gen = p.make(g) ?? null
+      }
+      let done = !p.gen
+      while (p.gen && !done) {
+        done = !!p.gen.next().done
+        if (performance.now() > end) break
+      }
+      if (done) {
+        this.want.pop()
+        this.half.delete(p)
+        p.gen = null
+        p.g = g
+        this.freeze(g)
+        this.onBuilt(g)
+        this.stats.live++
+        const show = () => {
+          if (p.g === g) p.parent.add(g)
+        }
+        if (this.hasNew(g) && this.compile) void this.compile(g).then(show, show)
+        else show()
+      }
+      if (performance.now() > end) return true
+    }
+    return false
+  }
+  /** nothing in here ever moves: work out the places once */
+  private freeze(g: THREE.Group) {
+    g.updateMatrixWorld(true)
+    g.updateMatrixWorld = still
+  }
+
+  /** builds everything within `r` metres before the game starts */
+  async prime(x: number, z: number, r: number, report: (p: number) => void) {
+    this.survey(x, z)
+    this.want = this.want.filter((p) => Math.hypot(p.x - x, p.z - z) - p.r < r)
+    const n = this.want.length || 1
+    while (this.work(60)) {
+      report(1 - this.want.length / n)
+      await new Promise((f) => setTimeout(f))
+    }
   }
 
   private add(o: THREE.Object3D, cap: number, depth: number) {
@@ -62,12 +228,8 @@ export class WorldStreamer {
     }
     const u: Unit = { o, x: this.sph.center.x, z: this.sph.center.z, r: this.sph.radius, cap, hidden: false }
     this.units.push(u)
-    // a hidden unit does not need its (static) matrices refreshed every frame
-    const proto = THREE.Object3D.prototype.updateMatrixWorld
-    o.updateMatrixWorld = function (this: THREE.Object3D, force?: boolean) {
-      if (!this.visible) return
-      proto.call(this, force)
-    }
+    // nor does a shown one: nothing in it moves, and every place was worked out above
+    o.updateMatrixWorld = still
   }
 
   private haze = 1e9
@@ -88,17 +250,30 @@ export class WorldStreamer {
 
   update(dt: number, cam: THREE.Vector3) {
     this.t += dt
+    // a slowly following speed of the camera: which way is the player heading?
+    if (dt > 0) {
+      const a = 1 - Math.exp(-2 * dt),
+        sx = (cam.x - this.px) / dt,
+        sz = (cam.z - this.pz) / dt
+      if (Math.hypot(sx, sz) < 150) {
+        this.vx += (sx - this.vx) * a
+        this.vz += (sz - this.vz) * a
+      } else this.vx = this.vz = 0
+      this.px = cam.x
+      this.pz = cam.z
+    }
     const dx = cam.x - this.lastX,
       dz = cam.z - this.lastZ
     if (this.t >= 0.2 || dx * dx + dz * dz >= 25 * 25) {
       this.t = 0
       this.lastX = cam.x
       this.lastZ = cam.z
+      this.survey(cam.x, cam.z)
       this.pending.length = 0
       let hid = 0
       for (const u of this.units) {
         const d = Math.hypot(u.x - cam.x, u.z - cam.z) - u.r
-        const cap = u.cap === CAPS['st:terrain'] ? u.cap * this.k : Math.min(u.cap * this.k, this.haze)
+        const cap = u.cap === CAPS['st:terrain'] ? u.cap * this.k : Math.min(u.cap * Math.min(1, this.k), this.haze)
         if (u.hidden) {
           if (d < cap * 0.94) this.pending.push(u)
         } else if (d > cap) {
@@ -112,6 +287,9 @@ export class WorldStreamer {
       if (this.pending.length > this.perFrame) this.pending.sort((p, q) => near(p) - near(q))
       this.fresh = this.pending.length > 600
     }
+    // missing ground right under the player may cost more of the frame than something on the horizon
+    const next = this.want[this.want.length - 1]
+    if (next) this.work(next.score < 120 ? 9 : 3)
     // the very first reveal (right after loading) is not spread out: the loading screen hides it
     const n = this.fresh ? this.pending.length : Math.min(this.pending.length, this.perFrame)
     for (let i = 0; i < n; i++) {
@@ -130,5 +308,6 @@ export class WorldStreamer {
       delete (u.o as { updateMatrixWorld?: unknown }).updateMatrixWorld
     }
     this.units = []
+    for (const p of this.pieces) if (p.g || p.gen) this.release(p)
   }
 }

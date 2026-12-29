@@ -90,6 +90,8 @@ const OVU = {
   uOvRel: { value: null as THREE.Texture | null },
   uOvPudT: { value: null as THREE.Texture | null },
   uRefl: shared.uRefl,
+  uSnow: shared.uSnow,
+  uOvIn: shared.uIn,
   uCloud: shared.uCloud,
   uSkyCap: shared.uSkyCap,
 }
@@ -99,7 +101,7 @@ varying vec3 vOvW;
 `
 const GLSL_FRAG_COMMON = /* glsl */ `
 varying vec3 vOvW;
-uniform float uOvWet, uOvMicro, uOvDust;
+uniform float uOvWet, uOvMicro, uOvDust, uSnow, uOvIn;
 uniform vec3 uOvSky;
 uniform vec4 uOvG;
 uniform sampler2D uOvGT, uOvRel, uOvPudT;
@@ -232,6 +234,31 @@ diffuseColor.rgb *= 1.0 - ovPud * 0.22;
 roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.45 + 0.04, ovWet * 0.7);
 #endif
 roughnessFactor = mix(roughnessFactor, 0.06, ovPud);
+#if OV_KIND < 3
+if (uSnow > 0.003) {
+  // snow settles on whatever faces the sky, in drifts first, and is packed to slush where wheels run
+  float sD = ovVN(vOvW.xz * 0.31) * 0.6 + ovN1 * 0.25 + ovN2 * 0.15;
+  float sK = smoothstep(0.55, 0.9, ovUp + (ovN2 - 0.5) * 0.25);
+  float sEdge = 1.05 - uSnow * 1.25;
+  float ovSnow = sK * smoothstep(sEdge, sEdge + 0.3, sD) * mix(1.0, smoothstep(14.0, 30.0, ovD), uOvIn);
+  vec3 sCol = vec3(0.80, 0.87, 0.95) * (0.9 + 0.14 * ovN1);
+#if OV_KIND == 1 && defined(USE_MAP)
+  float sLane = abs(abs(fract(vMapUv.x * 2.0) - 0.5) - 0.23);
+  float sRut = (1.0 - smoothstep(0.05, 0.12, sLane + (ovN2 - 0.5) * 0.03)) * smoothstep(0.02, 0.1, vMapUv.x) * smoothstep(0.98, 0.9, vMapUv.x);
+  // tread pattern pressed into the ruts
+  vec2 sP = (vOvW.xz - floor(cameraPosition.xz / 64.0) * 64.0) * 17.0;
+  float sTread = smoothstep(0.35, 0.65, abs(fract(sP.x + sP.y) - 0.5) * 2.0) * smoothstep(0.35, 0.65, abs(fract(sP.x - sP.y) - 0.5) * 2.0) * (1.0 - smoothstep(4.0, 12.0, ovD));
+  ovSnow *= 1.0 - sRut * (0.72 + 0.2 * sTread);
+  sCol = mix(sCol, vec3(0.42, 0.44, 0.47), 0.35 + 0.3 * sRut);
+  ovSnow *= 0.85;
+#endif
+  diffuseColor.rgb = mix(diffuseColor.rgb, sCol, ovSnow);
+  // single crystals flash when the eye passes them
+  float sGl = step(0.985, ovHash(floor(vOvW.xz * 60.0) + floor(cameraPosition.xz * 2.0))) * (1.0 - smoothstep(4.0, 18.0, ovD));
+  roughnessFactor = mix(roughnessFactor, mix(0.82, 0.12, sGl), ovSnow);
+  ovPud *= 1.0 - ovSnow;
+}
+#endif
 `
 
 const patched = new WeakSet<THREE.Material>()
@@ -887,6 +914,8 @@ export class WorldVisualOverhaul {
     else this.destroyPanel()
   }
 
+  /** how much the engine had to give up to keep the game fluid: 1 cheaper contact shading, 2 none and no second edge pass */
+  strain = 0
   /** called by the engine after a quality change so passes follow the new tier */
   applyQuality() {
     this.applyStatic()
@@ -918,17 +947,17 @@ export class WorldVisualOverhaul {
     this.lens.enabled = q !== 'low'
     this.lens.uniforms.uTaps.value = q === 'high' || q === 'ultra' ? 12 : 8
     // depth-based AO: high + ultra only
-    const wantAo = s.ao && (q === 'high' || q === 'ultra')
+    const wantAo = s.ao && this.strain < 2 && (q === 'high' || q === 'ultra')
     if (wantAo && !this.aoPass) this.createAo(q)
     if (this.aoPass) {
       this.aoPass.enabled = wantAo
       this.aoPass.power = s.aoPower
-      this.aoPass.samples = q === 'ultra' ? 20 : 12
+      this.aoPass.samples = this.strain ? 8 : q === 'ultra' ? 16 : 12
       this.aoPass.radius = q === 'ultra' ? 1.4 : 1.2
     }
     // SMAA
     // the multisampled buffer already smooths edges of geometry; SMAA adds the ones inside textures and highlights
-    const smaa = s.smaa && (q === 'high' || q === 'ultra') && !isTouch()
+    const smaa = s.smaa && this.strain < 2 && (q === 'high' || q === 'ultra') && !isTouch()
     if (smaa && !this.smaaPass) {
       try {
         this.smaaPass = new (SMAAPass as unknown as new () => SMAAPass)()
@@ -959,7 +988,13 @@ export class WorldVisualOverhaul {
   private adopt() {
     // low tier (phones): no per-pixel injection at all, keeps the stock shaders
     if (this.h.quality() === 'low') return
-    this.h.worldRoot.traverse((o) => {
+    this.adoptIn(this.h.worldRoot)
+    this.adoptCars()
+  }
+  /** materials of one freshly built piece of the city, before it is drawn for the first time */
+  adoptIn(root: THREE.Object3D) {
+    if (this.h.quality() === 'low') return
+    root.traverse((o) => {
       const mesh = o as THREE.Mesh
       if (!mesh.isMesh) return
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
@@ -969,6 +1004,8 @@ export class WorldVisualOverhaul {
         patchMaterial(sm)
       }
     })
+  }
+  private adoptCars() {
     for (const v of this.h.vehicles()) {
       v.group?.traverse((o) => {
         const mesh = o as THREE.Mesh

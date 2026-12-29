@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { mulberry, pointInPoly, type BuildingData, type Heightfield, type WorldData } from './data'
 import { BuildingIndex, type RoadIndex } from './roadnet'
 import { Collector, plain } from './landmarkmodels'
+import { later } from './streaming'
 import { signMaterial } from './signage'
 import type { NpcDef, Shop } from './shops'
 import { FIRST, LAST } from './shopdata'
@@ -123,8 +124,9 @@ export function buildGarages(plans: GaragePlan[], hf: Heightfield): GaragesResul
   const shops: Shop[] = []
   const npcs: NpcDef[] = []
   const exits = new Map<number, { x: number; z: number; psi: number }>()
-  const holders: { g: THREE.Group; x: number; z: number }[] = []
   plans.forEach((p, i) => {
+    const rnd = mulberry(900 + i)
+    const raise = function* (into: THREE.Group) {
     const rnd = mulberry(500 + i)
     const c = new Collector()
     c.sign = (text, w, h, x, y, z, ry) => {
@@ -161,7 +163,8 @@ export function buildGarages(plans: GaragePlan[], hf: Heightfield): GaragesResul
     const cols = ['#c0392b', '#2f5d8a', '#e8e8e6', '#1c1f24', '#d9a400', '#5e6b73', '#2d6a4f', '#7a1f2b']
     const slots: [number, number, number][] = [[-8.5, p.d / 2 + 6.5, 0.35], [-3.6, p.d / 2 + 8.2, -0.25], [1.4, p.d / 2 + 6.8, 0.15], [6.4, p.d / 2 + 9.4, -0.4], [11.8, p.d / 2 + 5.6, 0.5]]
     const pick = fleet.slice().sort(() => rnd() - 0.5)
-    slots.forEach(([lx, lz, ry], k) => {
+    for (const [k, [lx, lz, ry]] of slots.entries()) {
+      yield
       const id = pick[k % pick.length]
       const m = buildCarModel(SPECS[id], cols[Math.floor(rnd() * cols.length)]).group
       m.position.set(lx, 0.1, lz)
@@ -173,12 +176,12 @@ export function buildGarages(plans: GaragePlan[], hf: Heightfield): GaragesResul
         }
       })
       g.add(m)
-    })
+    }
     g.position.set(p.x, hf.at(p.x, p.z), p.z)
     g.rotation.y = p.rot
-    g.visible = false
-    group.add(g)
-    holders.push({ g, x: p.x, z: p.z })
+    into.add(g)
+    }
+    later(group, { kind: 'garage', x: p.x, z: p.z, r: 14, make: raise })
     const s = Math.sin(p.rot),
       co = Math.cos(p.rot)
     const toW = (lx: number, lz: number): [number, number] => [p.x + lx * co + lz * s, p.z - lx * s + lz * co]
@@ -208,8 +211,8 @@ export function buildGarages(plans: GaragePlan[], hf: Heightfield): GaragesResul
     shops,
     npcs,
     exits,
-    update(_n, fx, fz) {
-      for (const h of holders) h.g.visible = Math.hypot(h.x - fx, h.z - fz) < 300
+    update() {
+      /* the streamer builds and removes the halls */
     },
   }
 }

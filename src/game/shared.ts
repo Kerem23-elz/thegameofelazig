@@ -9,6 +9,8 @@ export const shared = {
   uCloud: { value: 0 }, // rain clouds, 0..1
   uSkyCap: { value: 1 }, // luminance of the sky as drawn
   uRefl: { value: 1 }, // how much brighter the mirrored sky is than the ambient light
+  uIn: { value: 0 }, // 1 while the eye is under a roof: no snow on the floors round it
+  uSnow: { value: 0 }, // snow lying on the ground, 0..1
   uTime: { value: 0 },
 }
 

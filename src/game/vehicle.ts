@@ -1,3 +1,4 @@
+import { shared } from './shared'
 import * as THREE from 'three'
 import type { Heightfield } from './data'
 import type { BuildingIndex, RoadIndex } from './roadnet'
@@ -48,6 +49,11 @@ export class Vehicle {
   airborne = false
   hb = 0
   occupants: THREE.Group | null = null
+  /** pitch, roll and height of the body on its springs, and their speeds */
+  private lean = [0, 0, 0]
+  private leanV = [0, 0, 0]
+  private wasY = -1e9
+  private wasVy = 0
   surfaceGrip = 1
   offroad = false
   controls: Controls = { throttle: 0, brake: 0, steer: 0, handbrake: 0 }
@@ -134,6 +140,7 @@ export class Vehicle {
     this.offroad = surf < 0
     let mu = (surf >= 0 ? 1.3 : ctx.buildings.insideAny(this.x, this.z, 12) ? 1.25 : 1.15) * s.grip
     mu *= 1 - 0.22 * ctx.wet * (surf >= 0 ? 1 : 0.5)
+    mu *= 1 - 0.38 * shared.uSnow.value
     this.surfaceGrip = mu
 
     // gearbox / engine
@@ -391,10 +398,21 @@ export class Vehicle {
     const gp = ctx.hf.slope(this.x, this.z)
     const pitchG = Math.atan(gp[0] * fx + gp[1] * fz)
     const rollG = Math.atan(gp[0] * lx + gp[1] * lz)
-    const pitchTarget = -pitchG + clamp(this.aF * 0.011, -0.1, 0.1) * (s.kind === 'bus' ? 0.6 : 1)
-    const rollTarget = rollG + clamp(this.aL * 0.0058, -0.12, 0.12) * (s.kind === 'bus' ? 1.2 : 1) * (s.kind === 'coupe' ? 0.7 : 1)
-    this.pitch = damp(this.pitch, pitchTarget, 9, dt)
-    this.roll = damp(this.roll, rollTarget, 9, dt)
+    this.pitch = damp(this.pitch, -pitchG, 11, dt)
+    this.roll = damp(this.roll, rollG, 11, dt)
+    // the body rides on springs above the wheels: it dives, squats, leans, and rocks once or twice before it settles
+    const pitchTarget = clamp(this.aF * 0.011, -0.1, 0.1) * (s.kind === 'bus' ? 0.6 : 1)
+    const rollTarget = clamp(this.aL * 0.0058, -0.12, 0.12) * (s.kind === 'bus' ? 1.2 : 1) * (s.kind === 'coupe' ? 0.7 : 1)
+    const w = s.kind === 'bus' ? 6 : s.kind === 'coupe' ? 13 : 9.5,
+      step = Math.min(dt, 0.05)
+    this.leanV[0] += ((pitchTarget - this.lean[0]) * w * w - 0.7 * w * this.leanV[0]) * step
+    this.leanV[1] += ((rollTarget - this.lean[1]) * w * w - 0.8 * w * this.leanV[1]) * step
+    const vy = dt > 0 ? (this.y - this.wasY) / dt : 0
+    const jolt = this.wasY > -1e8 && Math.abs(vy) < 25 ? clamp((vy - this.wasVy) / Math.max(dt, 0.004), -45, 45) : 0
+    this.wasY = this.y
+    this.wasVy = Math.abs(vy) < 25 ? vy : 0
+    this.leanV[2] += (-jolt * 0.55 - this.lean[2] * w * w * 1.7 - 0.62 * w * this.leanV[2]) * step
+    for (let i = 0; i < 3; i++) this.lean[i] = clamp(this.lean[i] + this.leanV[i] * step, i === 2 ? -0.07 : -0.14, i === 2 ? 0.06 : 0.14)
     const g = this.group
     // asphalt is a raised ribbon, so tyres stand on y itself there; off the road they come down to the soil
     const sink = ctx.roads.surface(this.x, this.z) >= 0 ? 0 : 0.16
@@ -404,8 +422,14 @@ export class Vehicle {
     g.rotation.y = this.psi
     g.rotation.x = this.pitch + (this.airborne ? clamp(-this.vy * 0.01, -0.2, 0.2) : 0)
     g.rotation.z = this.roll
-    if (shake) this.model.body.position.y = (Math.random() - 0.5) * shake
-    else this.model.body.position.y = damp(this.model.body.position.y, 0, 12, dt)
+    const body = this.model.body
+    body.position.y = this.lean[2] + (shake ? (Math.random() - 0.5) * shake : 0)
+    body.rotation.x = this.lean[0]
+    body.rotation.z = this.lean[1]
+    if (this.occupants) {
+      this.occupants.position.y = body.position.y
+      this.occupants.rotation.copy(body.rotation)
+    }
     for (const p of this.model.pivots) p.rotation.y = this.steerVis
     for (const sp of this.model.spinners) sp.rotation.x = this.wheelSpin
     const ck = this.model.cockpit

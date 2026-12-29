@@ -82,7 +82,7 @@ export class Graphics {
     if (sky.updateShadows(camera.position, s.focus, Math.abs(sky.hour - this.lastHour) > 0.05)) sm.needsUpdate = true
     this.lastHour = sky.hour
     shared.uSkyCap.value = 0.85 * sky.exposureK * (1 - 0.85 * sky.night)
-    shared.uCloud.value = Math.min(1, sky.rain * 1.3) * (1 - 0.8 * sky.night)
+    shared.uCloud.value = Math.min(1, Math.max(sky.rain, sky.snow * 0.8) * 1.3) * (1 - 0.8 * sky.night)
     this.contact.update(s.cars, camera.position, !s.indoors)
   }
 

@@ -156,8 +156,8 @@ export function Phone({ game, hud, onClose }: { game: Game; hud: Hud; onClose: (
                 Saat · {time}
                 <input type="range" min={0} max={23.75} step={0.25} value={Math.round(hud.hour * 4) / 4} onChange={(e) => (game.sky.setHour(Number(e.target.value)), force((n) => n + 1))} />
               </label>
-              <button className="wide" onClick={() => (game.sky.rainTarget = game.sky.rainTarget > 0.2 ? 0 : 1)}>
-                <Icon name="rain" size={16} /> Yağmuru aç / kapat
+              <button className="wide" onClick={() => game.cycleWeather()}>
+                <Icon name="rain" size={16} /> Havayı değiştir: açık, yağmur, kar
               </button>
               <button className="wide" onClick={() => game.flipCarPublic()}>
                 <Icon name="wrench" size={16} /> Aracı düzelt

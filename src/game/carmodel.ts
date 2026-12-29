@@ -157,6 +157,10 @@ export interface CarModel {
   dmg: DamageFx
   /** seats, dials, brakes and trim are drawn only on cars near enough for them to be seen */
   setDetail(on: boolean): void
+  /** the parts it hides */
+  fine: THREE.Object3D[]
+  /** damage effects for this body or for a copy of it; `of` finds the copy of a part */
+  damage(body: THREE.Group, paintMat: THREE.Material, of: <T extends THREE.Object3D>(o: T) => T): DamageFx
   cockpit: { wheel: THREE.Object3D; needleSpeed: THREE.Object3D; needleRpm: THREE.Object3D; eye: THREE.Vector3; arms: THREE.Group; updateArms: () => void }
 }
 
@@ -426,7 +430,10 @@ function makeDamageFx(
     const m = o as THREE.Mesh
     if (!m.isMesh || !m.geometry.attributes?.position || m.geometry.attributes.position.count < 200) return
     const mats = Array.isArray(m.material) ? m.material : [m.material]
-    if (mats.includes(paintMat)) panels.push(m)
+    if (!mats.includes(paintMat)) return
+    if (m.geometry.userData.shared) m.geometry = m.geometry.clone() // dents belong to this car alone
+    m.geometry.userData = {}
+    panels.push(m)
   })
   const origs = panels.map((m) => (m.geometry.attributes.position.array as Float32Array).slice())
   let level = 0
@@ -596,7 +603,96 @@ function makeDamageFx(
   return fx
 }
 
+/** one untouched model per type; cars in traffic are copies that share its shapes and own only what changes on them */
+const moulds = new Map<string, CarModel>()
 export function buildCarModel(spec: CarSpec, color?: string, withLights = false, cust?: CarLook): CarModel {
+  if (withLights || cust || !LOD) return buildFull(spec, color, withLights, cust)
+  let mould = moulds.get(spec.id)
+  if (!mould) {
+    moulds.set(spec.id, (mould = buildFull(spec, '#ffffff')))
+    mould.group.traverse((o) => {
+      const m = o as THREE.Mesh
+      if (!m.isMesh) return
+      m.geometry.userData.shared = true
+      // panels never move within the car
+      m.updateMatrix()
+      m.matrixAutoUpdate = false
+    })
+  }
+  return castFrom(mould, paint(color ?? spec.color))
+}
+
+function castFrom(m: CarModel, paintMat: THREE.MeshPhysicalMaterial): CarModel {
+  const group = m.group.clone(true)
+  const from: THREE.Object3D[] = [],
+    to: THREE.Object3D[] = []
+  m.group.traverse((o) => void from.push(o))
+  group.traverse((o) => void to.push(o))
+  const twin = new Map(from.map((o, i) => [o, to[i]]))
+  const of = <T extends THREE.Object3D>(o: T) => twin.get(o) as T
+  const headMat = m.headMat.clone(),
+    brakeMat = m.brakeMat.clone(),
+    bar = m.bar && { red: m.bar.red.clone(), blue: m.bar.blue.clone() }
+  const swap = new Map<THREE.Material, THREE.Material>([[m.headMat, headMat], [m.brakeMat, brakeMat], [m.paintMat, paintMat]])
+  if (m.bar && bar) swap.set(m.bar.red, bar.red).set(m.bar.blue, bar.blue)
+  for (const o of to) {
+    const me = o as THREE.Mesh
+    if (!me.isMesh) continue
+    me.material = Array.isArray(me.material) ? me.material.map((q) => swap.get(q) ?? q) : (swap.get(me.material) ?? me.material)
+  }
+  const body = of(m.body),
+    c = m.cockpit
+  return {
+    group,
+    body,
+    pivots: m.pivots.map(of),
+    spinners: m.spinners.map(of),
+    brakeMat,
+    headMat,
+    paintMat,
+    bar,
+    headLights: [],
+    dmg: lazyDamage(() => m.damage(body, paintMat, of)),
+    damage: m.damage,
+    fine: m.fine.map(of),
+    setDetail: detailSwitch(m.fine.map(of)),
+    cockpit: { wheel: of(c.wheel), needleSpeed: of(c.needleSpeed), needleRpm: of(c.needleRpm), eye: c.eye.clone(), arms: of(c.arms), updateArms: () => undefined },
+  }
+}
+
+/** most cars are never hit: the copies needed for dents and cracked glass are made at the first crash */
+function lazyDamage(make: () => DamageFx): DamageFx {
+  let fx: DamageFx | null = null
+  const f = () => (fx ??= make())
+  return {
+    dent: (x, z, i) => f().dent(x, z, i),
+    crack: (x, z, i) => f().crack(x, z, i),
+    detach: (x, z) => f().detach(x, z),
+    repair: () => fx?.repair(),
+    get dirty() {
+      return !!fx?.dirty
+    },
+    set dirty(v) {
+      if (fx) fx.dirty = v
+    },
+  }
+}
+
+function detailSwitch(fine: THREE.Object3D[]) {
+  let hidden: THREE.Object3D[] | null = null
+  return (on: boolean) => {
+    if (on === !hidden) return
+    if (hidden) {
+      for (const o of hidden) o.visible = true
+      hidden = null
+    } else {
+      hidden = fine.filter((o) => o.visible) // a part lost in a crash stays lost
+      for (const o of hidden) o.visible = false
+    }
+  }
+}
+
+function buildFull(spec: CarSpec, color?: string, withLights = false, cust?: CarLook): CarModel {
   const glassMat = cust?.tint ? (() => { const m = carGloss(new THREE.MeshPhysicalMaterial({ color: '#04070a', metalness: 0.3, roughness: 0.03, clearcoat: 1, clearcoatRoughness: 0.02, transparent: true, depthWrite: false }), 'glass'); m.opacity = cust.tint === 1 ? 0.88 : 0.97; m.color.set('#04070a'); return m })() : glassBase
   const rimMat = cust?.rim ? carGloss(new THREE.MeshStandardMaterial({ color: cust.rim, metalness: 0.9, roughness: 0.2 }), 'metal') : rimBase
   let cabinMats = cabinFor(spec.id)
@@ -1489,7 +1585,8 @@ export function buildCarModel(spec: CarSpec, color?: string, withLights = false,
   }
   mergeStatic(body, new Set<THREE.Object3D>([bodyMesh, bumperF, bumperR]))
   mergeStatic(cabin, new Set())
-  const dmg = makeDamageFx(body, paintMat, cab, front, rear, W, H, belt, L, k, bumperF, bumperR)
+  const damage: CarModel['damage'] = (b, p, of) => makeDamageFx(b, p, cab, front, rear, W, H, belt, L, k, of(bumperF), of(bumperR))
+  const dmg = lazyDamage(() => damage(body, paintMat, (o) => o))
   // everything but the shell, the painted parts, the lamps and the wheels proper
   const keep = new Set<THREE.Material>([paintMat, headMat, brakeMat, tireMat, rimMat, rimBase, ...(bar ? [bar.red, bar.blue] : [])])
   const fine: THREE.Object3D[] = [cabin]
@@ -1497,18 +1594,7 @@ export function buildCarModel(spec: CarSpec, color?: string, withLights = false,
     const m = p as THREE.Mesh
     if (m.isMesh && m !== bodyMesh && !Array.isArray(m.material) && !keep.has(m.material) && !(m.material as THREE.MeshBasicMaterial).isMeshBasicMaterial) fine.push(m)
   }
-  let hidden: THREE.Object3D[] | null = null
-  const setDetail = (on: boolean) => {
-    if (on === !hidden) return
-    if (hidden) {
-      for (const o of hidden) o.visible = true
-      hidden = null
-    } else {
-      hidden = fine.filter((o) => o.visible) // a part lost in a crash stays lost
-      for (const o of hidden) o.visible = false
-    }
-  }
-  return { group, body, pivots, spinners, brakeMat, headMat, paintMat, bar, headLights, dmg, setDetail, cockpit: { wheel: wheelSpin, needleSpeed, needleRpm, eye, arms, updateArms } }
+  return { group, body, pivots, spinners, brakeMat, headMat, paintMat, bar, headLights, dmg, damage, fine, setDetail: detailSwitch(fine), cockpit: { wheel: wheelSpin, needleSpeed, needleRpm, eye, arms, updateArms } }
 }
 
 /** One cheap opaque version of a car for instancing: painted panels, glass and everything else as three geometries. */

@@ -45,6 +45,7 @@ export const PART = {
 /** A seated driver/passenger bust with vertex colours baked (one mesh, one draw call). */
 export interface Look {
   kit?: number // Elazığspor shirt
+  gakgos?: boolean // eight-cornered cap, waistcoat and sash
   skin: string
   hair: string
   style: number
@@ -57,7 +58,25 @@ export interface Look {
 }
 export const DEFAULT_LOOK: Look = { skin: '#d9a47b', hair: '#2b1d14', style: 0, beard: false, shirt: '#33373d', pants: '#34435a', shoe: '#1c1b1b', female: false, height: 1.02 }
 
+/** strangers in cars: sixteen different ones are enough, their shapes are shared by the whole traffic */
+const strangers: THREE.BufferGeometry[] = []
+let bustMat: THREE.MeshStandardMaterial | null = null
 export function makeBust(rnd: () => number, female?: boolean, look?: Look): THREE.Mesh {
+  if (!look) {
+    const i = Math.floor(rnd() * 8) * 2 + (female ? 1 : 0)
+    let g = strangers[i]
+    if (!g) {
+      g = strangers[i] = bustGeometry(rnd, female)
+      g.userData.shared = true
+    }
+    bustMat ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 })
+    return new THREE.Mesh(g, bustMat)
+  }
+  const m = new THREE.Mesh(bustGeometry(rnd, female, look), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }))
+  m.castShadow = false
+  return m
+}
+function bustGeometry(rnd: () => number, female?: boolean, look?: Look): THREE.BufferGeometry {
   const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)]
   const shirt = look?.shirt ?? pick(SHIRTS),
     skin = look?.skin ?? pick(SKIN)
@@ -84,10 +103,7 @@ export function makeBust(rnd: () => number, female?: boolean, look?: Look): THRE
     /* bald */
   } else parts.push(part('hair', look?.hair ?? pick(HAIR)))
   if (look?.beard) parts.push(part('beard', look.hair))
-  const g = mergeGeometries(parts)!
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }))
-  m.castShadow = false
-  return m
+  return mergeGeometries(parts)!
 }
 
 export const seatDefs = (kind: string, L: number, W: number): { x: number; y: number; z: number; driver?: boolean }[] => {

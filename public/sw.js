@@ -15,6 +15,7 @@ self.addEventListener('fetch', (e) => {
   const u = new URL(r.url)
   if (u.origin !== location.origin) return
   if (u.pathname.startsWith('/trailer/') || r.headers.has('range')) return // big videos: let the network handle them
+  if (u.pathname === '/admin' || u.pathname.startsWith('/admin/')) return // behind a login: never stored
   const put = (res) => { if (res.ok) { const c = res.clone(); caches.open(V).then((x) => x.put(r, c)) } return res }
   if (r.mode === 'navigate') {
     e.respondWith(fetch(r).then(put).catch(() => caches.match(r).then((m) => m || caches.match('/play/'))))

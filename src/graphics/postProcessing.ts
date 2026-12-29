@@ -5,6 +5,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { shared } from '../game/shared'
+import { CinePass } from './cinePass'
 
 /** night values; by day the threshold rises so sunlit walls never glow */
 export const BLOOM = { threshold: 0.92, strength: 0.35, radius: 0.5, dayThreshold: 2.6, dayStrength: 0.18 }
@@ -32,7 +33,11 @@ const GradeShader = {
       float blur = uSpeed * 0.035 * smoothstep(0.15, 0.8, r);
       vec3 col = vec3(0.0);
       float tot = 0.0;
-      for (int i = 0; i < 7; i++) {
+      if (blur < 0.0004) {
+        // standing or driving slowly: one read is the whole picture
+        col = texture2D(tDiffuse, vUv).rgb;
+        tot = 1.0;
+      } else for (int i = 0; i < 7; i++) {
         float f = float(i) / 6.0;
         vec2 o = -dir * blur * f;
         float ch = (0.0001 + uSpeed * 0.0018) * r;
@@ -64,6 +69,21 @@ export class PostFX {
   grade: ShaderPass
   /** low-end devices: skip the HDR/MSAA composer entirely and draw straight to the screen */
   lite = false
+  /** shutter and aperture of the cinematic cameras, made when first used */
+  cine: CinePass | null = null
+  useCine(on: boolean): CinePass | null {
+    if (this.lite) return null
+    if (on && !this.cine) {
+      const rt = this.composer.readBuffer
+      this.cine = new CinePass(this.camera as THREE.PerspectiveCamera, rt.width, rt.height)
+      this.composer.insertPass(this.cine, this.composer.passes.indexOf(this.bloom))
+    }
+    if (this.cine && this.cine.enabled !== on) {
+      this.cine.enabled = on
+      this.cine.cut()
+    }
+    return on ? this.cine : null
+  }
   constructor(
     private renderer: THREE.WebGLRenderer,
     private scene: THREE.Scene,
@@ -113,6 +133,7 @@ export class PostFX {
       this.renderer.render(this.scene, this.camera)
       return
     }
+    if (this.cine?.enabled) this.cine.depthIn = this.composer.readBuffer
     this.composer.render(dt)
   }
 }

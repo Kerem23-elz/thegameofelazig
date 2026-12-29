@@ -21,6 +21,10 @@ export class SkySystem {
   paused = false
   rain = 0
   rainTarget = 0
+  /** snowfall, 0..1; what has settled on the ground is shared.uSnow */
+  snow = 0
+  snowTarget = 0
+  private flakes!: THREE.Points
   night = 0
   sunDir = new THREE.Vector3(0, 1, 0)
   sunElev = 1
@@ -215,6 +219,37 @@ export class SkySystem {
     this.rainLines.frustumCulled = false
     this.rainLines.visible = false
     this.group.add(this.rainLines)
+    const F = 9000,
+      fp = new Float32Array(F * 3)
+    for (let i = 0; i < F * 3; i++) fp[i] = rnd() * 48
+    const fg = new THREE.BufferGeometry()
+    fg.setAttribute('position', new THREE.BufferAttribute(fp, 3))
+    this.flakes = new THREE.Points(
+      fg,
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        fog: false,
+        uniforms: { uTime: shared.uTime, uCam: { value: new THREE.Vector3() }, uAlpha: { value: 0 }, uSize: { value: 18 } },
+        // flakes stand in the world and drift past the camera; each one sways in its own rhythm
+        vertexShader: `
+          uniform float uTime, uSize; uniform vec3 uCam; varying float vA;
+          void main(){
+            float k = fract(position.x * 7.31 + position.z * 3.17);
+            vec3 q = position + vec3(0.9, -1.5 - k * 1.1, 0.4) * uTime;
+            q.xz += vec2(sin(uTime * (0.8 + k) + position.y), cos(uTime * (0.7 + k) + position.x)) * 0.45;
+            q = mod(q - uCam, 48.0) - 24.0;
+            float d = length(q);
+            vA = smoothstep(24.0, 12.0, d) * smoothstep(0.35, 1.4, d);
+            gl_Position = projectionMatrix * viewMatrix * vec4(uCam + q, 1.0);
+            gl_PointSize = clamp(uSize * (0.6 + k) / gl_Position.w, 1.2, uSize * 0.55);
+          }`,
+        fragmentShader: `uniform float uAlpha; varying float vA; void main(){ float r = length(gl_PointCoord - 0.5); gl_FragColor = vec4(vec3(0.93, 0.96, 1.0), smoothstep(0.5, 0.12, r) * vA * uAlpha); }`,
+      }),
+    )
+    this.flakes.frustumCulled = false
+    this.flakes.visible = false
+    scene.add(this.flakes)
     scene.add(this.group)
   }
 
@@ -241,12 +276,17 @@ export class SkySystem {
     const dusk = 1 - Math.abs(clamp(e / 0.28, -1, 1)) // 1 at horizon
 
     this.rain += (this.rainTarget - this.rain) * Math.min(1, dt * 0.35)
-    const rainK = this.rain
+    this.snow += (this.snowTarget - this.snow) * Math.min(1, dt * 0.35)
+    const lie = this.snowTarget > 0.05 ? 1 : 0
+    const s0 = shared.uSnow.value
+    shared.uSnow.value = Math.abs(lie - s0) < 0.004 ? lie : s0 + (lie - s0) * Math.min(1, dt * (lie ? 0.09 : 0.05))
+    // for light, clouds and haze a snowy sky is a rainy one
+    const rainK = Math.max(this.rain, this.snow * 0.8)
     shared.uNight.value = this.night
 
     // lightning
     this.flash = Math.max(0, this.flash - dt * 3.2)
-    if (rainK > 0.6) {
+    if (this.rain > 0.6) {
       this.nextLightning -= dt
       if (this.nextLightning < 0) {
         this.flash = 1
@@ -323,11 +363,16 @@ export class SkySystem {
     this.moonSprite.visible = this.night > 0.02
     this.sky.visible = true
 
-    this.rainLines.visible = rainK > 0.03
+    this.rainLines.visible = this.rain > 0.03
+    this.flakes.visible = this.snow > 0.03
+    const fu = (this.flakes.material as THREE.ShaderMaterial).uniforms
+    fu.uCam.value.copy(cam.position)
+    fu.uAlpha.value = clamp(this.snow * 1.2, 0, 1) * lerp(0.35, 0.95, day)
+    fu.uSize.value = this.renderer.domElement.height * 0.02
     const ru = (this.rainLines.material as THREE.ShaderMaterial).uniforms
     ru.uCam.value.copy(cam.position).sub(this.group.position) // rain is parented to group, which follows the camera
     ru.uCam.value.set(0, 0, 0)
-    ru.uAlpha.value = clamp(rainK * 0.55, 0, 0.6)
+    ru.uAlpha.value = clamp(this.rain * 0.55, 0, 0.6)
 
     // refresh reflections now and then
     if (Math.abs(this.hour - this.lastEnvHour) > 0.12 || (Math.abs(this.hour - this.lastEnvHour) > 23 && this.lastEnvHour > 0)) this.refreshEnv()
