@@ -1,6 +1,7 @@
 import { grilleMat, headlight, HEADS, taillight, type GrilleKind } from './carfaces'
 import { carGloss } from '../graphics/carMaterials'
 import * as THREE from 'three'
+import { dressIoniq6, ioniqRim, pixelTexture } from './ioniq6'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { mulberry } from './data'
 import { makeCanvas } from './util'
@@ -442,12 +443,14 @@ function makeDamageFx(
     const m = o as THREE.Mesh
     if (!m.isMesh || !m.geometry.attributes?.position || m.geometry.attributes.position.count < 200) return
     const mats = Array.isArray(m.material) ? m.material : [m.material]
-    if (!mats.includes(paintMat)) return
+    // lamps and trims cut from the skin itself give way together with it
+    if (!mats.includes(paintMat) && !(body.userData.skin && m.parent === body)) return
     if (m.geometry.userData.shared) m.geometry = m.geometry.clone() // dents belong to this car alone
     m.geometry.userData = {}
     panels.push(m)
   })
   const origs = panels.map((m) => (m.geometry.attributes.position.array as Float32Array).slice())
+  const normals = panels.map((m) => (m.geometry.attributes.normal.array as Float32Array).slice())
   let level = 0
   const fx: DamageFx = {
     dirty: false,
@@ -593,7 +596,9 @@ function makeDamageFx(
       const pos = m.geometry.attributes.position as THREE.BufferAttribute
       ;(pos.array as Float32Array).set(origs[pi])
       pos.needsUpdate = true
-      m.geometry.computeVertexNormals()
+      const nor = m.geometry.attributes.normal as THREE.BufferAttribute
+      ;(nor.array as Float32Array).set(normals[pi])
+      nor.needsUpdate = true
     })
     for (const g of glass) {
       g.cv.getContext('2d')!.clearRect(0, 0, g.cv.width, g.cv.height)
@@ -744,7 +749,9 @@ function buildFull(spec: CarSpec, color?: string, withLights = false, cust?: Car
     [shape.zFT, H],
     [shape.zFB, belt],
   ]
-  const archZ = k === 'bus' ? [spec.wheelbase / 2 + 0.5, -spec.wheelbase / 2 + 0.3] : [spec.wheelbase / 2 + (k === 'pickup' ? 0.15 : 0), -spec.wheelbase / 2 + (k === 'pickup' ? 0.15 : 0)]
+  // short nose, long tail on the electric car
+  const axleShift = k === 'pickup' ? 0.15 : ev ? 0.107 : 0
+  const archZ = k === 'bus' ? [spec.wheelbase / 2 + 0.5, -spec.wheelbase / 2 + 0.3] : [spec.wheelbase / 2 + axleShift, -spec.wheelbase / 2 + axleShift]
   const shell = buildShell(L, W, H, spec.wheelR, archZ, shape, !!LOD, boxy)
   const { sideX, onTop, bend } = shell
   const noseH = shell.shoulderAt(front - 0.25),
@@ -867,6 +874,13 @@ function buildFull(spec: CarSpec, color?: string, withLights = false, cust?: Car
       brakeMat.userData.flat = '#7a0808'
     }
   }
+  if (ev) {
+    brakeMat.color.set('#ffffff')
+    brakeMat.map = brakeMat.emissiveMap = pixelTexture()
+    brakeMat.userData.flat = '#8a0a0e'
+    body.userData.skin = true
+    dressIoniq6(body, shell, L, { paint: paintMat, gloss: glossBlack, trim: trimMat, chrome: chromeMat, head: headMat, drl: drlMat, brake: brakeMat, letters: lettering('I O N I Q 6') }, !!LOD)
+  }
   const lipY = classic ? 0.47 : shape.ground + 0.075,
     lipH = classic ? 0.12 : k === 'pickup' ? 0.16 : 0.09
   const bumper = (dir: number) => {
@@ -931,46 +945,22 @@ function buildFull(spec: CarSpec, color?: string, withLights = false, cust?: Car
         for (let q = 1; q < 6; q++) facePatch(1, sx * W * 0.022, sx * W * 0.125, [yL - 0.28 + q * 0.041, yL - 0.272 + q * 0.041], [yL - 0.28 + q * 0.041, yL - 0.272 + q * 0.041], 0.018, trimMat, 40)
       }
       if (!classic) facePatch(-1, -W * 0.36, W * 0.36, [g0 + 0.05, g0 + 0.15], [g0 + 0.05, g0 + 0.15], 0.006, glossBlack, 8)
-    } else {
-      // no grille on an electric car: a closed nose, a low cooling slot and upright air curtains in the corners
-      facePatch(1, -W * 0.36, W * 0.36, [0.25, 0.35], [0.25, 0.35], 0.006, glossBlack, 7)
-      facePatch(-1, -W * 0.38, W * 0.38, [0.22, 0.36], [0.22, 0.36], 0.006, glossBlack, 8)
-      for (const sx of [-1, 1]) facePatch(1, sx * W * 0.385, sx * W * 0.435, [0.3, 0.5], [0.32, 0.52], 0.006, glossBlack, 5)
     }
     const by = id === 'm3' ? yL + 0.012 : f.g && !ev ? (f.g[1] + f.g[2]) / 2 : yL - 0.05
     const badge = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 10).scale(k === 'pickup' ? 0.085 : 0.052, k === 'pickup' ? 0.05 : 0.04, 0.016), chromeMat)
     badge.position.set(0, by, bend(0, by, front) + 0.014)
-    body.add(badge)
+    if (!ev) body.add(badge)
     const badgeR = badge.clone()
     badgeR.position.set(0, tailTop - 0.09, bend(0, tailTop - 0.09, rear) - 0.01)
-    if (k !== 'bus') body.add(badgeR)
+    if (k !== 'bus' && !ev) body.add(badgeR)
     // the name on the boot lid
     const label = spec.name.split(' ').slice(1).join(' ').toUpperCase()
-    if (LOD && label && k !== 'bus' && k !== 'taxi' && k !== 'police') {
+    if (LOD && label && !ev && k !== 'bus' && k !== 'taxi' && k !== 'police') {
       const w = Math.min(0.34, 0.036 * label.length + 0.04)
       facePatch(-1, -W * 0.2 + 0.02, -W * 0.2 - w + 0.02, [tailTop - 0.2, tailTop - 0.2 + w * 0.17], [tailTop - 0.2, tailTop - 0.2 + w * 0.17], 0.008, lettering(label), 60)
     }
     for (const sx of [-1, 1]) {
-      if (ev) {
-        // parametric pixels: slim lamps of small squares, and a line of them across the tail
-        facePatch(1, sx * W * 0.255, sx * W * 0.445, [yL - 0.12, yL - 0.02], [yL - 0.105, yL + 0.0], 0.005, glossBlack, 9)
-        for (let r = 0; r < 2; r++)
-          for (let q = 0; q < 6; q++) {
-            const x0 = sx * W * (0.265 + q * 0.028),
-              y0 = yL - 0.108 + r * 0.044 + q * 0.003
-            facePatch(1, x0, x0 + sx * W * 0.02, [y0, y0 + 0.032], [y0, y0 + 0.032], 0.011, headMat, 30)
-          }
-        for (let q = 0; q < 4; q++) facePatch(1, sx * W * 0.398, sx * W * 0.42, [0.33 + q * 0.042, 0.36 + q * 0.042], [0.33 + q * 0.042, 0.36 + q * 0.042], 0.011, headMat, 30)
-        const yT = tailTop - 0.03
-        if (sx > 0) facePatch(-1, -W * 0.45, W * 0.45, [yT - 0.12, yT - 0.008], [yT - 0.12, yT - 0.008], 0.005, glossBlack, 40)
-        for (let r = 0; r < 2; r++)
-          for (let q = 0; q < 14; q++) {
-            const x0 = sx * W * (0.008 + q * 0.0308),
-              y0 = yT - 0.106 + r * 0.043
-            facePatch(-1, x0, x0 + sx * W * 0.023, [y0, y0 + 0.032], [y0, y0 + 0.032], 0.011, brakeMat, 30)
-          }
-        sideStrip(sx, rear + 0.02, rear + 0.12, yT - 0.11, yT - 0.03, 0.005, brakeMat)
-      } else {
+      if (!ev) {
         const [li, lh0, sl] = f.l
         const lh = classic || k === 'pickup' ? lh0 : lh0 * 1.18
         const wl = W * (classic ? 0.44 : boxy ? 0.47 : 0.482)
@@ -1050,24 +1040,24 @@ function buildFull(spec: CarSpec, color?: string, withLights = false, cust?: Car
     for (const sx of [-1, 1]) {
       const zf = zs[0] - R - 0.1,
         zr = zs[1] + R + 0.1
-      sideStrip(sx, zr, zf, g0 + 0.012, g0 + (classic ? 0.05 : 0.11), 0.006, trimMat)
+      if (!ev) sideStrip(sx, zr, zf, g0 + 0.012, g0 + (classic ? 0.05 : 0.11), 0.006, trimMat)
       // front door starts behind the wheel arch, the rest follows the pillars
       const doorF = Math.min(zFB - 0.12, zf - 0.02)
-      const cuts = k === 'bus' ? [front - 1.0, front - 2.1, 0.9, -0.3] : [doorF, ...pillars.slice(0, k === 'van' ? 2 : 1), k === 'pickup' ? zRT + 0.1 : k === 'coupe' ? pillars[0] - 0.02 : Math.max(zr - 0.14, shape.sideRear + 0.1)]
+      const cuts = k === 'bus' ? [front - 1.0, front - 2.1, 0.9, -0.3] : [doorF, ...pillars.slice(0, k === 'van' ? 2 : 1), ...(ev ? [] : [k === 'pickup' ? zRT + 0.1 : k === 'coupe' ? pillars[0] - 0.02 : Math.max(zr - 0.14, shape.sideRear + 0.1)])]
       const yb = k === 'bus' ? g0 + 0.05 : g0 + 0.12
       for (const z of new Set(cuts)) sideStrip(sx, z - 0.004, z + 0.004, z < zr ? R * 2 + 0.05 : yb, belt - 0.005, 0.0025, gap)
       if (k !== 'bus') {
         for (let i = 0; i < cuts.length - 1; i++) {
-          if (cuts[i] - cuts[i + 1] < 0.5) continue
+          if (ev || cuts[i] - cuts[i + 1] < 0.5) continue
           const zh = cuts[i + 1] + 0.1
           sideStrip(sx, zh - 0.015, zh + 0.175, belt - 0.145, belt - 0.085, 0.002, gap)
           sideStrip(sx, zh, zh + 0.16, belt - 0.125, belt - 0.1, 0.022, classic ? chromeMat : paintMat)
         }
-        sideStrip(sx, cuts[cuts.length - 1], doorF, yb - 0.004, yb + 0.003, 0.0025, gap)
+        sideStrip(sx, ev ? -0.8 : cuts[cuts.length - 1], doorF, yb - 0.004, yb + 0.003, 0.0025, gap)
       }
       if (classic) sideStrip(sx, rear + 0.3, front - 0.3, 0.52, 0.545, 0.01, trimMat)
       // bright line under the side windows; black on the sports cars
-      if (isCar) sideStrip(sx, shape.sideRear - 0.02, zFB - 0.03, belt - 0.004, belt + 0.009, 0.006, k === 'coupe' ? gap : chromeMat)
+      if (isCar) sideStrip(sx, shape.sideRear - 0.02, zFB - 0.03, belt - 0.004, belt + 0.009, 0.006, k === 'coupe' || ev ? gap : chromeMat)
       if (SPORTY.has(id)) {
         sideStrip(sx, zr + 0.02, zf - 0.02, g0 + 0.0, g0 + 0.045, 0.028, gap)
         for (const q of [0.09, 0.2]) add(0.014, 0.075, 0.15, gap, sx * W * q, g0 + 0.075, rear + 0.075)
@@ -1116,11 +1106,6 @@ function buildFull(spec: CarSpec, color?: string, withLights = false, cust?: Car
     if (k === 'hatch') {
       add(W * 0.66, 0.03, 0.2, paintMat, 0, H - 0.055, zRT - 0.06, -0.1)
       if (id !== 'clio') facePatch(1, -W * 0.27, W * 0.27, [noseTop - 0.118, noseTop - 0.112], [noseTop - 0.118, noseTop - 0.112], 0.014, new THREE.MeshStandardMaterial({ color: id === 'golf' ? '#d01818' : '#f0c000', roughness: 0.4 }), 40)
-    }
-    if (ev) {
-      add(W * 0.76, 0.024, 0.24, paintMat, 0, tailH + 0.075, rear + 0.17, 0.2)
-      for (const x of [-0.36, -0.12, 0.12, 0.36]) add(0.02, 0.09, 0.16, trimMat, x, 0.25, rear + 0.1)
-      for (const sx of [-1, 1]) sideStrip(sx, -0.95, 0.95, 0.31, 0.318, 0.01, chromeMat)
     }
     if (k === 'pickup') {
       // sports bar behind the cab, side steps, arch lips
@@ -1252,7 +1237,7 @@ function buildFull(spec: CarSpec, color?: string, withLights = false, cust?: Car
       const spin = new THREE.Group()
       const tire = new THREE.Mesh(tireGeo, tireMat)
       tire.castShadow = true
-      const rim = new THREE.Mesh(rimGeo, rimMat)
+      const rim = new THREE.Mesh(rimGeo, ev && !cust?.rim ? rimDark : rimMat)
       spin.add(tire, rim)
       const dish = new THREE.Mesh(new THREE.CylinderGeometry(R * (rr - 0.06), R * (rr - 0.06), 0.02, segs0).rotateZ(Math.PI / 2), linerMat)
       dish.position.x = -sx * tw * 0.25
@@ -1260,9 +1245,10 @@ function buildFull(spec: CarSpec, color?: string, withLights = false, cust?: Car
       const disc = new THREE.Mesh(new THREE.CylinderGeometry(R * (rr - 0.2), R * (rr - 0.2), 0.03, segs0).rotateZ(Math.PI / 2), discMat)
       disc.position.x = -sx * 0.01
       spin.add(disc)
-      const pair = twoTone && !ev // five double spokes
-      const nSp = pair ? 10 : k === 'coupe' ? 10 : k === 'bus' ? 8 : classic ? 12 : 5
-      const wS = ev ? 0.42 : nSp > 6 ? 0.1 : 0.2 // the electric car has broad aero blades
+      const pair = twoTone // five double spokes
+      if (ev) spin.add(...ioniqRim(R, rr, tw, sx, cust?.rim ? rimMat : pianoMat, rimBase, !!LOD))
+      const nSp = ev ? 0 : pair ? 10 : k === 'coupe' ? 10 : k === 'bus' ? 8 : classic ? 12 : 5
+      const wS = nSp > 6 ? 0.1 : 0.2
       for (let s = 0; s < nSp; s++) {
         const len = rr - 0.1
         const ang = pair ? ((s >> 1) / 5) * Math.PI * 2 + (s % 2 ? 0.17 : -0.17) : (s / nSp) * Math.PI * 2
@@ -1280,7 +1266,7 @@ function buildFull(spec: CarSpec, color?: string, withLights = false, cust?: Car
           spin.add(new THREE.Mesh(g, face ? rimBase : LOD ? spokeM : rimMat))
         }
       }
-      const hub = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.13, R * 0.15, 0.04, 16).rotateZ(-sx * Math.PI / 2), rimMat)
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.13, R * 0.15, 0.04, 16).rotateZ(-sx * Math.PI / 2), ev ? pianoMat : rimMat)
       hub.position.x = sx * (tw * 0.6 - 0.012)
       spin.add(hub)
       mergeStatic(spin, new Set())
