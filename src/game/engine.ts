@@ -3403,7 +3403,7 @@ export class Game {
       fovTarget = this.cineCamera(dt, v, cine)
     } else {
       // the camera hangs on a rope: it falls back when the car pulls away, runs up when it brakes, and looks into the bend
-      this.camPull = damp(this.camPull, clamp(v.aF * 0.13, -1.1, 1.3), 2.6, dt)
+      this.camPull = damp(this.camPull, clamp(v.aF * 0.06, -0.45, 0.5), 2, dt)
       this.camSide = damp(this.camSide, clamp(v.omega * Math.min(v.speed, 22) * 0.16, -2, 2), 2.4, dt)
       const far = this.camMode === 2
       const dist = (far ? 15 : 7.2 + L * 0.5) + clamp(spk * 0.012, 0, 2.5) + this.camPull
