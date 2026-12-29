@@ -52,6 +52,8 @@ export class Vehicle {
   /** pitch, roll and height of the body on its springs, and their speeds */
   private lean = [0, 0, 0]
   private leanV = [0, 0, 0]
+  /** pull felt by the body, freed of the jerks of gear changes and of the last centimetre before a stop */
+  private pull = [0, 0]
   private wasY = -1e9
   private wasVy = 0
   surfaceGrip = 1
@@ -400,18 +402,20 @@ export class Vehicle {
     const rollG = Math.atan(gp[0] * lx + gp[1] * lz)
     this.pitch = damp(this.pitch, -pitchG, 11, dt)
     this.roll = damp(this.roll, rollG, 11, dt)
-    // the body rides on springs above the wheels: it dives, squats, leans, and rocks once or twice before it settles
-    const pitchTarget = clamp(this.aF * 0.011, -0.1, 0.1) * (s.kind === 'bus' ? 0.6 : 1)
-    const rollTarget = clamp(this.aL * 0.0058, -0.12, 0.12) * (s.kind === 'bus' ? 1.2 : 1) * (s.kind === 'coupe' ? 0.7 : 1)
+    // the body rides on springs above the wheels: it dives, squats and leans a little, and firm dampers let it settle without rocking
+    this.pull[0] = damp(this.pull[0], clamp(this.aF, -10, 8), 7, dt)
+    this.pull[1] = damp(this.pull[1], clamp(this.aL, -11, 11), 9, dt)
+    const pitchTarget = clamp(this.pull[0] * 0.0045, -0.04, 0.035) * (s.kind === 'bus' ? 0.6 : 1)
+    const rollTarget = clamp(this.pull[1] * 0.0036, -0.05, 0.05) * (s.kind === 'bus' ? 1.2 : 1) * (s.kind === 'coupe' ? 0.7 : 1)
     const w = s.kind === 'bus' ? 6 : s.kind === 'coupe' ? 13 : 9.5,
       step = Math.min(dt, 0.05)
-    this.leanV[0] += ((pitchTarget - this.lean[0]) * w * w - 0.7 * w * this.leanV[0]) * step
-    this.leanV[1] += ((rollTarget - this.lean[1]) * w * w - 0.8 * w * this.leanV[1]) * step
+    this.leanV[0] += ((pitchTarget - this.lean[0]) * w * w - 1.9 * w * this.leanV[0]) * step
+    this.leanV[1] += ((rollTarget - this.lean[1]) * w * w - 1.9 * w * this.leanV[1]) * step
     const vy = dt > 0 ? (this.y - this.wasY) / dt : 0
     const jolt = this.wasY > -1e8 && Math.abs(vy) < 25 ? clamp((vy - this.wasVy) / Math.max(dt, 0.004), -45, 45) : 0
     this.wasY = this.y
     this.wasVy = Math.abs(vy) < 25 ? vy : 0
-    this.leanV[2] += (-jolt * 0.55 - this.lean[2] * w * w * 1.7 - 0.62 * w * this.leanV[2]) * step
+    this.leanV[2] += (-jolt * 0.4 - this.lean[2] * w * w * 1.7 - 2.1 * w * this.leanV[2]) * step
     for (let i = 0; i < 3; i++) this.lean[i] = clamp(this.lean[i] + this.leanV[i] * step, i === 2 ? -0.07 : -0.14, i === 2 ? 0.06 : 0.14)
     const g = this.group
     // asphalt is a raised ribbon, so tyres stand on y itself there; off the road they come down to the soil
