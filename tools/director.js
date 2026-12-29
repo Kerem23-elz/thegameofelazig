@@ -80,6 +80,7 @@ export async function run(opts = {}) {
 
   if (opts.pr) { g.adaptRes = () => {}; g.renderer.setPixelRatio(opts.pr); g.post.composer.setPixelRatio(opts.pr) }
   g.thiefT = 1e9
+  const look0 = { gakgos: undefined, kit: undefined, ...g.look }
 
   // ---- shots ----
   const shots = [
@@ -87,7 +88,10 @@ export async function run(opts = {}) {
     { name: 'mosque', dur: 2.6, label: ['HARPUT ULU CAMİİ', '1156 · Artuklu · eğik tuğla minare'], setup() { park(U.x, U.z); g.sky.setHour(10.8) }, cam(u) { orbit(U.x, U.y, U.z, 70, 46, (opts.ua ?? 0.5) , (opts.ua ?? 0.5) + 1.1, 26, 13, 11, u, 50) } },
     { name: 'kaya', dur: 2.9, label: null, setup() { const h = g.world.home; park(h.doorX + 90, h.doorZ + 90); g.sky.setHour(14.5); this.h = h; const n = g.world.roadIndex.nearest(h.exitX, h.exitZ, 60); const l = Math.hypot(n.x - h.doorX, n.z - h.doorZ); this.l = l; this.o = [(n.x - h.doorX) / l, (n.z - h.doorZ) / l] },
       cam(u) { const h = this.h, [ox, oz] = this.o, e = ease(u), sx = -oz, sz = ox, y = hf.at(h.doorX, h.doorZ), k = lerp(-21, -13, e) * (opts.ks ?? -1), d = this.l + 1; setCam(h.doorX + ox * d + sx * k, y + lerp(1.9, 3.4, e), h.doorZ + oz * d + sz * k, h.doorX - ox * 4, y + lerp(8.4, 9.6, e), h.doorZ - oz * 4, 70) } },
-    { name: 'sehir', dur: 5, label: null, setup() { park(-700, -60); g.sky.setHour(15.2) }, cam(u) { const e = ease(u), x = lerp(-1330, -1010, e), z = lerp(-205, -128, e); setCam(x, hf.at(-1010, -128) + lerp(58, 27, e), z, x + 130, hf.at(-900, -95) + lerp(8, 7, e), z + lerp(46, 47, e), 52, lerp(0.05, -0.01, e)) } },
+    { name: 'pencere', dur: 2.5, label: null, setup() { const h = g.world.home; park(h.doorX + 90, h.doorZ + 90); g.sky.setHour(13.5); g.lightsOn = false
+        const a = g.peds.npcList.find((p) => p.name === 'Suna babaanne'), b = g.peds.npcList.find((p) => p.name === 'Mehmet dede'); this.a = a; this.w = { x: (a.x + b.x) / 2, y: a.y, z: (a.z + b.z) / 2, yaw: a.face0 } },
+      cam(u) { const w = this.w, e = ease(u), a = w.yaw + lerp(-0.42, -0.16, e), r = lerp(8.2, 4.6, e); g.drone = { x: w.x + Math.sin(a) * r, y: w.y + lerp(-0.7, 0.4, e), z: w.z + Math.cos(a) * r, tx: w.x, ty: w.y + lerp(0.7, 0.4, e), tz: w.z, fov: 42 } } },
+    { name: 'sehir', dur: 2.5, label: null, setup() { park(-700, -60); g.sky.setHour(15.2) }, cam(u) { const e = ease(u), x = lerp(-1330, -1010, e), z = lerp(-205, -128, e); setCam(x, hf.at(-1010, -128) + lerp(58, 27, e), z, x + 130, hf.at(-900, -95) + lerp(8, 7, e), z + lerp(46, 47, e), 52, lerp(0.05, -0.01, e)) } },
     { name: 'sokak', dur: 2.5, label: null, setup() {
         const best = g.world.shops.filter((q) => q.n === 'BİM').sort((a, b) => Math.hypot(a.x - 1097, a.z - 412) - Math.hypot(b.x - 1097, b.z - 412))[0]
         const n = g.world.roadIndex.nearest(best.x, best.z, 25); this.n = n; this.q = best
@@ -96,7 +100,7 @@ export async function run(opts = {}) {
     { name: 'square', dur: 2.5, label: ['CUMHURİYET MEYDANI', 'Atatürk Anıtı · Gerçek yollar'], setup() { park(P.x, P.z); g.sky.setHour(14.2) }, cam(u) { orbit(P.x, P.y, P.z, 64, 38, 2.2, 3.4, 22, 9, 6, u, 52) } },
     { name: 'dusk-gtr', dur: 2.4, label: null, setup() { drive('ioniq6', 14.6, 0) }, cam() { g.drone = null } },
     { name: 'cockpit', dur: 2.2, label: null, setup() { drive('m3', 8.6, 1) }, cam() { g.drone = null } },
-    { name: 'orbit-car', dur: 2.6, label: null, setup() { drive('ioniq6', 12.6, 2); g.keys.delete('KeyW') }, cam(u) { const v = g.player, a = v.psi + lerp(0.55, 1.5, ease(u)), r = lerp(6.4, 5.6, u); setCam(v.x + Math.sin(a) * r, 0, v.z + Math.cos(a) * r, v.x, v.y + 0.55, v.z, 44); g.drone.y = v.y + lerp(1.0, 1.35, u) } },
+    { name: 'orbit-car', dur: 2.6, label: null, setup() { drive('ioniq6', 12.6, 2); g.keys.delete('KeyW') }, cam(u) { const v = g.player, a = v.psi + lerp(0.55, 1.5, ease(u)), r = lerp(6.4, 5.6, u); setCam(v.x + Math.sin(a) * r, 0, v.z + Math.cos(a) * r, v.x, v.y - 0.25, v.z, 46); g.drone.y = v.y + lerp(1.0, 1.35, u) } },
     { name: 'night', dur: 2.2, label: null, setup() { drive('golf', 21.3, 0); g.sky.rainTarget = 1 }, cam() { g.drone = null } },
     { name: 'yagmur', wet: true, dur: 2.3, stillAt: 0.6, label: null, setup() {
         const h = (this.h = { x: -1504.25, z: 514.04, tx: 0.99473, tz: -0.10249 })
@@ -117,19 +121,24 @@ export async function run(opts = {}) {
         this.a = opts.pa ?? 5.2 },
       cam(u) { if (!this.p) this.dress(); const a = this.a, dx = Math.sin(a), dz = Math.cos(a), sx = dz, sz = -dx, bx = P.x + dx * 19, bz = P.z + dz * 19
         this.p.forEach((p, i) => { const f = (i % 2 ? -1.7 : 0) + (i % 3) * 0.35 + u * 2, s = (i - 3) * 0.95; p.x = bx + dx * f + sx * s; p.z = bz + dz * f + sz * s; p.y = hf.at(p.x, p.z) + 0.1; p.yaw = a; p.speed = 0.75; p.wait = 0; p.down = -1; p.plaza = { x: P.x, z: P.z, r: 30 }; p.tx = p.x + dx * 50; p.tz = p.z + dz * 50 })
-        const e = ease(u), r = lerp(11, 9.6, e), k = lerp(-2.2, 0.6, e); const x = bx + dx * r + sx * k, z = bz + dz * r + sz * k; setCam(x, hf.at(x, z) + 1.62, z, bx + dx * 1.5, hf.at(bx, bz) + 1.25, bz + dz * 1.5, 42) } },
+        for (const p of g.peds.peds.slice(7)) if (Math.hypot(p.x - bx, p.z - bz) < 16) { p.x += 60; p.z += 60 }
+        const e = ease(u), r = lerp(9, 7.4, e), k = lerp(-1.8, 0.4, e); const x = bx + dx * r + sx * k, z = bz + dz * r + sz * k; setCam(x, hf.at(x, z) + 1.62, z, bx + dx * 1.5, hf.at(bx, bz) + 0.55, bz + dz * 1.5, 42) } },
     { name: 'pano', extra: true, dur: 2.6, label: null, setup() { leave(); toCar(); const h = g.world.home, d = (b) => Math.hypot(b.x - h.doorX, b.z - h.doorZ); this.b = g.world.billboards.filter((b) => b.ads.some((a) => a === 0 || a === 3)).sort((a, b) => d(a) - d(b))[opts.bi ?? 0]; const b = this.b; park(b.x + 120, b.z + 120); g.sky.setHour(15) },
       cam(u) { const b = this.b, side = b.ads[0] === 0 || b.ads[0] === 3 ? 0 : Math.PI, a = b.yaw + side + lerp(0.5, 0.12, ease(u)), r = lerp(13, 7.6, ease(u)); setCam(b.x + Math.sin(a) * r, b.y + 2.2, b.z + Math.cos(a) * r, b.x, b.y + 3.6, b.z, 46) } },
-    { name: 'forma', dur: 2.9, label: null, setup() { const f = g.world.shops.find((q) => q.n === 'Elazığspor Store · Stadyum'); this.f = f; g.setLook({ kit: 0, shirt: '#6d1429' }); const c = { x: 0, z: 1 }; this.c = c; this.a = Math.atan2(c.x, c.z); walk(f.x + c.x * 3, f.z + c.z * 3, this.a); g.sky.setHour(12.6) },
+    { name: 'forma', dur: 2.9, label: null, setup() { const f = g.world.shops.find((q) => q.n === 'Elazığspor Store · Stadyum'); this.f = f; g.setLook({ gakgos: false, kit: 0, shirt: '#6d1429' }); const c = { x: 0, z: 1 }; this.c = c; this.a = Math.atan2(c.x, c.z); walk(f.x + c.x * 3, f.z + c.z * 3, this.a); g.sky.setHour(12.6) },
       cam(u) { const h = g.peds.hero; g.peds.moveHero(h.x, h.z, this.a + lerp(-0.5, 2.9, ease(clamp(u * 1.3 - 0.15, 0, 1))), 0); const a = this.a + lerp(0.5, 0.1, u), r = lerp(5.2, 3.2, ease(u)); setCam(h.x + Math.sin(a) * r, h.y + 1.6, h.z + Math.cos(a) * r, h.x, h.y + 1.2, h.z, 46) } },
     { name: 'avm', dur: 3.2, label: null, setup() { const m = g.world.shops.find((q) => q.n === 'Park 23 AVM'); walk(m.x, m.z, 0); g.enterShop(m); this.z = 0 },
       cam(u) { g.peds.moveHero(8400, 7019 - u * 7, Math.PI, 1.6); g.drone = { x: 8400 + lerp(-1.6, -0.9, u), y: lerp(3.6, 2.2, u), z: 7025.5 - u * 7, tx: 8400, ty: 1.9, tz: 7008 - u * 7, fov: 62 } } },
-    { name: 'kapi', dur: 1.6, label: null, setup() { leave(); walk(-1005, -40, 0); g.sky.setHour(19.0); g.setLook({ kit: undefined, shirt: '#1b1c20' }); g.world.doors.update({ x: -1005, z: -40 }); const d = g.world.doors.random(-1005, -40, 0, 140); this.d = d; walk(d.x + d.nx * 1.3, d.z + d.nz * 1.3, Math.atan2(-d.nx, -d.nz)) },
+    { name: 'tribun', dur: 2.0, label: null, setup() { leave(); toCar(); this.s = { x: -2414, z: 382 }; const s = this.s; park(s.x + 120, s.z + 130); g.setLook({ gakgos: false, kit: undefined, shirt: '#1b1c20' }); g.sky.setHour(18.4); g.notify = () => {}; for (let k = 0; k < 60; k++) { g.match.begin('play'); const f = g.match.game; let ok = false; for (let i = 0; i < 5000 && !ok; i++) { f.step(1 / 60); ok = f.phase === 'first' && f.score[0] > f.score[1] && f.party <= 0 && f.ball.z > 14 && f.ball.z < 26 && f.ball.vz > 2 } if (ok) break } g.match.y ??= hf.at(s.x, s.z) },
+      cam(u) { const s = this.s, y = g.match.y, e = ease(u); g.match.roar = 6; g.hud.notice = null; g.drone = { x: s.x + lerp(-17, -9, e), y: y + lerp(6.2, 7.2, e), z: s.z + lerp(45, 47.5, e), tx: s.x + lerp(4, 6, e), ty: y + 6, tz: s.z + 68, fov: 50 } } },
+    { name: 'mac', dur: 2.0, label: null, setup() { this.s = { x: -2414, z: 382 }; this.b = null },
+      cam(u) { const s = this.s, y = g.match.y, e = ease(u); const q = g.match.game.ball; this.b ??= { x: q.x, z: q.z }; const b = this.b; b.x += (q.x - b.x) * 0.08; b.z += (q.z - b.z) * 0.08; g.hud.notice = null; g.drone = { x: s.x + b.x * 0.5 - lerp(17, 13, e), y: y + lerp(7.5, 5, e), z: s.z + b.z - lerp(21, 17, e), tx: s.x + b.x, ty: y + 2.2, tz: s.z + b.z + 4, fov: 50 } } },
+    { name: 'kapi', extra: true, dur: 1.6, label: null, setup() { leave(); walk(-1005, -40, 0); g.sky.setHour(19.0); g.setLook({ gakgos: false, kit: undefined, shirt: '#1b1c20' }); g.world.doors.update({ x: -1005, z: -40 }); const d = g.world.doors.random(-1005, -40, 0, 140); this.d = d; walk(d.x + d.nx * 1.3, d.z + d.nz * 1.3, Math.atan2(-d.nx, -d.nz)) },
       cam(u) { const d = this.d, a = Math.atan2(d.nx, d.nz) + 0.5, r = lerp(5.4, 4.2, u); setCam(d.x + Math.sin(a) * r, 0, d.z + Math.cos(a) * r, d.x, d.y + 1.3, d.z, 46); g.drone.y = d.y + 2 } },
-    { name: 'ev', dur: 2.4, label: null, setup() { g.enterFlat(g.world.doors.near[0]); g.flat.loot.forEach((l) => (l.mesh.visible = true)); g.job.noise = 0 },
+    { name: 'ev', extra: true, dur: 2.4, label: null, setup() { g.enterFlat(g.world.doors.near[0]); g.flat.loot.forEach((l) => (l.mesh.visible = true)); g.job.noise = 0 },
       cam(u) { g.peds.moveHero(7397.4 + u * 0.2, 6998.0 - u * 0.6, Math.PI, 0.8); g.drone = { x: 7401.0, y: 2.05, z: lerp(7003.4, 7002.4, u), tx: 7397.2, ty: 0.95, tz: 6997.2, fov: 58 } } },
     { name: 'multi', dur: 3, label: null, setup() {
-        if (g.job) g.leaveFlat(); leave(); g.setLook({ kit: 0, shirt: '#6d1429' }); drive('mustang', 13.4, 0); const T = { x: 0.99473, z: -0.10249 }; this.c = { x: -1504.25 + T.z * 2.5, z: 514.04 - T.x * 2.5, fx: -T.x, fz: -T.z }; { const c = this.c; g.player.place(c.x + c.fx * 10 - c.fz * 4.4, c.z + c.fz * 10 + c.fx * 4.4, Math.atan2(c.fx, c.fz), g.ctx) } const m = g.multi; m.hud.state = 'on'; this.L = [['Gakgoş', 'ioniq6', '#3a86c8', 1.5, 3.0], ['Zülfü', 'hilux', '#b3261e', 10, 3.1], ['Çayda Çıra', 'sahin', '#e8e4da', 12.5, 0.1]].map(([n, c, col, a, b], i) => { const q = m.add(i + 1, n); m.setCar(q, c, { paint: col }); m.setLook(q, {}); return { q, a, b } }); g.notify = () => {}; g.hud.notice = null; g.keys.add('KeyW') },
+        if (g.job) g.leaveFlat(); leave(); g.setLook({ gakgos: false, kit: 0, shirt: '#6d1429' }); drive('mustang', 13.4, 0); const T = { x: 0.99473, z: -0.10249 }; this.c = { x: -1504.25 + T.z * 2.5, z: 514.04 - T.x * 2.5, fx: -T.x, fz: -T.z }; { const c = this.c; g.player.place(c.x + c.fx * 10 - c.fz * 4.4, c.z + c.fz * 10 + c.fx * 4.4, Math.atan2(c.fx, c.fz), g.ctx) } const m = g.multi; m.hud.state = 'on'; this.L = [['Gakgoş', 'ioniq6', '#3a86c8', 1.5, 3.0], ['Zülfü', 'hilux', '#b3261e', 10, 3.1], ['Çayda Çıra', 'sahin', '#e8e4da', 12.5, 0.1]].map(([n, c, col, a, b], i) => { const q = m.add(i + 1, n); m.setCar(q, c, { paint: col }); m.setLook(q, {}); return { q, a, b } }); g.notify = () => {}; g.hud.notice = null; g.keys.add('KeyW') },
       cam(u) { const v = g.player, { x, z, fx, fz } = this.c, s = 10 + u * 42; v.x = x + fx * s - fz * 4.4; v.z = z + fz * s + fx * 4.4; v.psi = Math.atan2(fx, fz); v.omega = 0; v.hp = 100; v.y = hf.at(v.x, v.z) + 0.18; v.vy = 0; for (const a of g.traffic.all()) a.v.group.visible = false; v.vx = fx * 14; v.vz = fz * 14
         for (const { q, a, b } of this.L) { const w = a + Math.sin(u * 5 + a) * 0.5; q.s = { x: v.x + fx * w + fz * b, z: v.z + fz * w - fx * b, psi: v.psi, vx: v.vx, vz: v.vz, steer: 0, f: 0 }; q.at = performance.now(); q.bubble && (q.bubbleT = 5) }
         if (!this.said && u > 0.25) { this.said = 1; g.multi.speak(this.L[0].q, 2) }
@@ -210,6 +219,16 @@ export async function run(opts = {}) {
     // the night shot rains; every other street starts dry
     if (shot.wet) { shared.uWet.value = 1; if (g.overhaul) g.overhaul.wetNow = 1 }
     else if (shot.name !== 'night') { g.sky.rain = g.sky.rainTarget = 0; shared.uWet.value = 0; if (g.overhaul) g.overhaul.wetNow = 0 }
+    // the menu shows its picture shifted to the right; name plates over the sights would lie under the titles
+    g.camera.clearViewOffset()
+    // the city is built where the camera is: go there, let every piece and its shaders get ready, then settle
+    shot.cam(0, T)
+    for (let k = 0; k < 40; k++) {
+      step(0.05)
+      await new Promise((r) => setTimeout(r, 120))
+      if (k > 2 && !g.streamer.want.length && g.streamer.pieces.every((p) => !p.g || p.g.parent)) break
+    }
+    g.world.group.traverse((o) => { if (o.isSprite) o.material.opacity = 0 })
     for (let i = 0; i < 6; i++) step() // settle
     timeline.push({ name: shot.name, start: T, dur: shot.dur })
     const n = Math.round(shot.dur * FPS)
@@ -236,6 +255,6 @@ export async function run(opts = {}) {
     }
     if (frame - (opts.startFrame ?? 0) >= maxFrames) break
   }
-  keysOff(); g.drone = null
+  keysOff(); g.drone = null; g.setLook(look0)
   return { frames: frame, seconds: T, timeline }
 }
