@@ -22,6 +22,10 @@ export interface ShellShape {
   bed?: [number, number]
   /** how far the bonnet edge lies behind the bumper */
   lean?: number
+  /** upper edge of the side windows where it leaves the roof line, tail to nose */
+  sideTop?: [number, number][]
+  /** foot of the rear window where the body goes on sloping behind it */
+  zGlass?: number
   /** how square the body is: 0 soft, 1 like a folded box */
   square: number
 }
@@ -168,8 +172,9 @@ export function buildShell(L: number, W: number, H: number, wheelR: number, arch
     kinds.push('ledge')
     p.push(at(c.yB + a))
     kinds.push('sill')
+    const glassH = s.sideTop ? Math.max(0.002, Math.min(h - a - b, line(s.sideTop, z) - c.yB - a)) : h - a - b
     for (let i = 1; i <= MID; i++) {
-      p.push(at(c.yB + a + ((h - a - b) * i) / MID))
+      p.push(at(c.yB + a + (glassH * i) / MID))
       kinds.push('win')
     }
     p.push(at(c.yE - r))
@@ -205,7 +210,7 @@ export function buildShell(L: number, W: number, H: number, wheelR: number, arch
   for (let i = 0; i <= ng; i++) zs.add(s.zFT + ((s.zFB - s.zFT) * i) / ng).add(s.zRB + ((s.zRT - s.zRB) * i) / ng)
   const fFrame = Math.min(0.035, (s.zFB - s.zFT) * 0.08),
     rFrame = Math.min(0.035, (s.zRT - s.zRB) * 0.12)
-  const cuts = [s.zFT + fFrame, s.zFB - fFrame, s.zRT - rFrame, s.zRB + rFrame, s.sideRear, s.sideRear - 0.02, ...s.pillars.flatMap((p) => [p - 0.04, p + 0.04]), ...(s.bed ?? [])]
+  const cuts = [s.zFT + fFrame, s.zFB - fFrame, s.zRT - rFrame, s.zRB + rFrame, s.sideRear, s.sideRear - 0.02, ...(s.zGlass ? [s.zGlass, s.zGlass + 0.035] : []), ...s.pillars.flatMap((p) => [p - 0.04, p + 0.04]), ...(s.bed ?? [])]
   for (const z of cuts) zs.add(z)
   const must = new Set(cuts)
   const zl = [...zs].filter((z) => z >= R - 1e-6 && z <= F + 1e-6).sort((a, b) => a - b)
@@ -232,8 +237,8 @@ export function buildShell(L: number, W: number, H: number, wheelR: number, arch
     const glassSide = h > 0.12 && m > s.sideRear && m < s.zFB
     const post = s.pillars.some((p) => Math.abs(m - p) < 0.04) || (m < s.sideRear && m > s.sideRear - 0.02)
     const ws = m > s.zFT + fFrame && m < s.zFB - fFrame,
-      rw = s.rearGlass && m < s.zRT - rFrame && m > s.zRB + rFrame
-    const frame = cab && ((m > s.zFT && m < s.zFB) || (s.rearGlass && m < s.zRT && m > s.zRB))
+      rw = s.rearGlass && m < s.zRT - rFrame && m > (s.zGlass ?? s.zRB) + rFrame
+    const frame = cab && ((m > s.zFT && m < s.zFB) || (s.rearGlass && m < s.zRT && m > (s.zGlass ?? s.zRB)))
     for (let j = 0; j < ring - 1; j++) {
       const k = kinds[j < M - 1 ? j : ring - 2 - j]
       let g = 0
@@ -358,17 +363,14 @@ export function shapeOf(id: string, kind: string, L: number, H: number): ShellSh
     return { zRB, zRT, zFT, zFB, belt: b, shoulder: [[R, b - 0.02], [zFB - 0.2, b], [zFB + 0.15, b - 0.005], [F - 0.4, b - 0.055], [F - 0.1, b - 0.11], [F, b - 0.16]], roof: roof(zRB, b + 0.06, zRT, zFT, zFB, b + 0.07, 0.035), tumble: 0.27, ground: 0.36, pillars: [zFT - 0.72], sideRear: zRT + 0.12, rearGlass: true, bed: [R + 0.09, zRB - 0.06], square: 0.7 }
   }
   if (id === 'ioniq6') {
-    const b = 0.9,
-      zRB = R + 0.26,
-      zFB = F - 0.93,
-      zp = 0.25
-    const arch: [number, number][] = []
-    for (let i = 0; i <= 24; i++) {
-      const z = zRB + ((zFB - zRB) * i) / 24
-      const d = z < zp ? ((zp - z) / (zp - zRB)) ** 2.05 : ((z - zp) / (zFB - zp)) ** 1.9
-      arch.push([z, b + 0.07 + (H - b - 0.07) * (1 - d)])
+    // measured from a side view: one arch from the cowl to the tail, highest over the centre pillar
+    return {
+      zRB: R + 0.4, zRT: -1.08, zFT: 0.46, zFB: 1.24, zGlass: R + 0.58, belt: 0.955,
+      shoulder: [[R, 0.865], [R + 0.1, 0.885], [R + 0.3, 0.94], [R + 0.75, 0.99], [-0.9, 0.985], [0, 0.965], [1.24, 0.925], [F - 0.8, 0.87], [F - 0.5, 0.79], [F - 0.28, 0.7], [F - 0.12, 0.615], [F, 0.545]],
+      roof: [[R + 0.4, 1.02], [R + 0.58, 1.115], [-1.6, 1.225], [-1.3, 1.345], [-1.0, 1.425], [-0.6, 1.479], [-0.15, H], [0.2, 1.482], [0.46, 1.432], [0.75, 1.3], [1.0, 1.15], [1.24, 0.995]],
+      sideTop: [[-1.72, 0.99], [-1.45, 1.155], [-1.2, 1.29], [-0.95, 1.36], [-0.5, 1.42], [1.24, 1.6]],
+      tumble: 0.46, ground: 0.165, pillars: [-0.12], sideRear: R + 0.73, rearGlass: true, square: 0, lean: 0.13,
     }
-    return { zRB, zRT: -0.72, zFT: zFB - 0.86, zFB, belt: b, shoulder: [[R, 1.0], [R + 0.35, 0.985], [R + 0.9, 0.94], [0, b], [zFB, b - 0.03], [F - 0.4, 0.77], [F - 0.1, 0.7], [F, 0.63]], roof: arch, tumble: 0.42, ground: 0.17, pillars: [-0.02], sideRear: R + 0.95, rearGlass: true, square: 0 }
   }
   if (id === 'sahin' || id === 'murat') {
     const b = 0.86,
