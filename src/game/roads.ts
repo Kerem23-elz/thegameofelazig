@@ -1,3 +1,4 @@
+import { displace, heightOf } from '../graphics/surfaces'
 import * as THREE from 'three'
 import { WET, wetRoad } from '../graphics/weatherMaterials'
 import { asphaltGrit, roadWear } from '../graphics/tiles'
@@ -409,6 +410,7 @@ export function buildRoads(roads: RoadData[], hf: Heightfield, graph: NavGraph, 
     return t
   })()
   const walkMat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, map: walkTex, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })
+  displace(walkMat, heightOf(walkTex.image as HTMLCanvasElement), 0.022)
 
   const toGeo = (p: Part) => {
     const g = new THREE.BufferGeometry()

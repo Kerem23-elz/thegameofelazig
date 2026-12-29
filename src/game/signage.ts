@@ -190,6 +190,10 @@ export function streetPlateMaterial(name: string): THREE.MeshStandardMaterial {
   const key = 'plate|' + name
   let m = matCache.get(key)
   if (m) return m
+  // a numbered street carries its neighbourhood in small letters above the number
+  const two = name.match(/^(.* Mah\.|[^\d(]+) (\d+\. (?:Sokak|Cadde))$/) ?? name.match(/^(.+) \((.+)\)$/)
+  const main = two ? (two[2].startsWith('Horasan') ? two[1] : two[2]) : name
+  const sub = two ? (two[2].startsWith('Horasan') ? two[2] : two[1]) : ''
   const [c, ctx] = makeCanvas(512, 128)
   ctx.fillStyle = '#0b4aa2'
   ctx.fillRect(0, 0, 512, 128)
@@ -203,12 +207,25 @@ export function streetPlateMaterial(name: string): THREE.MeshStandardMaterial {
   do {
     ctx.font = `700 ${size}px "Segoe UI", Arial, sans-serif`
     size -= 3
-  } while (ctx.measureText(name).width > 470 && size > 18)
-  ctx.fillText(name, 256, 66)
+  } while (ctx.measureText(main).width > 470 && size > 18)
+  ctx.fillText(main, 256, sub ? 82 : 66)
+  if (sub) {
+    ctx.font = '600 25px "Segoe UI", Arial, sans-serif'
+    ctx.fillText(sub.toLocaleUpperCase('tr'), 256, 33)
+  }
   const t = new THREE.CanvasTexture(c)
   t.colorSpace = THREE.SRGBColorSpace
   t.anisotropy = 8
   m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.4, metalness: 0.2, side: THREE.DoubleSide })
   matCache.set(key, m)
   return m
+}
+
+/** forget a plate nobody is near any more */
+export function dropPlate(name: string) {
+  const m = matCache.get('plate|' + name)
+  if (!m) return
+  m.map?.dispose()
+  m.dispose()
+  matCache.delete('plate|' + name)
 }

@@ -7,17 +7,14 @@ import { STATIONS } from '../game/audio'
 import { MultiPanel } from './Multi'
 import { CATS, catOf, kindTr } from '../game/poicat'
 
-export function Loading({ hud }: { hud: Hud }) {
+/** the title, two seconds long; it leaves by a CSS animation, which keeps running while the world is being built */
+export function Splash() {
   return (
-    <div className="screen loading">
+    <div className="screen loading splash">
       <div className="logo">
         <small>OpenStreetMap verisiyle gerçek</small>
         THE GAME OF <b>ELAZIĞ</b>
       </div>
-      <div className="progress">
-        <i style={{ width: `${hud.loadP * 100}%` }} />
-      </div>
-      <div className="load-msg">{hud.loadMsg}</div>
     </div>
   )
 }
@@ -188,6 +185,7 @@ type View = 'home' | 'cars' | 'settings' | 'help' | 'about' | 'char' | 'multi'
 export function Menu({ game, hud }: { game: Game; hud: Hud }) {
   const [sel, setSel] = useState(0)
   const [view, setView] = useState<View>(() => (new URLSearchParams(location.search).has('oda') ? 'multi' : 'home'))
+  const wait = !hud.ready
   useEffect(() => {
     game.setCar(CARS[sel].id)
   }, [sel, game])
@@ -206,7 +204,8 @@ export function Menu({ game, hud }: { game: Game; hud: Hud }) {
   const c = CARS[sel]
   const sp = SPECS[c.id]
   return (
-    <div className="screen menu">
+    <div className={'screen menu' + (wait ? ' waiting' : '')}>
+      <div className="menu-photo" style={{ backgroundImage: `url(${import.meta.env.BASE_URL.replace(/play\/$/, '')}shots/menu.jpg)` }} />
       <div className="menu-title">
         <small>Açık dünya · gerçek harita · 38.67°K 39.22°D</small>
         <h1>
@@ -220,7 +219,7 @@ export function Menu({ game, hud }: { game: Game; hud: Hud }) {
           <button className="primary" onClick={() => setView('cars')}>
             <span><Icon name="play" size={18} /></span> Oyuna Başla
           </button>
-          <button onClick={() => setView('multi')}>
+          <button disabled={wait} onClick={() => setView('multi')}>
             <span><Icon name="globe" size={18} /></span> Çok Oyunculu
           </button>
           <button onClick={() => setView('char')}>
@@ -266,7 +265,7 @@ export function Menu({ game, hud }: { game: Game; hud: Hud }) {
             </div>
           </div>
           <button className="go" disabled={!game.owned.includes(c.id)} onClick={() => game.owned.includes(c.id) && game.startRun()}>
-            {game.owned.includes(c.id) ? 'SÜRMEYE BAŞLA' : `KİLİTLİ · Galeriden al ₺${game.carPrice(c.id).toLocaleString('tr-TR')}`} <small>Enter</small>
+            {game.owned.includes(c.id) ? (hud.starting ? 'ŞEHİR KURULUYOR · HAZIR OLUNCA BAŞLAR' : 'SÜRMEYE BAŞLA') : `KİLİTLİ · Galeriden al ₺${game.carPrice(c.id).toLocaleString('tr-TR')}`} <small>Enter</small>
           </button>
         </div>
       )}
@@ -276,7 +275,8 @@ export function Menu({ game, hud }: { game: Game; hud: Hud }) {
             <Icon name="left" size={16} /> Ana menü
           </button>
           {view === 'settings' && <SettingsPanel game={game} />}
-          {view === 'multi' && <MultiPanel game={game} onPlay={() => setView('cars')} />}
+          {view === 'multi' && wait && <p>Şehir kuruluyor, oda birazdan açılacak…</p>}
+          {view === 'multi' && !wait && <MultiPanel game={game} onPlay={() => setView('cars')} />}
           {view === 'char' && <CharacterPanel game={game} />}
           {view === 'help' && <Help />}
           {view === 'about' && (
@@ -288,6 +288,14 @@ export function Menu({ game, hud }: { game: Game; hud: Hud }) {
               <p>Ses ve müzik tamamen tarayıcıda üretilir; harici dosya yoktur.</p>
             </div>
           )}
+        </div>
+      )}
+      {wait && (
+        <div className="menu-load">
+          <div className="progress">
+            <i style={{ width: `${hud.loadP * 100}%` }} />
+          </div>
+          <span>{hud.loadMsg}</span>
         </div>
       )}
       <div className="menu-foot">Geceleri camilerin minareleri yeşil yanar. Yağmurda yollar kayganlaşır.</div>

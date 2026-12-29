@@ -22,7 +22,7 @@ export class Splashes {
 
   /** 0 dry .. 1 deep */
   private depth(x: number, z: number): number {
-    if (this.hf.inLake(x, z, -0.4)) return 1
+    if (this.hf.inLake(x, z, -0.4) && this.hf.rivers?.deckAt(x, z) == null) return 1
     return puddleAt(x, z)
   }
 
@@ -103,12 +103,13 @@ export class Splashes {
     f.side = -f.side
     const x = p.x + Math.cos(p.yaw) * 0.11 * f.side,
       z = p.z - Math.sin(p.yaw) * 0.11 * f.side
-    const lake = this.hf.lake && this.hf.inLake(x, z, -0.2)
+    const level = this.hf.waterAt(x, z, -0.2)
+    const lake = level !== null && p.y < level + 0.5
     const q = lake ? 1 : this.depth(x, z)
     const film = shared.uWet.value > 0.45 ? 0.16 : 0
     if (hero && (q > 0.2 || film)) this.audio.footstep(Math.max(q, film), run)
     const n = q > 0.2 ? (run ? 15 : 8) * q : film ? 2 : 0
-    const y = (lake ? this.hf.lake!.W : p.y) + 0.04
+    const y = (lake ? level! : p.y) + 0.04
     for (let i = 0; i < n; i++) {
       const a = Math.random() * 6.283,
         o = (0.4 + Math.random()) * (run ? 1.25 : 0.7)

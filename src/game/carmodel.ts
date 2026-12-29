@@ -1,3 +1,4 @@
+import { grilleMat, headlight, HEADS, taillight, type GrilleKind } from './carfaces'
 import { carGloss } from '../graphics/carMaterials'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -117,6 +118,17 @@ function decal(text: string, w: number, h: number, bg: string | null, fg: string
 }
 
 const paintCache = new Map<string, THREE.MeshPhysicalMaterial>()
+const letters = new Map<string, THREE.MeshStandardMaterial>()
+/** chrome letters */
+function lettering(text: string) {
+  let m = letters.get(text)
+  if (!m) {
+    const d = decal(text, 1, 0.17, null, '#ffffff', 800)
+    m = new THREE.MeshStandardMaterial({ map: d.map, transparent: true, alphaTest: 0.12, color: '#dfe3e8', metalness: 0.9, roughness: 0.18 })
+    letters.set(text, m)
+  }
+  return m
+}
 export function paint(color: string): THREE.MeshPhysicalMaterial {
   let m = paintCache.get(color)
   if (!m) {
@@ -142,7 +154,7 @@ const mirrorMat = new THREE.MeshStandardMaterial({ color: '#dfe7ec', metalness: 
 mirrorMat.userData.noOv = true
 let armMats: { sleeve: THREE.MeshStandardMaterial; skin: THREE.MeshStandardMaterial } | null = null
 const chromeMat = carGloss(new THREE.MeshStandardMaterial({ color: '#e2e5e9', metalness: 1, roughness: 0.08 }), 'metal')
-const headMatTpl = new THREE.MeshStandardMaterial({ color: '#eef4ff', emissive: new THREE.Color('#fff3dc'), emissiveIntensity: 0.25, roughness: 0.2 })
+const headMatTpl = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: new THREE.Color('#fff3dc'), emissiveIntensity: 0.25, roughness: 0.06, metalness: 0.1 })
 
 export interface CarModel {
   group: THREE.Group
@@ -746,14 +758,14 @@ function buildFull(spec: CarSpec, color?: string, withLights = false, cust?: Car
   const bodyMesh = new THREE.Mesh(shell.outer, [paintMat, glassMat, boxy || k === 'pickup' ? trimMat : pianoMat])
   bodyMesh.castShadow = true
   body.add(bodyMesh)
-  const surface = (nu: number, nv: number, at: (u: number, v: number) => [number, number, number], mat: THREE.Material, flip: boolean) => {
+  const surface = (nu: number, nv: number, at: (u: number, v: number) => [number, number, number], mat: THREE.Material, flip: boolean, across: (u: number) => number = (u) => u) => {
     const pos: number[] = [],
       uv: number[] = [],
       idx: number[] = []
     for (let i = 0; i <= nu; i++)
       for (let j = 0; j <= nv; j++) {
         pos.push(...at(i / nu, j / nv))
-        uv.push(i / nu, j / nv)
+        uv.push(across(i / nu), j / nv)
       }
     for (let i = 0; i < nu; i++)
       for (let j = 0; j < nv; j++) {
@@ -793,7 +805,7 @@ function buildFull(spec: CarSpec, color?: string, withLights = false, cust?: Car
       const x0 = xa + (xb - xa) * u
       const x = Math.sign(x0) * Math.min(Math.abs(x0), sideX(y, dir * (L / 2 - 0.03)) - 0.006)
       return [x, y, bend(x, y, dir * (L / 2)) + dir * off]
-    }, mat, xb > xa === dir < 0)
+    }, mat, xb > xa === dir < 0, (t) => 0.5 - 0.5 * Math.cos(Math.PI * t))
   /** strip lying on bonnet, roof or boot */
   const topStrip = (xa: number, xb: number, za: number, zb: number, off: number, mat: THREE.Material, zShift = 0) =>
     surface(Math.max(2, Math.ceil(Math.abs(zb - za) / 0.08)), Math.max(1, Math.ceil(Math.abs(xb - xa) / 0.12)), (u, v) => {
@@ -834,7 +846,27 @@ function buildFull(spec: CarSpec, color?: string, withLights = false, cust?: Car
   const isCar = !boxy && k !== 'pickup'
   const glossBlack = pianoMat
   const headMat = headMatTpl.clone()
-  const brakeMat = new THREE.MeshStandardMaterial({ color: '#7a0808', emissive: new THREE.Color('#ff1010'), emissiveIntensity: 0.25, roughness: 0.15 })
+  const brakeMat = new THREE.MeshStandardMaterial({ color: '#7a0808', emissive: new THREE.Color('#ff1010'), emissiveIntensity: 0.25, roughness: 0.08 })
+  const lampId = HEADS[spec.id] ? spec.id : boxy ? 'van' : 'egea'
+  if (classic) {
+    const h = headlight(spec.id)
+    headMat.map = h.map
+    headMat.emissiveMap = h.glow
+    headMat.userData.flat = '#c9d0d6'
+  }
+  if (!classic && !ev) {
+    const h = headlight(lampId),
+      t = taillight(boxy || k === 'pickup' ? 'tall' : lampId)
+    headMat.map = h.map
+    headMat.emissiveMap = h.glow
+    headMat.userData.flat = '#aab4be'
+    if (spec.id !== 'mustang') {
+      brakeMat.color.set('#ffffff')
+      brakeMat.map = t.map
+      brakeMat.emissiveMap = t.glow
+      brakeMat.userData.flat = '#7a0808'
+    }
+  }
   const lipY = classic ? 0.47 : shape.ground + 0.075,
     lipH = classic ? 0.12 : k === 'pickup' ? 0.16 : 0.09
   const bumper = (dir: number) => {
@@ -880,14 +912,11 @@ function buildFull(spec: CarSpec, color?: string, withLights = false, cust?: Car
       clio: { g: [0.2, yL - 0.11, yL - 0.03], i: [0.36, g0 + 0.09, g0 + 0.25], l: [0.25, 0.115, 0.03], bars: 5 },
     }
     const f: Face = faces[id] ?? (boxy ? { g: [0.26, yL - 0.2, yL - 0.02], i: [0.36, g0 + 0.12, g0 + 0.26], l: [0.29, 0.2, 0.04], bars: 5 } : { g: [0.26, yL - 0.115, yL - 0.02], i: [0.35, g0 + 0.09, g0 + 0.25], l: [0.255, 0.1, 0.02], bars: 6, chrome: true })
-    const slatM = f.chrome ? chromeMat : trimMat
     const grille = (hw: number, y0: number, y1: number, bars: number) => {
-      facePatch(1, -W * hw, W * hw, [y0, y1], [y0, y1], 0.004, glossBlack, 7)
+      const kind: GrilleKind = SPORTY.has(id) || id === 'corolla' ? 'mesh' : f.chrome ? 'chrome' : k === 'pickup' ? 'bold' : 'slats'
+      facePatch(1, -W * hw - 0.012, W * hw + 0.012, [y0 - 0.01, y1 + 0.01], [y0 - 0.01, y1 + 0.01], 0.003, glossBlack, 7)
+      facePatch(1, -W * hw, W * hw, [y0, y1], [y0, y1], 0.006, grilleMat(bars === 4 && kind === 'chrome' ? 'mesh' : kind, (2 * W * hw) / (y1 - y0)), 7)
       if (f.chrome) for (const y of [y0, y1 - 0.007]) facePatch(1, -W * hw * 0.98, W * hw * 0.98, [y, y + 0.007], [y, y + 0.007], 0.012, chromeMat, 60)
-      for (let q = 1; q < bars; q++) {
-        const y = y0 + ((y1 - y0) * q) / bars
-        facePatch(1, -W * hw * 0.95, W * hw * 0.95, [y - 0.004, y + 0.004], [y - 0.004, y + 0.004], 0.011, slatM, 60)
-      }
     }
     if (!ev) {
       if (f.g) grille(...f.g, f.bars)
@@ -915,6 +944,12 @@ function buildFull(spec: CarSpec, color?: string, withLights = false, cust?: Car
     const badgeR = badge.clone()
     badgeR.position.set(0, tailTop - 0.09, bend(0, tailTop - 0.09, rear) - 0.01)
     if (k !== 'bus') body.add(badgeR)
+    // the name on the boot lid
+    const label = spec.name.split(' ').slice(1).join(' ').toUpperCase()
+    if (LOD && label && k !== 'bus' && k !== 'taxi' && k !== 'police') {
+      const w = Math.min(0.34, 0.036 * label.length + 0.04)
+      facePatch(-1, -W * 0.2 + 0.02, -W * 0.2 - w + 0.02, [tailTop - 0.2, tailTop - 0.2 + w * 0.17], [tailTop - 0.2, tailTop - 0.2 + w * 0.17], 0.008, lettering(label), 60)
+    }
     for (const sx of [-1, 1]) {
       if (ev) {
         // parametric pixels: slim lamps of small squares, and a line of them across the tail
@@ -936,7 +971,9 @@ function buildFull(spec: CarSpec, color?: string, withLights = false, cust?: Car
           }
         sideStrip(sx, rear + 0.02, rear + 0.12, yT - 0.11, yT - 0.03, 0.005, brakeMat)
       } else {
-        const [li, lh, sl] = f.l
+        const [li, lh0, sl] = f.l
+        const lh = classic || k === 'pickup' ? lh0 : lh0 * 1.18
+        const wl = W * (classic ? 0.44 : boxy ? 0.47 : 0.482)
         const a = W * li,
           lo = yL - 0.012 - lh,
           hi = yL - 0.012
@@ -946,35 +983,26 @@ function buildFull(spec: CarSpec, color?: string, withLights = false, cust?: Car
           facePatch(1, sx * (a + 0.012), sx * (wl - 0.03), [lo + 0.012, hi - 0.012], [lo + 0.012, hi - 0.012], 0.01, headMat, 12)
           sideStrip(sx, front - 0.03, front - 0.11, lo + 0.01, hi - 0.01, 0.005, new THREE.MeshStandardMaterial({ color: '#d9791b', roughness: 0.25 }))
         } else {
-          const span = wl - a,
-            r = Math.min(lh * 0.3, 0.032)
-          // three square LED lenses side by side
-          for (const q of [0.24, 0.5, 0.76]) {
-            const cx = a + span * q,
-              cy = (lo + hi) / 2 + sl * (q - 0.4) * 0.5
-            facePatch(1, sx * (cx - r * 1.25), sx * (cx + r * 1.25), [cy - r * 0.95, cy + r * 0.95], [cy - r * 0.95, cy + r * 0.95], 0.008, chromeMat, 6)
-            facePatch(1, sx * (cx - r), sx * (cx + r), [cy - r * 0.72, cy + r * 0.72], [cy - r * 0.72, cy + r * 0.72], 0.012, headMat, 6)
-          }
-          facePatch(1, sx * (a + 0.02), sx * (wl - 0.012), [lo + 0.005, lo + 0.014], [lo + 0.005 + sl * 0.6, lo + 0.014 + sl * 0.6], 0.013, drlMat, 20)
-          facePatch(1, sx * (wl - 0.021), sx * (wl - 0.012), [lo + 0.01 + sl * 0.6, hi - 0.012], [lo + 0.01 + sl * 0.6, hi - 0.012], 0.013, drlMat, 20)
-          sideStrip(sx, front - 0.03, front - 0.2, lo + sl * 0.6 + 0.01, hi - 0.01, 0.004, glossBlack)
+          // the painted lamp under its clear cover, and the daytime light that is always on
+          facePatch(1, sx * (a + 0.006), sx * (wl - 0.006), [lo + 0.005, hi - sl - 0.005], [lo + sl * 0.6 + 0.005, hi + sl * 0.3 - 0.005], 0.0075, headMat, 5)
+          const dy = id === 'golf' || id === 'megane' || id === 'clio' ? hi - sl * 0.4 - 0.017 : lo + 0.008
+          if (id !== 'mustang' && id !== 'm3' && id !== 'camaro') facePatch(1, sx * (a + 0.03), sx * (wl - 0.03), [dy, dy + 0.009], [dy + sl * 0.6, dy + 0.009 + sl * 0.6], 0.011, drlMat, 20)
         }
         // tail lamps wrap round the corner
         const yT = k === 'bus' ? 1.15 : tailTop - 0.03
-        const inner = classic || k === 'pickup' || boxy ? 0.36 : id === 'mustang' ? 0.24 : 0.22
+        const inner = k === 'pickup' || boxy ? 0.395 : classic ? 0.36 : id === 'mustang' ? 0.24 : 0.22
         const tall = k === 'pickup' ? 0.32 : boxy ? 0.36 : classic ? 0.13 : 0.125
         const wt = isCar && !classic ? W * 0.49 : wl // right round to the corner of the body
         facePatch(-1, sx * W * (inner - 0.008), sx * (wt + 0.012), [yT - tall - 0.008, yT + 0.004], [yT - tall - 0.02, yT + 0.008], 0.003, glossBlack, 9)
         if (id === 'mustang') for (let q = 0; q < 3; q++) facePatch(-1, sx * W * (0.25 + q * 0.065), sx * W * (0.295 + q * 0.065), [yT - tall, yT - 0.008], [yT - tall, yT - 0.008], 0.008, brakeMat, 8)
         else {
           facePatch(-1, sx * W * inner, sx * wt, [yT - tall, yT], [yT - tall, yT], 0.007, brakeMat, 8)
-          facePatch(-1, sx * W * (inner + 0.015), sx * W * (inner + 0.09), [yT - tall * 0.6, yT - tall * 0.38], [yT - tall * 0.6, yT - tall * 0.38], 0.011, new THREE.MeshStandardMaterial({ color: '#e6e2dc', roughness: 0.2 }), 6)
+          if (classic) facePatch(-1, sx * W * (inner + 0.015), sx * W * (inner + 0.09), [yT - tall * 0.6, yT - tall * 0.38], [yT - tall * 0.6, yT - tall * 0.38], 0.011, new THREE.MeshStandardMaterial({ color: '#e6e2dc', roughness: 0.2 }), 6)
         }
         if (isCar && !classic && id !== 'mustang') {
           facePatch(-1, sx * W * (inner + 0.01), sx * (wt - 0.02), [yT - 0.02, yT - 0.01], [yT - 0.02, yT - 0.01], 0.012, tailLed, 30)
-          facePatch(-1, sx * W * (inner + 0.01), sx * (wt - 0.02), [yT - tall + 0.012, yT - tall + 0.022], [yT - tall + 0.012, yT - tall + 0.022], 0.012, tailLed, 30)
         }
-        if (classic || !isCar) sideStrip(sx, rear + 0.03, rear + (classic ? 0.07 : 0.22), yT - tall * 0.95, yT - 0.015, 0.005, brakeMat)
+        if (classic || !isCar) sideStrip(sx, rear + 0.03, rear + (classic ? 0.07 : 0.16), yT - tall * 0.95, yT - 0.015, 0.005, brakeMat)
       }
       // door mirrors: painted shell, black foot, a real mirror face
       const mz = cab[3][0] - (boxy ? 0.05 : 0.3),
@@ -1002,7 +1030,8 @@ function buildFull(spec: CarSpec, color?: string, withLights = false, cust?: Car
   }
   const plateMat = new THREE.MeshStandardMaterial({ map: plate(Math.floor(Math.random() * 10)), roughness: 0.5 })
   const yP = k === 'pickup' ? 0.62 : classic ? 0.33 : boxy ? 0.5 : 0.41
-  facePatch(-1, 0.26, -0.26, [yP + 0.03, yP + 0.145], [yP + 0.03, yP + 0.145], 0.016, plateMat, 60)
+  const yB = classic ? 0.545 : yP + 0.03
+  facePatch(-1, 0.26, -0.26, [yB, yB + 0.115], [yB, yB + 0.115], 0.016, plateMat, 60)
   facePatch(1, -0.26, 0.26, [yP - 0.02, yP + 0.095], [yP - 0.02, yP + 0.095], classic ? 0.05 : 0.02, plateMat, 60)
 
   const R = spec.wheelR
@@ -1155,8 +1184,6 @@ function buildFull(spec: CarSpec, color?: string, withLights = false, cust?: Car
     const roof = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.17, 0.24), spec.id === 'marti' ? decal('MARTI TAG', 1, 0.3, '#ffffff', '#0a8f82', 900) : decal('TAKSİ', 1, 0.3, '#ffe27a', '#111', 800))
     roof.position.set(0, H + 0.1, cab.length ? (cab[1][0] + cab[2][0]) / 2 : 0)
     body.add(roof)
-    const lamp = new THREE.PointLight('#ffd36b', 0, 4)
-    roof.add(lamp)
   }
   if (k === 'police') {
     const blue = new THREE.MeshBasicMaterial({ color: '#0a1a66', toneMapped: false })
@@ -1214,7 +1241,7 @@ function buildFull(spec: CarSpec, color?: string, withLights = false, cust?: Car
   const tw = k === 'bus' ? 0.14 : k === 'coupe' ? 0.12 : k === 'pickup' ? 0.125 : 0.105
   const tireGeo = lathe([[rr, -tw * 0.86], [rr + 0.07, -tw], [0.93, -tw * 0.95], [0.985, -tw * 0.76], [1, -tw * 0.45], [1, tw * 0.45], [0.985, tw * 0.76], [0.93, tw * 0.95], [rr + 0.07, tw], [rr, tw * 0.86]])
   const rimGeo = lathe([[rr - 0.07, -tw * 0.7], [rr, -tw * 0.86], [rr + 0.018, -tw * 0.92], [rr + 0.018, tw * 0.94], [rr - 0.005, tw * 0.93], [rr - 0.045, tw * 0.72], [rr - 0.07, tw * 0.5], [rr - 0.07, -tw * 0.7]])
-  const linerGeo = new THREE.CylinderGeometry(R + 0.058, R + 0.058, 0.26, 16, 1, true, 0, Math.PI).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2)
+  const linerGeo = new THREE.CylinderGeometry(R + 0.058, R + 0.058, 0.3, 22, 1, true, -0.12 * Math.PI, 1.24 * Math.PI).rotateZ(Math.PI / 2)
   const linerMat = new THREE.MeshStandardMaterial({ color: '#0b0b0d', roughness: 0.95, side: THREE.DoubleSide })
   const archGeo = new THREE.CircleGeometry(R + 0.058, 20)
   const x = W * 0.495 - tw - 0.022
@@ -1266,7 +1293,7 @@ function buildFull(spec: CarSpec, color?: string, withLights = false, cust?: Car
       if (z > 0) pivots.push(pivot)
       spinners.push(spin)
       const liner = new THREE.Mesh(linerGeo, linerMat)
-      liner.position.set(sx * (W * 0.48 - 0.18), R, z)
+      liner.position.set(sx * (W * 0.48 - 0.165), R, z)
       body.add(liner)
       const arch = new THREE.Mesh(archGeo, linerMat)
       arch.position.set(sx * (W * 0.48 - 0.36), R, z)
@@ -1307,7 +1334,11 @@ function buildFull(spec: CarSpec, color?: string, withLights = false, cust?: Car
   box(cabinW, 0.02, 0.3, cabinMats.dashTop, 0, belt - 0.045, dashFrontZ - 0.12)
   if (!boxy) {
     box(cabinW, belt - floorY - 0.03, 0.04, cabinMats.carpet, 0, (belt + floorY) / 2, zBack)
-    if (k !== 'pickup') box(cabinW, 0.03, zBack - shape.zRB + 0.02, cabinMats.dashTop, 0, belt - 0.02, (zBack + shape.zRB) / 2)
+    if (k !== 'pickup') {
+      // the shelf stays inside the tail, which draws in towards its corners
+      const z0 = Math.max(shape.zRB, rear + 0.3)
+      box(cabinW * (k === 'hatch' ? 0.86 : 1), 0.03, zBack - z0 + 0.04, cabinMats.dashTop, 0, belt - 0.02, (zBack + z0) / 2)
+    }
   }
   // dashboard: one moulding, soft edges, bowed to follow the windscreen
   {
@@ -1598,6 +1629,13 @@ function buildFull(spec: CarSpec, color?: string, withLights = false, cust?: Car
 }
 
 /** One cheap opaque version of a car for instancing: painted panels, glass and everything else as three geometries. */
+const proxies = new Map<string, ReturnType<typeof buildCarProxy>>()
+/** the simple car seen from afar, made once per model */
+export function carProxy(id: string) {
+  let p = proxies.get(id)
+  if (!p) proxies.set(id, (p = buildCarProxy(SPECS[id])))
+  return p
+}
 export function buildCarProxy(spec: CarSpec): { paint: THREE.BufferGeometry; glass: THREE.BufferGeometry; rest: THREE.BufferGeometry } {
   LOD = 0
   const m = buildCarModel(spec, '#ffffff')
@@ -1619,7 +1657,7 @@ export function buildCarProxy(spec: CarSpec): { paint: THREE.BufferGeometry; gla
       const pos = new Float32Array(gr.count * 3),
         nor = new Float32Array(gr.count * 3),
         col = new Float32Array(gr.count * 3)
-      const c = mat.map ? new THREE.Color('#c9c9c4') : (mat.color ?? new THREE.Color('#222')).clone()
+      const c = mat.map ? new THREE.Color((mat.userData.flat as string) ?? '#c9c9c4') : (mat.color ?? new THREE.Color('#222')).clone()
       if ((mat.metalness ?? 0) > 0.8) c.multiplyScalar(0.42) // bare metal reflects its dark surroundings
       for (let i = 0; i < gr.count; i++) {
         const v = src.index ? src.index.getX(gr.start + i) : gr.start + i

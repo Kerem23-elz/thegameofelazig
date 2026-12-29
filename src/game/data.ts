@@ -1,3 +1,5 @@
+import { loadPeople } from './people'
+import type { Rivers } from './river'
 import { fbm2, smoothstep } from './util'
 export interface RoadData {
   c: number // 0 trunk .. 5 service
@@ -5,6 +7,8 @@ export interface RoadData {
   o: number // oneway: 1 forward, -1 reverse, 0 two-way
   p: number[]
   n?: string
+  /** 1: OpenStreetMap has no name for it, n is a number we gave it inside its neighbourhood */
+  g?: number
   b?: number
   u?: number
 }
@@ -25,6 +29,8 @@ export interface PoiData {
 export interface AreaData {
   t: string
   p: number[]
+  /** width of a river, metres */
+  w?: number
   n?: string
 }
 export interface PlaceData {
@@ -48,8 +54,13 @@ export interface WorldData {
   elev: { n: number; data: number[] }
 }
 
+/** the city and the bodies of its people arrive together */
 export async function loadWorldData(onProgress?: (p: number) => void): Promise<WorldData> {
-  const res = await fetch(import.meta.env.BASE_URL + 'data/elazig.json')
+  const [d] = await Promise.all([loadCity(onProgress), loadPeople()])
+  return d
+}
+async function loadCity(onProgress?: (p: number) => void): Promise<WorldData> {
+  const res = await fetch(import.meta.env.BASE_URL + 'data/elazig.json?v=8')
   const total = Number(res.headers.get('content-length')) || 0
   if (!res.body || !total) return res.json()
   const reader = res.body.getReader()
@@ -97,7 +108,22 @@ export class Heightfield {
     if (x < b.x0 || x > b.x1 || z < b.z0 || z > b.z1) return this.farAt(x, z)
     let v = this.inner(x, z)
     if (this.patches.length) v = this.applyPatches(x, z, v)
-    return this.lake ? this.applyLake(x, z, v) : v
+    if (this.lake) v = this.applyLake(x, z, v)
+    return this.rivers ? this.rivers.carve(x, z, v) : v
+  }
+  /** Fırat and Murat: they cut their valley into the ground */
+  rivers: Rivers | null = null
+  /** level of the open water here, or null on dry land; margin as in inLake */
+  waterAt(x: number, z: number, margin = 0): number | null {
+    if (this.lake && this.lakeDist(x, z) > -margin) return this.lake.W
+    const r = this.rivers?.near(x, z)
+    return r && r.d > -margin ? r.y : null
+  }
+  /** the same ground, but with the decks of the river bridges on it: for whatever drives or walks */
+  driving(): Heightfield {
+    const o = Object.create(this) as Heightfield
+    o.at = (x, z) => this.rivers?.deckAt(x, z) ?? this.at(x, z)
+    return o
   }
   /** Hazar Gölü: one big irregular basin. Ground is graded to the water level W around the shore and drops D metres into the lake. */
   lake: { cx: number; cz: number; a: number; b: number; W: number; D: number; sIn: number; sOut: number } | null = null
@@ -122,7 +148,8 @@ export class Heightfield {
   }
   /** true when the point is under the lake (plus a margin in metres) */
   inLake(x: number, z: number, margin = 0): boolean {
-    return this.lake !== null && this.lakeDist(x, z) > -margin
+    if (this.lake !== null && this.lakeDist(x, z) > -margin) return true
+    return this.rivers !== null && this.rivers.near(x, z).d > -Math.min(margin, 9)
   }
   /** hand-shaped ground under nature landmarks: a flat pad (optionally with a lake basin) that blends into the surrounding slope */
   patches: { cx: number; cz: number; R: number; B: number; P: number; rb: number; d: number }[] = []

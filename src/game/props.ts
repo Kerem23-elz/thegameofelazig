@@ -1,8 +1,9 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { buildSignals } from './signals'
 import { Heightfield, hash, mulberry, pointInPoly, type PoiData, type WorldData } from './data'
 import type { BuildingIndex, NavGraph, RoadIndex } from './roadnet'
-import { brandFor, signMaterial, streetPlateMaterial, textSprite } from './signage'
+import { brandFor, signMaterial, dropPlate, streetPlateMaterial, textSprite } from './signage'
 import { makeCanvas, noiseTexture } from './util'
 import { shared } from './shared'
 
@@ -425,8 +426,9 @@ export function buildProps(world: WorldData, hf: Heightfield, graph: NavGraph, r
   group.add(glowGroup)
 
   // ---------- street name plates ----------
-  const plates: { mesh: THREE.Mesh; x: number; z: number }[] = []
-  const plateGeo = new THREE.PlaneGeometry(2.4, 0.6)
+  const plates: { mesh: THREE.Mesh | null; x: number; y: number; z: number; ry: number; n: string }[] = []
+  // one face for each direction, so the name never reads backwards
+  const plateGeo = mergeGeometries([new THREE.PlaneGeometry(2.4, 0.6).translate(0, 0, 0.012), new THREE.PlaneGeometry(2.4, 0.6).rotateY(Math.PI).translate(0, 0, -0.012)])!
   const platePoles: Inst[] = []
   const seen = new Map<string, { x: number; z: number }[]>()
   for (const r of world.roads) {
@@ -452,12 +454,8 @@ export function buildProps(world: WorldData, hf: Heightfield, graph: NavGraph, r
       if (lakeOrIn(x, z, 1)) continue
       const y = hf.at(x, z)
       platePoles.push({ x, y, z, sx: 0.55, sy: 3.1, sz: 0.55, ry: 0 })
-      const mesh = new THREE.Mesh(plateGeo, streetPlateMaterial(r.n))
-      mesh.position.set(x, y + 3.1, z)
-      mesh.rotation.y = Math.atan2(tx, tz) // face along the road
-      mesh.visible = false
-      group.add(mesh)
-      plates.push({ mesh, x, z })
+      // thousands of streets: the lettering itself is only made while somebody is near enough to read it
+      plates.push({ mesh: null, x, y: y + 3.1, z, ry: Math.atan2(tx, tz), n: r.n })
     }
   }
   group.add(chunked(platePoles, new THREE.CylinderGeometry(0.05, 0.05, 1, 5).translate(0, 0.5, 0), poleMat, false))
@@ -686,7 +684,21 @@ export function buildProps(world: WorldData, hf: Heightfield, graph: NavGraph, r
     glowGroup.visible = night > 0.02
     frame++
     if (frame % 15 === 0) {
-      for (const p of plates) p.mesh.visible = (p.x - camX) ** 2 + (p.z - camZ) ** 2 < 260 * 260
+      for (const p of plates) {
+        const d = (p.x - camX) ** 2 + (p.z - camZ) ** 2
+        if (d < 150 * 150) {
+          if (p.mesh) continue
+          p.mesh = new THREE.Mesh(plateGeo, streetPlateMaterial(p.n))
+          p.mesh.position.set(p.x, p.y, p.z)
+          p.mesh.rotation.y = p.ry // face along the road
+          group.add(p.mesh)
+          p.mesh.updateMatrixWorld(true)
+        } else if (p.mesh && d > 190 * 190) {
+          group.remove(p.mesh)
+          p.mesh = null
+          if (!plates.some((q) => q.mesh && q.n === p.n)) dropPlate(p.n)
+        }
+      }
       for (const p of poiSigns) p.mesh.visible = (p.x - camX) ** 2 + (p.z - camZ) ** 2 < p.far * p.far
       for (const l of labels) l.s.visible = (l.x - camX) ** 2 + (l.z - camZ) ** 2 < 700 * 700
     }

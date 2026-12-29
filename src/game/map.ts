@@ -28,6 +28,9 @@ export interface MapMarkers {
   pins?: { x: number; z: number; ch: string; col: string; label: string }[]
 }
 
+/** "Rızaiye Mah. 12. Sokak" is long for a map: the neighbourhood is already written there */
+export const shortStreet = (n: string) => n.replace(/^.*? (\d+)\. Sokak$/, '$1. Sk.').replace(/^.*? (\d+)\. Cadde$/, '$1. Cd.').replace(/ Caddesi$/, ' Cd.').replace(/ Bulvarı$/, ' Blv.').replace(/ Sokak$/, ' Sk.')
+
 export class MapRenderer {
   private tiles = new Map<string, MapTile>()
   private full?: HTMLCanvasElement
@@ -95,7 +98,7 @@ export class MapRenderer {
       const a = this.data.areas[i]
       if (a.t === 'river') {
         ctx.strokeStyle = '#4a90c2'
-        ctx.lineWidth = Math.max(3, 3 / pxPerM)
+        ctx.lineWidth = Math.max(a.w ?? 3, 3 / pxPerM)
         this.path(ctx, a.p, false)
         ctx.stroke()
         continue
@@ -125,6 +128,93 @@ export class MapRenderer {
       for (const i of roads[c]) {
         this.path(ctx, this.data.roads[i].p, false)
         ctx.stroke()
+      }
+    }
+  }
+
+  private widths = new Map<string, number>()
+  /** street names written along the streets, main roads first, none over another */
+  private streetNames(ctx: CanvasRenderingContext2D, x0: number, z0: number, x1: number, z1: number, s: number) {
+    const maxC = s > 0.42 ? 5 : s > 0.26 ? 4 : s > 0.11 ? 3 : 2
+    if (s < 0.06) return
+    const ids = new Set<number>()
+    for (let tx = Math.floor(x0 / TILE); tx <= Math.floor(x1 / TILE); tx++)
+      for (let tz = Math.floor(z0 / TILE); tz <= Math.floor(z1 / TILE); tz++) for (const i of this.tiles.get(tx + ',' + tz)?.roads ?? []) if (this.data.roads[i].n && this.data.roads[i].c <= maxC) ids.add(i)
+    const list = [...ids].sort((a, b) => (this.data.roads[a].g ?? 0) - (this.data.roads[b].g ?? 0) || this.data.roads[a].c - this.data.roads[b].c || a - b)
+    const boxes: { x: number; z: number; r: number; n: string }[] = []
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.lineJoin = 'round'
+    for (const i of list) {
+      const r = this.data.roads[i],
+        p = r.p
+      const px = r.g ? 10 : r.c <= 2 ? 13 : 11.5
+      const text = shortStreet(r.n!)
+      let w = this.widths.get(text)
+      if (w === undefined) {
+        ctx.font = '600 100px "Segoe UI", sans-serif'
+        this.widths.set(text, (w = ctx.measureText(text).width / 100))
+      }
+      const need = (w * px + 6) / s
+      // the stretch about as long as the name that bends least, near the middle of the street
+      let total = 0
+      const at = [0]
+      for (let k = 0; k + 3 < p.length; k += 2) at.push((total += Math.hypot(p[k + 2] - p[k], p[k + 3] - p[k + 1])))
+      if (total < need * 0.8) continue
+      const point = (d: number): [number, number] => {
+        let k = 0
+        while (k < at.length - 2 && at[k + 1] < d) k++
+        const t = Math.max(0, Math.min(1, (d - at[k]) / (at[k + 1] - at[k] || 1)))
+        return [p[k * 2] + (p[k * 2 + 2] - p[k * 2]) * t, p[k * 2 + 1] + (p[k * 2 + 3] - p[k * 2 + 1]) * t]
+      }
+      const every = 620 / s
+      const n = Math.max(1, Math.round(total / every))
+      for (let q = 0; q < n; q++) {
+        const mid = ((q + 0.5) / n) * total
+        let best: { x: number; z: number; a: number } | null = null,
+          bs = 0.965
+        for (const o of [0, -0.2, 0.2, -0.36, 0.36]) {
+          const d0 = Math.max(0, Math.min(total - need, mid + (o * total) / n - need / 2)),
+            d1 = Math.min(total, d0 + need)
+          const [ax, az] = point(d0),
+            [bx, bz] = point(d1)
+          const chord = Math.hypot(bx - ax, bz - az)
+          if (chord < 1) continue
+          const straight = chord / (d1 - d0)
+          if (straight > bs + 0.004) {
+            const [mx, mz] = point((d0 + d1) / 2)
+            bs = straight
+            best = { x: mx, z: mz, a: Math.atan2(bz - az, bx - ax) }
+          }
+        }
+        if (!best || best.x < x0 || best.x > x1 || best.z < z0 || best.z > z1) continue
+        const rad = need / 2
+        const { x, z } = best
+        const steps = Math.max(1, Math.ceil((need * s) / 26))
+        let clash = false
+        const mine: typeof boxes = []
+        for (let k = 0; k <= steps && !clash; k++) {
+          const t = (k / steps - 0.5) * 2 * rad
+          const cx = x + Math.cos(best.a) * t,
+            cz = z + Math.sin(best.a) * t
+          clash = boxes.some((b) => Math.hypot(b.x - cx, b.z - cz) < (b.n === text ? 200 / s : (px * 1.25) / s))
+          mine.push({ x: cx, z: cz, r: px / s, n: text })
+        }
+        if (clash) continue
+        boxes.push(...mine)
+        let a = best.a
+        if (a > Math.PI / 2) a -= Math.PI
+        if (a < -Math.PI / 2) a += Math.PI
+        ctx.save()
+        ctx.translate(x, z)
+        ctx.rotate(a)
+        ctx.font = `${r.g ? 500 : 700} ${px / s}px "Segoe UI", sans-serif`
+        ctx.lineWidth = 3.4 / s
+        ctx.strokeStyle = 'rgba(255,255,255,0.92)'
+        ctx.fillStyle = r.g ? '#4c5663' : '#12202c'
+        ctx.strokeText(text, 0, 0)
+        ctx.fillText(text, 0, 0)
+        ctx.restore()
       }
     }
   }
@@ -267,6 +357,7 @@ export class MapRenderer {
       hh = h / 2 / s
     const detail = s > 0.35 ? 5 : s > 0.17 ? 4 : 3
     this.drawWorld(ctx, view.cx - hw, view.cz - hh, view.cx + hw, view.cz + hh, s, detail)
+    this.streetNames(ctx, view.cx - hw, view.cz - hh, view.cx + hw, view.cz + hh, s)
     // region names (mahalle / semt) — large soft letters, fade in/out with zoom
     {
       const fs0 = Math.max(11, Math.min(40, 15 / Math.sqrt(s) * 0.42)) / s

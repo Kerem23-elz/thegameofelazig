@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Game, type Hud } from './game/engine'
 import { HudView } from './ui/Hud'
-import { FullMap, Loading, Menu, Pause } from './ui/Screens'
+import { FullMap, Menu, Pause, Splash } from './ui/Screens'
 import { Phone } from './ui/Phone'
 import { TouchControls, isTouchDevice } from './ui/Touch'
 
@@ -69,7 +69,6 @@ export default function App() {
       <canvas ref={canvas} className="stage" />
       {hud && game && (
         <>
-          {hud.mode === 'loading' && <Loading hud={hud} />}
           {hud.mode === 'menu' && <Menu game={game} hud={hud} />}
           {(hud.mode === 'play' || hud.mode === 'pause') && <HudView game={game} hud={hud} />}
           {hud.mode === 'play' && touch && <TouchControls game={game} foot={hud.foot} onMap={() => setMap(true)} onPhone={() => setPhone(true)} />}
@@ -78,6 +77,7 @@ export default function App() {
           {map && <FullMap game={game} onClose={() => setMap(false)} />}
         </>
       )}
+      <Splash />
       {error && <pre className="error">{error}</pre>}
     </>
   )

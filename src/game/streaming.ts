@@ -20,6 +20,8 @@ const CAPS: Record<string, number> = {
   'st:clubstores': 130,
   'st:vendors': 260,
   gunshops: 220,
+  'st:kofteciler': 340,
+  'st:rivers': 5200,
 }
 
 interface Unit {

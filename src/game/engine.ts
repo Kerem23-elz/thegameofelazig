@@ -1,3 +1,4 @@
+import { LightPool } from '../graphics/lightPool'
 import type { CinePass } from '../graphics/cinePass'
 import { updateLake } from './lake'
 import * as THREE from 'three'
@@ -80,6 +81,10 @@ export interface Hud {
   photoCredit: boolean
   altitude: number
   turn: { text: string; dist: number; dir: 'L' | 'R' | 'S' | 'E' } | null
+  /** false while the world is still being built behind the menu */
+  ready: boolean
+  /** the player has already pressed start and waits for the world */
+  starting: boolean
   loadP: number
   loadMsg: string
   foot: boolean
@@ -143,7 +148,9 @@ const FLAT_SOLID = [
 
 export class Game {
   hud: Hud = {
-    mode: 'loading',
+    mode: 'menu',
+    ready: false,
+    starting: false,
     speedKmh: 0,
     gear: 'N',
     rpm01: 0,
@@ -222,6 +229,7 @@ export class Game {
   private menuAngle = 0
   private lightsOn = false
   private station = 0
+  private lamps!: LightPool
   private sirenT = 0
   private horn = false
   // gameplay
@@ -459,12 +467,13 @@ export class Game {
     this.world = await World.build(data, (p, m) => report(0.05 + p * 0.85, m))
     this.map = new MapRenderer(data)
     const w = this.world
-    this.ctx = { hf: w.hf, roads: w.roadIndex, buildings: w.bIndex, wet: 0 }
+    this.ctx = { hf: w.hf.driving(), roads: w.roadIndex, buildings: w.bIndex, wet: 0 }
     report(0.92, 'Gökyüzü, hava durumu ve ışıklar')
     this.scene.add(w.group)
     this.streamer = new WorldStreamer(w.group)
     this.streamer.setQuality(this.settings.quality, this.reach())
     ;(window as unknown as { __stream?: WorldStreamer }).__stream = this.streamer
+    this.lamps = new LightPool(this.scene)
     this.sky = new SkySystem(this.scene, this.renderer)
     this.sky.onThunder = () => this.audio.thunder()
     this.sky.update(0.016, this.camera, this.camera.position)
@@ -482,7 +491,7 @@ export class Game {
     this.traffic = new TrafficManager(this.ctx, w.graph)
     this.traffic.count = this.settings.traffic
     this.scene.add(this.traffic.group)
-    this.peds = new Pedestrians(w.hf, w.graph, w.data.roads, w.plazas)
+    this.peds = new Pedestrians(this.ctx.hf, w.graph, w.data.roads, w.plazas)
     this.applyLook()
     this.peds.setNpcs(w.shopNpcs)
     this.peds.setCount(this.settings.traffic * 1.7)
@@ -602,7 +611,7 @@ export class Game {
     await Promise.race([compile(this.scene), new Promise((r) => setTimeout(r, 15000))])
     if (this.disposed) throw new Error('closed')
     this.camPos.set(this.spawn.x + 14, 7, this.spawn.z + 14)
-    this.hud.mode = 'menu'
+    this.hud.ready = true
     report(1, 'Hazır')
     this.clock.start()
     const loop = () => {
@@ -611,6 +620,7 @@ export class Game {
       this.frame()
     }
     loop()
+    if (this.hud.starting) this.startRun()
   }
 
   touchFire(on: boolean) {
@@ -623,6 +633,7 @@ export class Game {
 
   setCar(id: string, at?: { x: number; z: number; psi: number }) {
     this.carId = id
+    if (!this.traffic) return // the menu is up before the world is
     this.fare = null
     this.dropPax()
     const spec = SPECS[id]
@@ -643,6 +654,13 @@ export class Game {
   }
 
   startRun() {
+    if (!this.hud.ready) {
+      this.hud.starting = true
+      this.audio.init() // sound may only be opened by a click
+      this.emit()
+      return
+    }
+    this.hud.starting = false
     this.onFoot = false
     this.hud.foot = false
     this.peds?.removeHero()
@@ -2069,6 +2087,27 @@ export class Game {
       }
       keep(v, 45, v)
       if (this.onFoot) keep(hero, 14)
+      // the rivers are deep and fast: only the edge can be waded
+      const rv = hf.rivers
+      const bank = (o: { x: number; z: number }, maxIn: number, veh?: Vehicle) => {
+        if (!rv || rv.near(o.x, o.z).d <= maxIn || rv.deckAt(o.x, o.z) !== null) return
+        const s = rv.near(o.x, o.z).d
+        const gx = rv.near(o.x + 2, o.z).d - rv.near(o.x - 2, o.z).d,
+          gz = rv.near(o.x, o.z + 2).d - rv.near(o.x, o.z - 2).d
+        const gl = Math.hypot(gx, gz) || 1
+        o.x -= (gx / gl) * Math.min(3, s - maxIn)
+        o.z -= (gz / gl) * Math.min(3, s - maxIn)
+        if (veh) {
+          veh.vx *= 0.6
+          veh.vz *= 0.6
+        }
+        if (this.borderCool <= 0) {
+          this.borderCool = 4
+          this.notify('Akıntı güçlü · nehrin ortasına girilmez', 'bad')
+        }
+      }
+      bank(v, 6, v)
+      if (this.onFoot) bank(hero, 3.5)
       if (hit && this.borderCool <= 0) {
         this.borderCool = 4
         this.notify('Hazar Gölü · daha derine gidilmez', 'bad')
@@ -2106,6 +2145,16 @@ export class Game {
     for (const p of D.districts ?? []) add(p.n + ' (ilçe)', 'town', p.x, p.z, 0)
     for (const p of D.places) add(p.n, 'place', p.x, p.z)
     for (const p of D.pois) add(p.n, p.k, p.x, p.z)
+    // every street once, at the middle of its longest piece
+    const st = new Map<string, { x: number; z: number; l: number; g: number }>()
+    for (const r of D.roads) {
+      if (!r.n) continue
+      const m = (r.p.length >> 2) << 1
+      const l = Math.hypot(r.p[r.p.length - 2] - r.p[0], r.p[r.p.length - 1] - r.p[1])
+      const q = st.get(r.n)
+      if (!q || q.l < l) st.set(r.n, { x: r.p[m], z: r.p[m + 1], l, g: r.g ?? 0 })
+    }
+    for (const [n, q] of st) add(n, 'street', q.x, q.z, q.g ? 3 : 1)
     for (const p of this.world.shops) if (p.kind === 'fan') add(p.n, 'shop', p.x, p.z, 0)
     if (this.world.home) add('Huzurlu Sokak No: 7 · Kaya Apartmanı', 'place', this.world.home.exitX, this.world.home.exitZ, 0)
     return out
@@ -2462,6 +2511,7 @@ export class Game {
     this.world.kerbCars.update(this.camera.position)
     this.world.grass.radius = this.inShop || this.inHome ? 0 : { low: 14, medium: 30, high: 42, ultra: 56 }[this.settings.quality]
     this.world.grass.update(this.camera.position)
+    this.world.kofteUpdate(dt, this.camera.position.x, this.camera.position.z, (x, y, z) => this.smoke.emit(x, y, z, (Math.random() - 0.5) * 0.25, 0.55 + Math.random() * 0.5, (Math.random() - 0.5) * 0.25, 0.16, 0.55, 2.2 + Math.random() * 1.6, 0.72, 0.71, 0.69, 0.2, 0.6, -0.15))
     updateLake(this.world.lake, this.world.hf, this.camera.position)
     this.world.parkUpdate(this.sky.night)
     this.world.lmUpdate(this.sky.night)
@@ -2493,6 +2543,7 @@ export class Game {
       cam.fov = Math.min(92, Math.max(baseFov, (2 * Math.atan(0.72 / cam.aspect) * 180) / Math.PI))
       cam.updateProjectionMatrix()
     }
+    this.lamps.update(this.camera.position)
     this.post.render(dt)
     if (cam.fov !== baseFov) {
       cam.fov = baseFov

@@ -1,10 +1,15 @@
 import * as THREE from 'three'
 import { lampOf } from './junctions'
 import type { NavGraph } from './roadnet'
-import { SPECS, type CarSpec } from './carmodel'
+import { carProxy, SPECS, type CarSpec } from './carmodel'
 import { Vehicle, type PhysicsCtx } from './vehicle'
 import { clamp, wrapAngle } from './util'
 import { populateCar } from './humans'
+import { carGloss } from '../graphics/carMaterials'
+
+/** beyond this many metres a car is five meshes instead of twenty */
+const FAR = 75
+let farMats: { glass: THREE.Material; rest: THREE.Material } | null = null
 
 const SPEED_LIMIT = [25, 17.5, 14.5, 11.5, 8.8, 5]
 const PAINTS = ['#e8e8e8', '#1d1f23', '#a8a9ad', '#7a1018', '#133c78', '#e9e5da', '#38573f', '#8c6a3c', '#c7c9cc', '#f2f2f2', '#4a1d5e', '#0f0f10']
@@ -28,6 +33,8 @@ const TRAFFIC_MIX: [string, number][] = [
   ['egea', 0.08],
 ]
 
+const lampGeo = new THREE.PlaneGeometry(0.3, 0.12)
+
 export interface AIKind {
   police: boolean
 }
@@ -44,8 +51,57 @@ export class AICar {
   wait = 0
   reverseT = 0
   cruise = 1
+  /** where it drives right now: metres right of the middle of the street */
+  off = 1.7
+  /** class of the street it is on */
+  cls = 4
+  /** waits for a lamp, for people or for a car with right of way: nobody overtakes a queue */
+  queued = false
+  passing = false
+  yielded = 0
   /** officers are out of the car: stay put */
   hold = false
+  private proxy: THREE.Group | null = null
+  private hid: THREE.Object3D[] = []
+  get isFar() {
+    return !!this.proxy?.visible
+  }
+  /** swap the full model for the simple one */
+  setFar(on: boolean) {
+    const g = this.v.group,
+      id = this.v.spec.id
+    if (on === !!this.proxy?.visible) return
+    if (!on) {
+      this.proxy!.visible = false
+      for (const o of this.hid) o.visible = true
+      this.hid = []
+      return
+    }
+    if (!this.proxy) {
+      farMats ??= {
+        glass: carGloss(new THREE.MeshStandardMaterial({ color: '#0b0f13', metalness: 0.55, roughness: 0.05 }), 'glass'),
+        rest: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.3 }),
+      }
+      const p = (this.proxy = new THREE.Group()),
+        s = this.v.spec,
+        q = carProxy(id)
+      const body = new THREE.Mesh(q.paint, this.v.model.paintMat)
+      body.castShadow = true
+      p.add(body, new THREE.Mesh(q.glass, farMats.glass), new THREE.Mesh(q.rest, farMats.rest))
+      for (const [mat, dir] of [[this.v.model.headMat, 1], [this.v.model.brakeMat, -1]] as const)
+        for (const sx of [-1, 1]) {
+          const m = new THREE.Mesh(lampGeo, mat)
+          m.position.set(sx * s.width * 0.37, 0.7, dir * (s.length / 2 - 0.05))
+          if (dir < 0) m.rotation.y = Math.PI
+          p.add(m)
+        }
+      p.visible = false
+      g.add(p)
+    }
+    this.hid = g.children.filter((o) => o !== this.proxy && o.visible)
+    for (const o of this.hid) o.visible = false
+    this.proxy.visible = true
+  }
   constructor(spec: CarSpec, police: boolean, public color?: string) {
     this.v = new Vehicle(spec, police ? 'police' : 'traffic', color)
     this.police = police
@@ -61,6 +117,7 @@ export class TrafficManager {
   group = new THREE.Group()
   count = 55
   private rnd = Math.random
+  private driver = new Map<Vehicle, AICar>()
   /** pedestrians who are crossing right now */
   walkers: { x: number; z: number }[] = []
 
@@ -144,6 +201,9 @@ export class TrafficManager {
       a.wreckTime = 0
       a.wait = 0
       a.hold = false
+      a.off = off
+      a.passing = a.queued = false
+      a.yielded = 0
       a.cruise = 0.85 + this.rnd() * 0.25
       if (v.model.dmg.dirty) v.model.dmg.repair()
       v.speedF = 0
@@ -208,6 +268,8 @@ export class TrafficManager {
     const others: Vehicle[] = [player, ...this.obstacles]
     for (const c of this.cars) if (c.v.group.visible) others.push(c.v)
     for (const c of this.police) others.push(c.v)
+    this.driver.clear()
+    for (const c of this.all()) this.driver.set(c.v, c)
 
     for (const a of this.all()) {
       const v = a.v
@@ -216,6 +278,7 @@ export class TrafficManager {
         continue
       }
       const dPlayer = Math.hypot(v.x - px, v.z - pz)
+      if (!a.police) a.setFar(dPlayer > (a.isFar ? FAR - 8 : FAR) && !v.model.dmg.dirty)
       if (v.hp <= 0 || v.dead) {
         v.controls = { throttle: 0, brake: 0.2, steer: 0, handbrake: 0 }
         a.wreckTime += h
@@ -310,9 +373,62 @@ export class TrafficManager {
         rem = l
       }
     }
-    // keep to the right-hand lane
-    tx += -segDirZ * a.offset
-    tz += segDirX * a.offset
+    // the street under the wheels
+    const from = a.path[a.pi - 1],
+      edge = g.adj[from]?.find((q) => q.to === a.path[a.pi])
+    const edgeC = edge ? edge.c : 4
+    const street = edge ? g.roads[edge.road] : null
+    const half = (street?.w ?? 7) / 2
+    a.cls = edgeC
+    a.queued = false
+    // keep to the right-hand lane; go round whatever stands in it once the other side is clear
+    let want = Math.min(a.offset, Math.max(1.1, half - 1.1))
+    {
+      const [bx, bz] = node(a.pi - 1),
+        [ex, ez] = node(a.pi)
+      const el = Math.hypot(ex - bx, ez - bz) || 1
+      const ux = (ex - bx) / el,
+        uz = (ez - bz) / el
+      const here = (v.x - bx) * ux + (v.z - bz) * uz
+      let block: Vehicle | null = null,
+        clear = true
+      const reach = 14 + Math.max(0, vF) * 1.2
+      for (const o of others) {
+        if (o === v) continue
+        const qx = o.x - bx,
+          qz = o.z - bz
+        const al = qx * ux + qz * uz - here
+        if (al < -9 || al > 60) continue
+        const side = qx * -uz + qz * ux
+        if (Math.abs(side) > half + 1) continue
+        const along = o.vx * ux + o.vz * uz
+        const d = this.driver.get(o)
+        const still = Math.abs(o.speedF) < 0.5 && !d?.queued && !(d && !d.hold && d.v.hp > 0 && d.passing)
+        // a slower car ahead can be overtaken where the street has two lanes one way
+        const slow = !!street && street.o !== 0 && half > 3 && !!d && !d.queued && along > 0.5 && along < vF - 1.5
+        const near = Math.abs(side - want) < (v.spec.width + o.spec.width) / 2 + 0.3
+        if (near && (still || slow) && al > -(v.spec.length + o.spec.length) / 2 - 1 && al < reach) block = o
+        else if (al > 0 && along < -0.5 && side < want - 0.8) clear = false
+        else if (Math.abs(al) < 9 && !near) clear = false
+      }
+      const room = half + (street && street.o === 0 ? 1 : -1)
+      if (block && (clear || a.passing) && room > 1.4) {
+        const side = (block.x - bx) * -uz + (block.z - bz) * ux
+        want = Math.max(-half + 1.1, side - (v.spec.width + block.spec.width) / 2 - 0.75)
+        a.passing = true
+      } else a.passing = false
+    }
+    // a siren behind: pull over to the kerb
+    let siren = false
+    for (const p of this.police) {
+      const rx = p.v.x - v.x,
+        rz = p.v.z - v.z
+      if (!p.hold && p.v.speedF > 6 && rx * rx + rz * rz < 2000 && rx * fx + rz * fz < 2) siren = true
+    }
+    if (siren && !a.passing) want = Math.max(want, half - 1.3)
+    a.off += clamp(want - a.off, -2.2 * h, 1.5 * h)
+    tx += -segDirZ * a.off
+    tz += segDirX * a.off
     const dx = tx - v.x,
       dz = tz - v.z
     const dl = Math.hypot(dx, dz) || 1
@@ -321,13 +437,9 @@ export class TrafficManager {
     const steer = clamp(Math.atan2(2 * v.spec.wheelbase * sinA, Math.max(3, dl)) / v.spec.steerMax, -1, 1)
 
     // speed targets
-    const edgeC = (() => {
-      const from = a.path[a.pi - 1],
-        to = a.path[a.pi]
-      const e = g.adj[from]?.find((q) => q.to === to)
-      return e ? e.c : 4
-    })()
     let target = SPEED_LIMIT[edgeC] * a.cruise
+    if (siren) target *= 0.45
+    if (a.passing) target = Math.min(target, 9)
     if (v.spec.kind === 'bus') target *= 0.8
     // corners ahead
     {
@@ -357,13 +469,50 @@ export class TrafficManager {
       for (let i = a.pi; i < a.path.length && far < 90; i++) {
         if (i > a.pi) far += Math.hypot(node(i)[0] - node(i - 1)[0], node(i)[1] - node(i - 1)[1])
         const arm = g.approach.get(a.path[i - 1] + '>' + a.path[i])
-        if (!arm || !arm.j.lights) continue
+        if (!arm) continue
+        if (!arm.j.lights) {
+          // no lamps: the bigger street goes first, among equals the car from the right
+          const gap = far - arm.hw - v.spec.length / 2 - 2.5
+          if (gap < -1 || gap > 6 + (vF * vF) / 5) {
+            if (gap > 0) break
+            continue
+          }
+          let give = false
+          for (const o of others) {
+            if (o === v) continue
+            const jx = arm.j.x - o.x,
+              jz = arm.j.z - o.z
+            const jd = Math.hypot(jx, jz)
+            if (jd > 26 || o.speedF < 1.5) continue
+            const ox = Math.sin(o.psi),
+              oz = Math.cos(o.psi)
+            if (jd > 6 && ox * jx + oz * jz < 0) continue
+            const cross = fx * oz - fz * ox
+            if (Math.abs(cross) < 0.6) continue
+            const c = this.driver.get(o)?.cls ?? (o.speedF > 9 ? 2 : 4)
+            const right = (o.x - v.x) * lx + (o.z - v.z) * lz < 0
+            if (c < edgeC || (c === edgeC && right)) give = true
+          }
+          if (give && a.yielded < 5) {
+            a.yielded += h
+            a.queued = true
+            target = Math.min(target, Math.max(0, gap * 0.6))
+          } else {
+            a.yielded = Math.max(0, a.yielded - h * 0.5)
+            // slow down enough to look
+            if (edgeC >= 3) target = Math.min(target, 6 + Math.max(0, gap) * 0.5)
+          }
+          break
+        }
         const lamp = lampOf(arm.j, arm.group, g.time)
         const gap = far - arm.stop - v.spec.length / 2 - 0.4
         if (lamp === 'G' || gap < -2.5) continue
         // on amber a car that can no longer stop comfortably drives on
         if (lamp === 'Y' && gap < (vF * vF) / 7) continue
-        if (gap < 6 + (vF * vF) / 6) target = Math.min(target, Math.max(0, gap * 0.6))
+        if (gap < 6 + (vF * vF) / 6) {
+          target = Math.min(target, Math.max(0, gap * 0.6))
+          a.queued = true
+        }
         break
       }
     }
@@ -375,6 +524,7 @@ export class TrafficManager {
       if (ahead < -1 || ahead > 5 + (vF * vF) / 5) continue
       if (Math.abs(rx * lx + rz * lz) > v.spec.width / 2 + (ahead < 9 ? 2.6 : 1.5)) continue
       target = Math.min(target, Math.max(0, (ahead - 2.2) * 0.7))
+      a.queued = true
     }
     // following distance
     let blocked = false
@@ -385,9 +535,13 @@ export class TrafficManager {
       const ahead = rx * fx + rz * fz
       if (ahead < 0.5 || ahead > 30 + vF * 1.2) continue
       const lat = Math.abs(rx * lx + rz * lz)
-      if (lat > (v.spec.width + o.spec.width) / 2 + 0.55) continue
+      if (lat > (v.spec.width + o.spec.width) / 2 + (a.passing ? 0.12 : 0.55)) continue
       const oSpeed = o.speedF * Math.cos(wrapAngle(o.psi - v.psi))
-      const gap = ahead - (v.spec.length + o.spec.length) / 2 - 2.5
+      const d = this.driver.get(o)
+      if (d?.queued && ahead < 14) a.queued = true
+      // keep room to steer out behind something that will not move
+      const stands = Math.abs(o.speedF) < 0.5 && !d?.queued
+      const gap = ahead - (v.spec.length + o.spec.length) / 2 - (stands && !a.passing ? 5.5 : a.passing ? 0.8 : 2.5)
       target = Math.min(target, Math.max(0, oSpeed + gap * 0.65))
       if (gap < 1) blocked = true
     }

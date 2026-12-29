@@ -4,9 +4,10 @@ import type { BuildingIndex, NavGraph, RoadIndex } from './roadnet'
 import type { Vehicle } from './vehicle'
 import type { Plaza } from './plazas'
 import { bodyMaterial } from '../graphics/bodyMaterials'
+import { Crowd, joints, restPose, solve, type PartName } from './people'
+import { BONE, BONES, SHOULDER, SHOULDER_F } from './skeleton'
 import { HAIR, JACKETS, PANTS, PART, SCARF, SHIRTS, SKIN } from './humans'
-import { simplify } from '../graphics/simplify'
-import { bodyPart, type SculptName } from './body'
+import { bodyPart } from './body'
 import type { NpcDef } from './shops'
 import { mayWalk, type Arm } from './junctions'
 import { WALK_UP, asphaltLift } from './roads'
@@ -87,6 +88,12 @@ export interface Ped {
   sockHex?: string // shorts and socks
   shoot?: number // seconds left of a kick
   cheer?: boolean
+  sit?: boolean
+  // the skeleton: place in the stride, how much of a run it is, arms on their way to the next pose
+  cyc?: number
+  runs?: number
+  armS?: Float32Array
+  armSet?: boolean
 }
 interface Leg {
   x: number
@@ -106,25 +113,21 @@ interface Way {
 
 const m4 = new THREE.Matrix4()
 const root = new THREE.Matrix4()
-const hip = new THREE.Matrix4()
-const knee = new THREE.Matrix4()
 const CAPS = ['#23262b', '#6d1429', '#2c3a4d', '#5d5a50']
-const chest = new THREE.Matrix4()
-const shoulder = new THREE.Matrix4()
-const elbow = new THREE.Matrix4()
-const part = new THREE.Matrix4()
 const q = new THREE.Quaternion()
 const e = new THREE.Euler()
 const sc = new THREE.Vector3()
 const pp = new THREE.Vector3()
-const one = new THREE.Vector3(1, 1, 1)
 const col = new THREE.Color()
+const mixC = new THREE.Color()
+const IRIS = ['#5a3218', '#4a2a14', '#6b4423', '#3a2212', '#6d5a2c', '#4c5f4a', '#5a3a1e']
 
 type Gun = 'bat' | 'pistol' | 'smg' | 'shotgun' | 'rpg'
-type Names = SculptName | `${SculptName}#` | `${SculptName}~` | Gun | 'kit' | 'kit#' | 'kitArm' | 'kitArm#'
-const BODY: [SculptName, number][] = [['kasket', 1], ['yelek', 1], ['kusak', 1], ['torso', 1], ['torsoF', 1], ['jacket', 1], ['pelvis', 1], ['head', 1], ['headF', 1], ['hair', 1], ['hairF', 1], ['hairLong', 1], ['scarf', 1], ['beard', 1], ['cap', 1], ['coat', 1], ['face', 1], ['upArm', 2], ['sleeve', 2], ['bareArm', 2], ['foreArm', 2], ['cuff', 2], ['hand', 1], ['handL', 1], ['fist', 1], ['fistL', 1], ['thigh', 2], ['shin', 2], ['shoe', 2]]
+type Names = Gun | 'kitArm' | 'kitArm#'
 /** sculpted full-detail bodies are drawn for at most this many people */
-const HI_MAX = 14
+const HI_MAX = 7
+/** metres within which the finest bodies are used */
+const NEAR = 9
 /** metres from the camera beyond which a person is drawn from a few hundred triangles */
 const FAR = 32
 
@@ -138,6 +141,7 @@ export class Pedestrians {
   hero: Ped
   private meshes = {} as Record<Names, THREE.InstancedMesh>
   private n = {} as Record<Names, number>
+  private people: Crowd
   private max = 200
   /** height of the paving above the terrain */
   lift: (x: number, z: number) => number = () => 0.18
@@ -160,8 +164,8 @@ export class Pedestrians {
     const cap = (name: Names, geo: THREE.BufferGeometry, n: number, m: THREE.Material) => {
       const im = new THREE.InstancedMesh(geo, m, n)
       im.frustumCulled = false
-      im.castShadow = !name.startsWith('face')
-      im.receiveShadow = !name.startsWith('face')
+      im.castShadow = true
+      im.receiveShadow = true
       im.count = 0
       this.group.add(im)
       this.meshes[name] = im
@@ -171,24 +175,10 @@ export class Pedestrians {
       m.userData.noOv = true // world-space micro noise would swim over a moving body
       return m
     }
-    const skinM = bodyMaterial('skin'),
-      cloth = bodyMaterial('knit'),
-      denim = bodyMaterial('denim'),
-      wool = bodyMaterial('coat'),
-      hairM = bodyMaterial('hair'),
-      eyes = std(0.12),
-      leather = bodyMaterial('leather')
-    const matOf = (n: SculptName) => (n === 'head' || n === 'headF' || n.startsWith('hand') || n.startsWith('fist') || n === 'foreArm' || n === 'bareArm' ? skinM : n === 'hair' || n === 'hairF' || n === 'hairLong' || n === 'beard' ? hairM : n === 'face' ? eyes : n === 'shoe' ? leather : n === 'thigh' || n === 'shin' || n === 'pelvis' ? denim : n === 'coat' || n === 'jacket' || n === 'kasket' || n === 'yelek' ? wool : cloth)
-    for (const [n, per] of BODY) {
-      cap(n, bodyPart(n, false), (this.max + 150) * per, matOf(n))
-      cap(`${n}#`, bodyPart(n, true), HI_MAX * per, matOf(n))
-      if (n !== 'face') cap(`${n}~`, simplify(bodyPart(n, false), n.startsWith('head') || n.startsWith('hand') || n.startsWith('fist') ? 0.035 : 0.05), (this.max + 150) * per, matOf(n))
-    }
+    this.people = new Crowd(this.group, this.max + 160, HI_MAX)
     for (const hi of [false, true]) {
-      const t = bodyPart('torso', hi),
-        a = bodyPart('sleeve', hi)
-      cap(hi ? 'kit#' : 'kit', t, hi ? HI_MAX : this.max + 150, bodyMaterial('knit', kitMaterial(t, 'body')))
-      cap(hi ? 'kitArm#' : 'kitArm', a, (hi ? HI_MAX : this.max + 150) * 2, bodyMaterial('knit', kitMaterial(t, 'sleeve', a)))
+      const a = bodyPart('sleeve', hi)
+      cap(hi ? 'kitArm#' : 'kitArm', a, (hi ? HI_MAX : this.max + 150) * 2, bodyMaterial('knit', kitMaterial(bodyPart('torso', true), 'sleeve', a)))
     }
     for (const g of GUNS) cap(g as Names, PART[g as Gun], this.max, std(g === 'bat' ? 0.7 : 0.38, g === 'bat' ? 0 : 0.6, false))
     const blank = () => this.blank()
@@ -219,6 +209,13 @@ export class Pedestrians {
       p.name = d.name
       p.role = d.role
       p.shopId = d.shopId
+      if (d.sit) {
+        p.sit = true
+        p.girth = 0.95 + (d.skin % 3) * 0.08
+        p.pants = (d.skin * 3 + d.hair) % PANTS.length
+        p.pantsHex = undefined
+      }
+      if (d.y !== undefined) p.y = d.y
       return p
     })
   }
@@ -822,12 +819,6 @@ export class Pedestrians {
     }
   }
 
-  private rot(x: number, y: number, z: number, rx: number, ry = 0, rz = 0, out = part) {
-    e.set(rx, ry, rz, 'YXZ')
-    q.setFromEuler(e)
-    return out.compose(pp.set(x, y, z), q, one)
-  }
-
   private put(name: Names, m: THREE.Matrix4, color: string) {
     const im = this.meshes[name]
     const i = this.n[name]++
@@ -842,161 +833,247 @@ export class Pedestrians {
   /** first-person view: the hero's own head is not drawn */
   hideHead = false
   private clock = 0
+  private bones = new Float32Array(BONES * 12)
+  private pose = restPose(false)
   private draw() {
     for (const k of Object.keys(this.meshes) as Names[]) this.n[k] = 0
-    let hiLeft = HI_MAX - 1
+    const crowd = this.people
+    crowd.begin()
     const list = [...this.peds.slice(0, Math.min(this.count, this.peds.length)), ...this.visNpcs, ...this.cops, ...this.guests, ...this.extras, this.hero]
+    // the nearest few get the finest bodies
+    const near = list
+      .filter((p) => p.active && !p.hero && (p.x - this.eye.x) ** 2 + (p.z - this.eye.z) ** 2 < NEAR * NEAR)
+      .sort((a, b) => (a.x - this.eye.x) ** 2 + (a.z - this.eye.z) ** 2 - (b.x - this.eye.x) ** 2 - (b.z - this.eye.z) ** 2)
+      .slice(0, HI_MAX - 1)
+    const dt = this.step
     for (const p of list) {
       if (!p.active) continue
-      const s = p.scale
-      const hi = p.hero || (hiLeft > 0 && (p.x - this.eye.x) ** 2 + (p.z - this.eye.z) ** 2 < 13 * 13)
-      if (hi && !p.hero) hiLeft--
       const ex = p.x - this.eye.x,
         ez = p.z - this.eye.z,
         ed = Math.hypot(ex, ez)
       // too small to see, or behind the camera and too far away for the shadow to reach into the picture
       if (!p.hero && (ed > 170 || (ed > 22 && ex * this.gaze.x + ez * this.gaze.z < -0.1 * ed))) continue
-      const far = !p.hero && ed > FAR
-      const put = (n: SculptName, m: THREE.Matrix4, c: string) => {
-        if (!far) this.put(hi ? `${n}#` : n, m, c)
-        else if (n !== 'face') this.put(`${n}~`, m, c)
-      }
-      const noHead = !!p.hero && this.hideHead
-      const dead = p.down >= 0
-      const fall = dead ? Math.min(1, p.down / 0.45) * 1.45 : 0
-      const sink = dead ? Math.min(1, p.down / 0.45) * 0.2 : 0
-      // the body needs a few steps to get going and to stop, and leans into a turn
-      const dt = this.step
-      p.gait = (p.gait ?? p.move) + (p.move - (p.gait ?? p.move)) * Math.min(1, dt * (p.move > (p.gait ?? 0) ? 7 : 9))
-      const turn = Math.atan2(Math.sin(p.yaw - (p.lastYaw ?? p.yaw)), Math.cos(p.yaw - (p.lastYaw ?? p.yaw)))
-      p.lastYaw = p.yaw
-      p.bank = (p.bank ?? 0) + (Math.max(-0.16, Math.min(0.16, dt > 0 ? (-turn / dt) * p.gait * 0.012 : 0)) - (p.bank ?? 0)) * Math.min(1, dt * 7)
-      const spd = p.gait
-      const run = !dead && spd > 3.2
-      const amp = dead ? 0 : Math.min(1, spd / 1.5) * (run ? 1.5 : 1)
-      const lean = dead ? 0 : (p.stagger ?? 0) > 0 ? -0.25 : run ? 0.22 : spd > 0.3 ? 0.04 : 0
-      e.set(-fall + lean, p.yaw, dead ? 0 : p.bank, 'YXZ')
-      q.setFromEuler(e)
-      pp.set(p.x, p.y - sink, p.z)
-      root.compose(pp, q, sc.set(s * p.fade, s * p.fade, s * p.fade))
-      const bob = amp > 0 ? Math.abs(Math.sin(p.phase)) * 0.025 * amp : 0
-      const sw = Math.sin(p.phase) * (p.coat ? 0.4 : 0.62) * amp
-      const shirt = p.shirtHex ?? SHIRTS[p.shirt]
-      const pants = p.pantsHex ?? PANTS[p.pants]
-      const coatCol = p.coat ? (p.shirtHex ?? SHIRTS[(p.shirt + 3) % SHIRTS.length]) : shirt
-
-      // torso, head, hair/scarf, coat: the chest turns against the hips, breathes, and the weight rests on one leg
-      const g = p.girth ?? 1
-      const seed = (p.skin * 1.7 + p.shirt * 0.9 + (p.npc ? p.x : 0)) % 6.28
-      const still = dead ? 0 : 1 - Math.min(1, spd / 0.4)
-      const breath = Math.sin(this.clock * 1.5 + seed) * 0.008 * (dead ? 0 : 1)
-      const sway = Math.sin(this.clock * 0.42 + seed) * 0.016 * still
-      const twist = -Math.sin(p.phase) * 0.13 * amp
-      chest.multiplyMatrices(root, this.rot(sway * 0.4, bob, 0, 0, twist, -sway * 0.5))
-      m4.multiplyMatrices(chest, part.makeScale((p.female ? 0.99 : 1.03) * g, 1, (p.female ? 0.97 : 1.03) * g * (1 + breath)))
-      const kit = p.coat ? undefined : kitId(p.kit)
-      if (kit !== undefined) this.put(hi ? 'kit#' : 'kit', m4, KIT_CODE[kit])
-      else put(p.female ? 'torsoF' : 'torso', m4, p.coat ? coatCol : shirt)
-      if (p.gakgos) {
-        put('yelek', m4, '#26272c')
-        put('kusak', m4, '#7a1622')
-      } else if (p.jacket && !p.coat) put('jacket', m4, p.jacket)
-      if (p.coat) put('coat', m4, coatCol)
-      // the hips sink on the side of the lifted leg and shift over the standing one
-      const hipK = Math.sin(p.phase) * amp
-      m4.multiplyMatrices(root, this.rot(-hipK * 0.014, bob, 0, 0, -twist * 0.6, hipK * (p.female ? 0.05 : 0.03)).scale(sc.set(g * (p.female ? 1.02 : 1.01), 1, g)))
-      put('pelvis', m4, pants)
-      // the head stays level and looks where the person is going
-      m4.multiplyMatrices(chest, this.rot(0, 0, 0, breath * 0.4, -twist * 0.8 + Math.sin(this.clock * 0.31 + seed * 2) * 0.16 * still * (p.hero ? 0.3 : 1), 0))
-      const skinC = p.skinHex ?? SKIN[p.skin]
-      if (!noHead) {
-      put(p.female ? 'headF' : 'head', m4, skinC)
-      put('face', m4, '#ffffff')
-      const hairC = p.hairHex ?? HAIR[p.hair]
-      const hs = p.hairStyle ?? 0
-      if (p.gakgos) {
-        put('hair', m4, hairC)
-        put('kasket', m4, '#3a3d42')
-      } else if (p.scarf >= 0) put('scarf', m4, SCARF[p.scarf])
-      else if (hs === 0) put('hair', m4, hairC)
-      else if (hs === 1 && p.female) put('hairF', m4, hairC)
-      else if (hs === 1) {
-        put('hair', m4, hairC)
-        put('hairLong', m4, hairC)
-      } else if (hs === 3) put('cap', m4, p.jacket ?? CAPS[p.pants % CAPS.length])
-      if (p.beard && p.scarf < 0) put('beard', m4, hairC)
-      }
-      for (const side of [-1, 1]) {
-        const ph = side * sw
-        // legs: thigh swings, knee bends when the leg lifts
-        hip.multiplyMatrices(root, this.rot(side * 0.1, 0.93 + bob, 0, side < 0 && p.shoot ? -1.25 * Math.sin((p.shoot / 0.35) * Math.PI) : ph * (dead ? 0 : 1)))
-        put('thigh', hip, pants)
-        const bend = dead ? 0.2 : Math.max(0, -Math.sin(p.phase * 1 + (side > 0 ? 0 : Math.PI) + 0.6)) * 0.95 * amp
-        knee.multiplyMatrices(hip, this.rot(0, -0.4, 0, bend))
-        put('shin', knee, p.sockHex ?? pants)
-        // the foot lands on the heel, rolls flat and pushes off with the toes
-        const roll = dead ? 0.5 : (Math.max(0, -Math.sin(p.phase + (side > 0 ? 0 : Math.PI) + 1.9)) * 0.55 - Math.max(0, Math.cos(p.phase + (side > 0 ? 0 : Math.PI) + 2.6)) * 0.28) * amp
-        m4.multiplyMatrices(knee, this.rot(0, -0.44, 0, roll))
-        put('shoe', m4, p.shoeHex ?? '#1c1b1b')
-        // arms swing against the legs; elbow bends a little more when running
-        const aw = -ph * 0.85
-        let ax = aw,
-          ay = 0,
-          az = side * 0.06,
-          bendA = (run ? -1.2 : -0.25 - 0.3 * amp) * (aw > 0 ? 1 : 0.7)
-        if (!dead && p.aim !== undefined && (side < 0 || p.aim2 || p.gun === 'pistol')) {
-          // weapon levelled at the crosshair; the left hand supports it
-          ax = -Math.PI / 2 + p.aim - lean
-          ay = side < 0 ? 0.12 : -0.5
-          az = 0
-          bendA = side < 0 ? 0 : -0.12
-        } else if (!dead && p.punch !== undefined) {
-          const k = Math.sin(Math.min(1, p.punch / 0.36) * Math.PI)
-          if (side === (p.punchArm ?? -1)) {
-            ax = p.gun === 'bat' ? -2.7 + 2.0 * Math.min(1, p.punch / 0.2) : -0.6 - 1.0 * k
-            ay = p.gun === 'bat' ? -0.7 + 1.5 * Math.min(1, p.punch / 0.2) : side * -0.25 * k
-            bendA = p.gun === 'bat' ? -0.3 : -1.9 * (1 - k)
-          } else {
-            ax = -0.7
-            bendA = -1.9
-          }
-        } else if (p.cheer) {
-          ax = -2.75 + 0.2 * Math.sin(p.phase * 2)
-          bendA = -0.2
-        } else if (!dead && p.mode === 'fight') {
-          ax = -0.75
-          bendA = -1.9
-        } else if (!dead && p.mode === 'flee' && (p.stagger ?? 0) <= 0 && p.female) {
-          ax = -2.5 + 0.25 * Math.sin(p.phase * 2)
-          bendA = -0.5
-        } else if (p.gun && side < 0 && p.gun !== 'pistol' && !dead) {
-          ax = -0.35 + aw * 0.3
-          bendA = -0.9
-        }
-        az = az === 0 ? 0 : side * (0.075 + (g - 1) * 0.25)
-        shoulder.multiplyMatrices(chest, this.rot(side * (p.female ? 0.166 : 0.192) * (0.5 + 0.5 * g), 1.375, 0, ax, ay, az))
-        const outer = p.coat ? coatCol : p.gakgos ? undefined : p.jacket
-        const sh = shoulder
-        if (outer || p.sleeves) put('upArm', sh, outer ?? shirt)
-        else {
-          put('bareArm', sh, skinC)
-          if (kit !== undefined) this.put(hi ? 'kitArm#' : 'kitArm', sh, side > 0 ? KIT_CODE[kit] : kit ? '#ff00ff' : '#0000ff')
-          else put('sleeve', sh, shirt)
-        }
-        const el = elbow.multiplyMatrices(sh, this.rot(0, -0.31, 0, bendA))
-        put(outer || p.sleeves ? 'cuff' : 'foreArm', el, outer ?? (p.sleeves ? shirt : skinC))
-        // hands: palms turn in towards the body; closed when striking or holding something
-        const grip = p.punch !== undefined || p.mode === 'fight' || (p.gun && side < 0) || (p.aim !== undefined && (p.aim2 || p.gun === 'pistol'))
-        put(side < 0 ? (grip ? 'fist' : 'hand') : grip ? 'fistL' : 'handL', el, skinC)
-        if (p.gun && side < 0 && !dead) this.put(p.gun, el, GUN_COL[p.gun])
-      }
+      const lv = p.hero ? (ed < 14 ? 0 : 1) : ed > FAR ? 2 : near.includes(p) ? 0 : 1
+      this.drawOne(p, lv, dt)
     }
+    crowd.end()
     for (const k of Object.keys(this.meshes) as Names[]) {
       const im = this.meshes[k]
       im.count = this.n[k]
+      im.visible = im.count > 0
+      if (!im.count) continue
       im.instanceMatrix.needsUpdate = true
       if (im.instanceColor) im.instanceColor.needsUpdate = true
     }
   }
+
+  private drawOne(p: Ped, lv: number, dt: number) {
+    const s = p.scale
+    const down = p.down >= 0
+    // the body needs a few steps to get going and to stop, and leans into a turn
+    p.gait = (p.gait ?? p.move) + (p.move - (p.gait ?? p.move)) * Math.min(1, dt * (p.move > (p.gait ?? 0) ? 7 : 9))
+    const turn = Math.atan2(Math.sin(p.yaw - (p.lastYaw ?? p.yaw)), Math.cos(p.yaw - (p.lastYaw ?? p.yaw)))
+    p.lastYaw = p.yaw
+    const spin = dt > 0 ? turn / dt : 0
+    p.bank = (p.bank ?? 0) + (Math.max(-0.16, Math.min(0.16, -spin * p.gait * 0.012)) - (p.bank ?? 0)) * Math.min(1, dt * 7)
+    const spd = down ? 0 : p.gait
+    const o = this.pose
+    o.fem = p.female
+    const kit = p.coat ? undefined : kitId(p.kit)
+    const jacket = p.jacket && !p.coat && !p.gakgos ? p.jacket : undefined
+    // some clothes are cut for the broader shoulders
+    const F = p.female && kit === undefined && !jacket && !p.gakgos
+    o.shoulder = F || p.coat ? SHOULDER_F : SHOULDER
+    o.girth = p.girth ?? 1
+    // shuffling on the spot while turning
+    o.walk = Math.min(1, spd / 0.9 + Math.min(0.35, Math.abs(spin) * 0.1) * (down ? 0 : 1))
+    const wantRun = Math.max(0, Math.min(1, (spd - 2.1) / 1.1))
+    p.runs = (p.runs ?? wantRun) + (wantRun - (p.runs ?? wantRun)) * Math.min(1, dt * 6)
+    o.run = p.runs
+    // the stride grows with the speed; the feet stay where they land
+    const stride = Math.min(0.62 + 0.62 * spd, 1.2 + 0.42 * spd) * s * (p.coat ? 0.9 : 1)
+    p.cyc = ((p.cyc ?? p.phase / 6.283) + dt * (spd > 0.05 ? spd / stride : Math.min(1, Math.abs(spin) * 0.3))) % 1
+    o.cyc = p.cyc
+    o.short = p.coat
+    const seed = (p.skin * 1.7 + p.shirt * 0.9 + p.pants * 2.3 + (p.npc ? p.x : 0)) % 6.28
+    const t = this.clock
+    const still = down ? 0 : 1 - o.walk
+    const talk = !down && (p.talk ?? 0) > 0
+    o.breath = down && p.dead ? 0 : Math.sin(t * (1.5 + o.run * 2.5) + seed) * 0.012 * (1 + o.run)
+    // the weight goes from one leg to the other every few seconds
+    o.sway = Math.max(-1, Math.min(1, Math.sin(t * 0.23 + seed) * 3.2)) * still
+    o.twist = Math.sin(t * 0.19 + seed * 3) * 0.05 * still
+    const look = Math.sin(t * 0.37 + seed * 2) + Math.sin(t * 0.83 + seed * 5) * 0.5
+    o.headY = (Math.abs(look) < 0.55 ? 0 : look * 0.28) * (p.hero ? 0.25 : 1) * (0.35 + 0.65 * still) + Math.max(-0.35, Math.min(0.35, spin * 0.06))
+    o.headX = 0.02 + Math.sin(t * 0.29 + seed) * 0.05 * still
+    if (talk) {
+      o.headY *= 0.2
+      o.headX = 0.03 + Math.sin(t * 3.1) * 0.035
+    }
+    const bl = (t * 0.31 + seed) % 1
+    o.blink = down && p.dead ? 0.85 : bl < 0.045 ? Math.sin((bl / 0.045) * Math.PI) : 0
+    o.jaw = talk ? Math.max(0, Math.sin(t * 15 + seed) * 0.6 + Math.sin(t * 9.3) * 0.5) : p.cheer ? 0.8 : p.mode === 'flee' ? 0.5 : 0
+    o.kick = p.shoot ? p.shoot / 0.35 : undefined
+    o.sit = p.sit
+    o.far = lv === 2
+    const fall = down ? Math.min(1, p.down / 0.55) : 0
+    o.limp = fall * fall
+    // ---- arms ----
+    const c2 = o.cyc * Math.PI * 2
+    const grip = p.punch !== undefined || p.mode === 'fight'
+    o.curl = grip || p.gun ? 1 : 0.14 + 0.3 * o.run
+    o.curlL = grip || (p.aim !== undefined && (p.aim2 || p.gun === 'pistol')) ? 1 : 0.14 + 0.3 * o.run
+    const idle = Math.floor(seed * 7) % 5
+    let fast = 9
+    if (!p.armS) p.armS = new Float32Array(8)
+    for (const i of [0, 1]) {
+      const side = i ? 1 : -1
+      const swing = (i ? -1 : 1) * Math.cos(c2 + 0.25) * o.walk
+      let ax = swing * (0.36 + 0.3 * o.run) + 0.06 * o.walk + 0.02,
+        ay = 0,
+        az = side * (0.085 + (o.girth - 1) * 0.3 + o.run * 0.06 + (jacket || p.coat ? 0.03 : 0)),
+        bend = -(0.16 + 0.16 * o.walk + Math.max(0, -swing) * 0.32) * (1 - o.run) - o.run * (1.45 - swing * 0.28)
+      if (still > 0.6 && !talk && !p.hero && !p.gun && !p.sit) {
+        if (idle === 1) {
+          // hands joined behind the back
+          ax = 0.42
+          ay = side * 0.2
+          az = side * 0.1
+          bend = -0.62
+          ay = side * 1.25
+          ax = 0.5
+        } else if (idle === 2 && i === 0) {
+          // one hand on the hip
+          ax = 0.42
+          az = -0.72
+          ay = -0.55
+          bend = -1.75
+        } else if (idle === 3) {
+          // hands folded in front
+          ax = -0.32
+          ay = side * -0.62
+          bend = -0.82
+        }
+      }
+      if (talk) {
+        // hands speak too
+        const g = Math.sin(t * 2.3 + i * 1.9 + seed) * 0.5 + 0.5
+        ax = -0.25 - 0.4 * g
+        ay = side * (0.05 - 0.35 * g)
+        bend = -0.9 - 0.7 * g * (i ? 0.6 : 1)
+      }
+      if (p.sit) {
+        ax = -0.55
+        ay = side * -0.2
+        bend = -0.95
+      }
+      if (down) {
+        ax = -0.5 * fall
+        az = side * (0.2 + 1.0 * fall)
+        bend = -0.5 * fall
+        fast = 12
+      } else if (p.aim !== undefined && (i === 0 || p.aim2 || p.gun === 'pistol')) {
+        // weapon levelled at the crosshair; the left hand supports it
+        ax = -Math.PI / 2 + p.aim
+        ay = i === 0 ? 0.12 : -0.5
+        az = 0
+        bend = i === 0 ? 0 : -0.12
+        fast = 18
+      } else if (p.punch !== undefined) {
+        const k = Math.sin(Math.min(1, p.punch / 0.36) * Math.PI)
+        fast = 40
+        if (side === (p.punchArm ?? -1)) {
+          const b = Math.min(1, p.punch / 0.2)
+          ax = p.gun === 'bat' ? -2.7 + 2.0 * b : -0.6 - 1.0 * k
+          ay = p.gun === 'bat' ? -0.7 + 1.5 * b : side * -0.25 * k
+          az = 0
+          bend = p.gun === 'bat' ? -0.3 : -1.9 * (1 - k)
+          o.twist += -side * 0.5 * k
+        } else {
+          ax = -0.7
+          bend = -1.9
+        }
+      } else if (p.cheer) {
+        ax = -2.75 + 0.2 * Math.sin(p.phase * 2)
+        bend = -0.2
+      } else if (p.mode === 'fight') {
+        ax = -0.75
+        ay = side * -0.25
+        bend = -1.9 + Math.sin(t * 5 + i) * 0.08
+      } else if (p.mode === 'flee' && (p.stagger ?? 0) <= 0 && p.female) {
+        ax = -2.4 + 0.25 * Math.sin(c2 * 2)
+        bend = -0.7
+      } else if (p.gun && i === 0 && p.gun !== 'pistol') {
+        ax = -0.35 + ax * 0.3
+        bend = -0.9
+      }
+      // every movement flows out of the one before
+      const m = p.armS,
+        k = p.armSet ? Math.min(1, dt * (o.walk > 0.5 && !p.mode ? 22 : fast)) : 1
+      m[i * 4] += (ax - m[i * 4]) * k
+      m[i * 4 + 1] += (ay - m[i * 4 + 1]) * k
+      m[i * 4 + 2] += (az - m[i * 4 + 2]) * k
+      m[i * 4 + 3] += (bend - m[i * 4 + 3]) * k
+      const a = o.arms[i]
+      a.x = m[i * 4]
+      a.y = m[i * 4 + 1]
+      a.z = m[i * 4 + 2]
+      a.bend = m[i * 4 + 3]
+    }
+    p.armSet = true
+    solve(o, this.bones)
+    const row = this.people.pose(this.bones)
+    if (row < 0) return
+    // falling: over the heels, then flat on the ground
+    const tilt = down ? -(1 - (1 - fall) ** 2) * 1.5 : (p.stagger ?? 0) > 0 ? -0.22 : 0
+    e.set(tilt, p.yaw, down ? 0 : p.bank, 'YXZ')
+    q.setFromEuler(e)
+    pp.set(p.x, p.y - 0.012 + fall * 0.1 * s, p.z)
+    root.compose(pp, q, sc.setScalar(s * p.fade))
+
+    // ---- clothes ----
+    const put = (n: PartName, hex: string, mix?: THREE.Color, w = 0) => this.people.put(n, lv, root, row, col.set(hex), mix, w)
+    const shirt = p.shirtHex ?? SHIRTS[p.shirt]
+    const pants = p.pantsHex ?? PANTS[p.pants]
+    const skinC = p.skinHex ?? SKIN[p.skin]
+    const pick = (p.shirt * 5 + p.pants * 3 + p.skin) % 6
+    const long = p.sleeves || !!p.gakgos
+    if (p.coat) put('coat', p.shirtHex ?? SHIRTS[(p.shirt + 3) % SHIRTS.length])
+    else if (kit !== undefined) put('kitM', KIT_CODE[kit])
+    else if (jacket) put('kitT', shirt)
+    else put(long ? (F ? 'topF' : 'topM') : F ? 'teeF' : 'teeM', shirt)
+    if (jacket) put('jacket', jacket)
+    if (p.gakgos) {
+      put('yelek', '#26272c')
+      put('kusak', '#7a1622')
+    }
+    put(p.female ? 'pantsF' : 'pantsM', pants, p.sockHex ? mixC.set(p.sockHex) : undefined, p.sockHex ? 1 : 0)
+    put('shoes', p.shoeHex ?? '#1c1b1b')
+    const bare = !p.coat && !jacket && !long
+    put(bare || kit !== undefined ? (F ? 'armsF' : 'armsM') : F || p.coat ? 'handsF' : 'handsM', skinC)
+    if (!(p.hero && this.hideHead)) {
+      const old = !p.female && (p.gakgos || pick === 4)
+      const grey = old && !p.hairHex
+      const hairC = grey ? '#8f857a' : (p.hairHex ?? HAIR[p.hair])
+      const hs = p.hairStyle ?? 0
+      const face: PartName = p.female ? (pick % 2 ? 'headG' : 'headF') : p.hero ? 'headA' : old ? 'headC' : pick % 2 ? 'headB' : 'headA'
+      put(face, skinC, mixC.set(hairC), p.female ? (p.scarf >= 0 ? -2 : -1) : p.beard ? 0.9 : 0.25 + 0.12 * pick)
+      if (lv < 2) put('eyes', IRIS[(p.skin * 3 + p.hair + p.shirt) % IRIS.length])
+      if (p.gakgos) {
+        put('hairC', hairC)
+        put('kasket', '#3a3d42')
+      } else if (p.scarf >= 0) put('scarf', SCARF[p.scarf])
+      else if (hs === 0) put(p.female ? 'hairT' : p.hero ? 'hairA' : old ? 'hairC' : (['hairA', 'hairB', 'hairC'] as const)[pick % 3], hairC)
+      else if (hs === 1) put(p.female ? (pick === 3 ? 'hairT' : 'hairL') : 'hairB', hairC)
+      else if (hs === 3) {
+        put('hairC', hairC)
+        put('cap', p.jacket ?? CAPS[p.pants % CAPS.length])
+      }
+      if (p.beard && p.scarf < 0) put('beard', hairC)
+    }
+    // ---- what hangs on a single bone: shirt sleeves of the club, weapons ----
+    if (lv < 2 && kit !== undefined)
+      for (const i of [0, 1]) this.put(lv ? 'kitArm' : 'kitArm#', m4.multiplyMatrices(root, joints[BONE.arm + i]), i ? KIT_CODE[kit] : kit ? '#ff00ff' : '#0000ff')
+    if (p.gun && !down) this.put(p.gun, m4.multiplyMatrices(root, joints[BONE.fore]), GUN_COL[p.gun])
+  }
 }
-// reload

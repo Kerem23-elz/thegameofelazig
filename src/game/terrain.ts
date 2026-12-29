@@ -100,8 +100,16 @@ function paintGround(world: WorldData, rect: Rect, CW: number, fine: boolean): G
   }
   ctx.strokeStyle = AREA_COLORS.river
   ctx.lineCap = 'round'
+  // the big rivers lie between banks of shingle
+  ctx.strokeStyle = '#8d8875'
+  for (const a of areas) if (a.t === 'river' && a.w) {
+    ctx.lineWidth = (a.w * 1.2 + 16) * sx
+    poly(a.p, false)
+    ctx.stroke()
+  }
+  ctx.strokeStyle = AREA_COLORS.river
   ctx.lineWidth = Math.max(2, 7 * sx)
-  for (const a of areas) if (a.t === 'river') {
+  for (const a of areas) if (a.t === 'river' && !a.w) {
     poly(a.p, false)
     ctx.stroke()
   }
@@ -267,6 +275,7 @@ export function buildTerrain(world: WorldData, hf: Heightfield): THREE.Group {
     if (reg) return reg.cell
     const s = hf.lakeDist(mx, mz),
       r = Math.hypot(nx, nz) / 2
+    if (hf.rivers && hf.rivers.near(mx, mz).d > -r - 60) return 10
     return s > -r * 1.4 - 130 && s < r * 1.4 + 60 ? 10 : 50
   }
   for (let tz = 0; tz < tilesZ; tz++)

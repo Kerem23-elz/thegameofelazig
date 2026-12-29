@@ -451,3 +451,5 @@ export function bodyPart(n: SculptName, hi: boolean): THREE.BufferGeometry {
   }
   return g
 }
+/** the raw shapes, for scripts/people: the skinned bodies are sculpted from them ahead of time */
+export const RAW = { torso, torsoF, jacket, yelek, kusak, coat, pelvis, upArm, sleeve, bareArm, foreArm, cuff, handOf, thigh, shin, shoe, scarf, kasket, cap, topTint, jacketTint, yelekTint, kusakTint, coatTint, clothTint, kasketTint, shoeTint }
