@@ -119,6 +119,9 @@ function hipRoof(c: Collector, m: THREE.Material, W: number, L: number, y: numbe
   c.add(g, m, new THREE.Matrix4())
 }
 
+/** the open window on the third floor (the ground floor not counted), where Suna babaanne and Mehmet dede wait for their grandchild */
+export const KIN = { f: 3, x: 3.6, w: 2.55, floor: 1.55 + 3 * 3.0 }
+
 /**
  * Kaya Apartmanı (Huzurlu Sokak No: 7), the player's home. Eight storeys over a terracotta basement; off-white plaster, brown timber windows in terracotta
  * reveals, stepped corner blocks, and a half-round glass stair tower with an arched head under a wide terracotta eave.
@@ -189,6 +192,26 @@ export function huzurlu7(k: Ctx) {
   }
   const S = make(0.92, false),
     B = make(2.55, true)
+  // the same opening with both sashes swung into the room
+  const open = (() => {
+    const q = new Collector()
+    const a = -KIN.w / 2,
+      b = KIN.w / 2
+    const reveal: [number, number, number, number][] = [[a - 0.005, a + 0.02, 0, WH], [b - 0.02, b + 0.005, 0, WH], [a, b, WH - 0.02, WH + 0.005], [a, b, -0.005, 0.02]]
+    for (const [x0, x1, y0, y1] of reveal) block(q, terraDeep, x0, x1, y0, y1, -DEEP, 0.012)
+    block(q, sillM, a - 0.12, b + 0.12, -0.075, 0, -0.02, 0.13)
+    block(q, sillM, a - 0.12, b + 0.12, -0.1, -0.075, 0.09, 0.13)
+    const frame: [number, number, number, number][] = [[a + 0.02, a + 0.09, 0.02, WH - 0.02], [b - 0.09, b - 0.02, 0.02, WH - 0.02], [a, b, WH - 0.09, WH - 0.02], [a, b, 0.0, 0.05]]
+    for (const [x0, x1, y0, y1] of frame) block(q, timber, x0, x1, y0, y1, -DEEP, -DEEP + 0.085)
+    const glassy = new THREE.MeshStandardMaterial({ color: '#b9cbd6', roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false })
+    for (const s of [-1, 1]) {
+      const m = new THREE.Matrix4().makeRotationY(-s * 1.35).setPosition(s * (KIN.w / 2 - 0.09), 0, -DEEP)
+      const L0 = s > 0 ? -0.62 : 0
+      for (const [x0, x1, y0, y1] of [[0, 0.06, 0.07, WH - 0.1], [0.56, 0.62, 0.07, WH - 0.1], [0, 0.62, 0.07, 0.13], [0, 0.62, WH - 0.16, WH - 0.1]] as const) block(q, timber, L0 + x0, L0 + x1, y0, y1, -0.045, 0, m)
+      q.add(new THREE.PlaneGeometry(0.5, WH - 0.28).translate(L0 + 0.31, WH / 2, -0.02), glassy, m)
+    }
+    return q
+  })()
   type Win = ReturnType<typeof make>
   const put = (win: Win, x: number, y: number, at: THREE.Matrix4) => {
     const m = at.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, 0))
@@ -225,12 +248,83 @@ export function huzurlu7(k: Ctx) {
       for (const [win, x] of cols) {
         const y = BASE + f * FL + SILL
         holes.push([x - win.w / 2, x + win.w / 2, y, y + WH])
-        put(win, x, y, m)
+        if (m === FRONT && f === KIN.f && Math.abs(x - W / 2 - KIN.x) < 0.1) {
+          for (const [mat, l] of open.buckets) for (const g of l) c.add(g, mat, m.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, 0)))
+        } else put(win, x, y, m)
       }
     wall(c, plaster, w, BASE, TOP, holes, m)
   }
   // rooms behind the panes stay dark
-  block(c, plain('#101214', 1), -W / 2 + 0.4, W / 2 - 0.4, BASE, TOP, -F + 0.4, F - 0.4)
+  {
+    const dark = plain('#101214', 1)
+    const x0 = KIN.x - 2,
+      x1 = KIN.x + 2,
+      y0 = KIN.floor,
+      y1 = y0 + 2.75,
+      zf = F - 0.26,
+      zb = F - 3.4
+    block(c, dark, -W / 2 + 0.4, W / 2 - 0.4, BASE, TOP, -F + 0.4, zb - 0.1)
+    block(c, dark, -W / 2 + 0.4, x0 - 0.1, BASE, TOP, zb - 0.1, F - 0.4)
+    block(c, dark, x1 + 0.1, W / 2 - 0.4, BASE, TOP, zb - 0.1, F - 0.4)
+    block(c, dark, x0 - 0.1, x1 + 0.1, BASE, y0 - 0.1, zb - 0.1, F - 0.4)
+    block(c, dark, x0 - 0.1, x1 + 0.1, y1 + 0.1, TOP, zb - 0.1, F - 0.4)
+    // the living room of the grandparents: warm walls, a lamp, lace curtains, pictures and flowers on the sill
+    // one material for all of it: every colour is a texel of a small palette
+    const HEX = ['#d8c39a', '#7c2f2a', '#5d7f8f', '#6f8a58', '#8a5a4a', '#f3efe6', '#b98d3c', '#fff1cf', '#c8283a', '#4d7a3a', '#a9532f']
+    const cv = document.createElement('canvas')
+    cv.width = HEX.length
+    cv.height = 1
+    const px2 = cv.getContext('2d')!
+    HEX.forEach((h, i) => {
+      px2.fillStyle = h
+      px2.fillRect(i, 0, 1, 1)
+    })
+    const pal = new THREE.CanvasTexture(cv)
+    pal.colorSpace = THREE.SRGBColorSpace
+    pal.magFilter = pal.minFilter = THREE.NearestFilter
+    pal.generateMipmaps = false
+    const roomM = new THREE.MeshStandardMaterial({ map: pal, emissiveMap: pal, emissive: '#8a8a8a', emissiveIntensity: 0, roughness: 0.9 })
+    roomM.userData.noOv = true
+    nightMats.push(roomM)
+    const bits: THREE.BufferGeometry[] = []
+    const add = (g: THREE.BufferGeometry, hex: string, x = 0, y = 0, z = 0) => {
+      const uv = g.attributes.uv
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, (HEX.indexOf(hex) + 0.5) / HEX.length, 0.5)
+      bits.push(g.translate(x, y, z))
+    }
+    const slab = (hex: string, a0: number, a1: number, b0: number, b1: number, c0: number, c1: number) => add(new THREE.BoxGeometry(a1 - a0, b1 - b0, c1 - c0), hex, (a0 + a1) / 2, (b0 + b1) / 2, (c0 + c1) / 2)
+    const paper = '#d8c39a'
+    slab(paper, x0, x1, y0, y1, zb - 0.1, zb)
+    slab(paper, x0 - 0.1, x0, y0, y1, zb, zf)
+    slab(paper, x1, x1 + 0.1, y0, y1, zb, zf)
+    // seen from the street the ceiling is all there is of the room: it keeps some light by day as well
+    const ceiling = new THREE.MeshStandardMaterial({ color: '#efe8da', roughness: 0.95, emissive: '#cbb893', emissiveIntensity: 0.42 })
+    ceiling.userData.noOv = true
+    block(c, ceiling, x0, x1, y1, y1 + 0.1, zb, zf)
+    slab('#7c2f2a', x0, x1, y0 - 0.1, y0, zb, zf)
+    const gold = '#b98d3c'
+    for (const [px, pw, hex] of [[-1.05, 0.62, '#5d7f8f'], [0.15, 0.9, '#6f8a58'], [1.2, 0.5, '#8a5a4a']] as const) {
+      slab(gold, KIN.x + px - pw / 2 - 0.04, KIN.x + px + pw / 2 + 0.04, y0 + 1.75, y0 + 2.35, zb, zb + 0.03)
+      slab(hex, KIN.x + px - pw / 2, KIN.x + px + pw / 2, y0 + 1.79, y0 + 2.31, zb + 0.03, zb + 0.035)
+    }
+    add(new THREE.CylinderGeometry(0.12, 0.26, 0.2, 18, 1, true), '#fff1cf', KIN.x, y1 - 0.42, F - 1.8)
+    slab(gold, KIN.x - 0.01, KIN.x + 0.01, y1 - 0.34, y1, F - 1.81, F - 1.79)
+    // curtains drawn to both sides
+    for (const s of [-1, 1])
+      for (let i = 0; i < 6; i++) add(new THREE.CylinderGeometry(0.035, 0.045, 1.75, 8), '#f3efe6', KIN.x + s * (1.36 - i * 0.055), y0 + 1.6, F - 0.95 - (i % 2) * 0.035)
+    // geraniums, one pot in each corner of the sill
+    for (const s of [-1, 1]) {
+      const px = KIN.x + s * 1.12,
+        py = y0 + SILL
+      add(new THREE.CylinderGeometry(0.075, 0.055, 0.12, 12), '#a9532f', px, py + 0.06, F + 0.03)
+      for (let i = 0; i < 9; i++) {
+        const a = i * 2.4,
+          r = 0.03 + (i % 3) * 0.028
+        add(new THREE.SphereGeometry(i % 2 ? 0.035 : 0.045, 7, 5), i % 2 ? '#c8283a' : '#4d7a3a', px + Math.cos(a) * r, py + 0.16 + (i % 2) * 0.05 + (i % 3) * 0.015, F + 0.03 + Math.sin(a) * r)
+      }
+    }
+    c.add(mergeGeometries(bits)!, roomM, new THREE.Matrix4())
+  }
 
   // ---- basement: terracotta plaster, string course, left door, right grille of the depot
   block(c, terra, -W / 2 - 0.02, W / 2 + 0.02, -0.6, BASE - 0.1, -F - 0.02, F + 0.02)

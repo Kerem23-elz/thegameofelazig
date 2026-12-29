@@ -364,6 +364,11 @@ export class BuildingIndex {
     }
     return best
   }
+  /** a trunk (solid with tag -2) within r metres: its crown would be in the way */
+  treeNear(x: number, z: number, r: number): boolean {
+    for (const id of this.grid.query(x - r, z - r, x + r, z + r)) if (this.edgeBuilding[id] === -2 && Math.hypot(this.edges[id * 4] - x, this.edges[id * 4 + 1] - z) < r) return true
+    return false
+  }
   insideAny(x: number, z: number, margin = 0): boolean {
     for (const bi of this.pgrid.query(x - margin, z - margin, x + margin, z + margin)) {
       if (pointInPoly(this.buildings[bi].p, x, z)) return true

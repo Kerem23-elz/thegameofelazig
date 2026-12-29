@@ -22,6 +22,8 @@ export interface LMTarget {
   hide?: number[]
   /** nature landmarks: height of the hand-shaped ground pad they stand on */
   base?: number
+  /** height the finished model stands at */
+  y?: number
 }
 
 /** archetypes that keep the older, dedicated builders (mall signage, stadium) */
@@ -1123,6 +1125,7 @@ export function buildLandmarkModels(targets: LMTarget[], hf: Heightfield): LMRes
     c.build(g)
     g.position.set(t.cx, t.base !== undefined ? y0 : y0 - 0.15, t.cz)
     g.rotation.y = -t.ang
+    t.y = g.position.y
     into.add(g)
     }
     if (eager) raise(group)
