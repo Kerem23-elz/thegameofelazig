@@ -11,7 +11,7 @@ export interface Footballer {
   hz: number
   kick: number
 }
-export type MatchEvent = { type: 'goal' | 'save' | 'half' | 'end' | 'shot' | 'whistle'; team?: 0 | 1; by?: number; minute: number }
+export type MatchEvent = { type: 'goal' | 'save' | 'half' | 'end' | 'shot' | 'miss' | 'whistle'; team?: 0 | 1; by?: number; minute: number }
 
 const HX = 34,
   HZ = 52.5
@@ -207,7 +207,7 @@ export class Football {
             return
           }
           this.say('save', def)
-        }
+        } else if (Math.abs(x) < 9 && P[this.last]?.team === 1 - def) this.say('miss', def ? 0 : 1)
         // goal kick, or the save falls into the keeper's arms
         b.z = side * (HZ - 2)
         b.x = gk.x = Math.max(-5, Math.min(5, x))
