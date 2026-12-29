@@ -198,7 +198,12 @@ export function TouchControls({ game, foot, onMap, onPhone }: { game: Game; foot
         <span className="sl"><Icon name="left" size={18} /></span>
         <span className="sr"><Icon name="right" size={18} /></span>
       </div>
-      {foot && (
+      {foot && game.inStand && (
+        <div className="pedals">
+          <button className="tbtn small" onClick={() => game.linkArms()}>OMUZ OMUZA</button>
+        </div>
+      )}
+      {foot && !game.inStand && (
         <div className="pedals">
           <button className="tbtn small" onClick={() => game.combat.cycle(1)}>SİLAH</button>
           <button className="tbtn small" onClick={() => game.combat.reload()}>DOLDUR</button>

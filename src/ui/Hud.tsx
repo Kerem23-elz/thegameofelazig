@@ -238,6 +238,7 @@ export function HudView({ game, hud }: { game: Game; hud: Hud }) {
           <small>{hud.match.info}</small>
         </div>
       )}
+      {hud.match?.chant && <div className="chant" key={hud.match.chant}><Icon name="mic" size={16} /> {hud.match.chant}</div>}
       {hud.boost > 0 && !hud.job && <div className="boost"><Icon name="bolt" size={16} /> Hızlı koşu · {hud.boost} sn</div>}
       {hud.shop && (
         <div className="shop-back" onPointerDown={(e) => e.stopPropagation()}>

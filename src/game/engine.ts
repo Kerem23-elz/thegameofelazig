@@ -1183,6 +1183,7 @@ export class Game {
   private leaveStand() {
     if (!this.inStand) return
     this.inStand = false
+    this.match.freeHero(this.peds.hero)
     this.peds.groundY = null
     const g = this.match.gate()
     this.peds.moveHero(g.x, g.z, 0, 0)
@@ -1857,6 +1858,7 @@ export class Game {
       const q = this.match.hold(x, z)
       this.peds.groundY = q.y - 0.18
       this.peds.moveHero(q.x, q.z, yaw, sp)
+      this.match.hero(hero, sp > 0.3)
       this.footHold = sp
       return
     }
@@ -1937,7 +1939,18 @@ export class Game {
     this.notify('Araç düzeltildi')
   }
 
+  /** shoulder to shoulder with the supporters beside */
+  linkArms() {
+    if (!this.inStand) return
+    const say = this.match.link()
+    if (say) this.notify(say, this.match.arms ? 'good' : undefined)
+    if (!this.match.arms) return
+    const s = this.match.spot()
+    this.peds.moveHero(s.x, s.z, s.yaw, 0)
+    this.footYaw = s.yaw
+  }
   private service() {
+    if (this.inStand) return this.linkArms()
     const v = this.player
     const stop = this.world.fuelStops.find((s) => Math.hypot(s.x - v.x, s.z - v.z) < 22)
     if (!stop || v.speed > 4) return
@@ -3150,12 +3163,15 @@ export class Game {
       const p = this.aimPitch(),
         fx = Math.sin(yaw),
         fz = Math.cos(yaw)
-      const back = this.match.hold(hero.x - fx * 2.6, hero.z - fz * 2.6)
-      target.set(hero.x - fx * 2.6 - fz * 0.7, Math.max(hero.y + 2.25, back.y + 1.95), hero.z - fz * 2.6 + fx * 0.7)
-      this.camPos.lerp(target, 1 - Math.exp(-12 * dt))
+      // shoulder to shoulder: a step back, so that the whole row is in the picture
+      const arms = this.match.arms,
+        r = arms ? 3.3 : 2.6
+      const back = this.match.hold(hero.x - fx * r, hero.z - fz * r)
+      target.set(hero.x - fx * r - fz * (arms ? 0 : 0.7), Math.max(hero.y + 2.25, back.y + (arms ? 1.55 : 1.95)), hero.z - fz * r + fx * (arms ? 0 : 0.7))
+      this.camPos.lerp(target, 1 - Math.exp(-(arms ? 4 : 12) * dt))
       cam.position.copy(this.camPos)
       cam.up.set(0, 1, 0)
-      cam.lookAt(cam.position.x + fx * Math.cos(p), cam.position.y - Math.sin(p) - 0.12, cam.position.z + fz * Math.cos(p))
+      cam.lookAt(cam.position.x + fx * Math.cos(p), cam.position.y - Math.sin(p) - (this.match.arms ? 0.26 : 0.12), cam.position.z + fz * Math.cos(p))
       cam.fov = damp(cam.fov, this.settings.fov + 4, 5, dt)
       cam.updateProjectionMatrix()
       return
@@ -3498,7 +3514,7 @@ export class Game {
       const talker = this.shopOpen ? null : this.peds.nearestTalker(hr.x, hr.z, 2.7)
       const lt = this.nearLoot()
       const hd = this.inHome || this.inShop ? null : this.nearHouseDoor()
-      h.prompt = this.hud.sleeping ? '' : this.inStand ? '[E] Stadyumdan çık' : this.matchSpot() ? this.matchPrompt() : this.pick ? '[E] Pimi oturt' : this.job ? (lt ? `[E] ${lt.n} · al` : this.nearLeave() ? '[E] Sessizce çık' : 'Eşyaları topla · koşma, ses yapma') : this.inShop ? (this.shopOpen ? '' : this.nearCounter() ? (this.mallCounter() ? `[E] ${this.mallCounter()!.brand.n} · ${this.mallCounter()!.brand.role} ile alışveriş` : `[E] ${this.inShop.npc.role} ile alışveriş`) : this.nearShopDoor() ? '[E] Dışarı çık' : (this.inShop.kind === 'mall' ? 'Mağazalara gir, tezgâha yaklaş: alışveriş · çıkış kapısına yaklaş: çık' : 'Tezgâha yaklaş: alışveriş · kapıya yaklaş: çık')) : this.inHome ? (this.nearBed() ? '[E] Uyu · sabaha kadar' : this.nearLeave() ? '[E] Evden çık' : 'Yatağa yaklaş: uyu · kapıya yaklaş: çık') : this.nearHomeDoor() ? '[E] Evime gir · Kaya Apartmanı' : !this.shopOpen && !sh && this.nearCar() ? '[E] Araca bin' : !this.shopOpen && !sh && steal ? (steal.own ? `[E] ${steal.own.spec.name} · araca bin` : `[E] ${steal.kerb ? SPECS[steal.kerb.spec].name : steal.ai!.v.spec.name} · aracı çal`) : this.nearBusStop() && !this.shopOpen ? '[E] Otobüse bin · ₺5 · ' + this.nearBusStop()!.n : this.shopOpen ? '' : sh ? ((INTERIOR_KINDS as string[]).includes(sh.kind) ? `[E] ${sh.n} · içeri gir` : `[E] ${sh.n} · ${sh.npc.role} ile konuş`) : hd && !talker && !this.nearCar() ? (hd.robbed ? 'Bu ev boşaltılmış' : '[E] Kilidi zorla · ev soy') : talker ? `[E] ${talker.name ?? 'Yayayla'} ile konuş` : this.nearCar() ? '[E] Araca bin' : !h.hero!.lock ? 'Nişan ve dövüş için ekrana tıkla' : ''
+      h.prompt = this.hud.sleeping ? '' : this.inStand ? (this.match.arms ? '[F] Bırak · [E] Stadyumdan çık' : '[F] Omuz omuza · [E] Stadyumdan çık') : this.matchSpot() ? this.matchPrompt() : this.pick ? '[E] Pimi oturt' : this.job ? (lt ? `[E] ${lt.n} · al` : this.nearLeave() ? '[E] Sessizce çık' : 'Eşyaları topla · koşma, ses yapma') : this.inShop ? (this.shopOpen ? '' : this.nearCounter() ? (this.mallCounter() ? `[E] ${this.mallCounter()!.brand.n} · ${this.mallCounter()!.brand.role} ile alışveriş` : `[E] ${this.inShop.npc.role} ile alışveriş`) : this.nearShopDoor() ? '[E] Dışarı çık' : (this.inShop.kind === 'mall' ? 'Mağazalara gir, tezgâha yaklaş: alışveriş · çıkış kapısına yaklaş: çık' : 'Tezgâha yaklaş: alışveriş · kapıya yaklaş: çık')) : this.inHome ? (this.nearBed() ? '[E] Uyu · sabaha kadar' : this.nearLeave() ? '[E] Evden çık' : 'Yatağa yaklaş: uyu · kapıya yaklaş: çık') : this.nearHomeDoor() ? '[E] Evime gir · Kaya Apartmanı' : !this.shopOpen && !sh && this.nearCar() ? '[E] Araca bin' : !this.shopOpen && !sh && steal ? (steal.own ? `[E] ${steal.own.spec.name} · araca bin` : `[E] ${steal.kerb ? SPECS[steal.kerb.spec].name : steal.ai!.v.spec.name} · aracı çal`) : this.nearBusStop() && !this.shopOpen ? '[E] Otobüse bin · ₺5 · ' + this.nearBusStop()!.n : this.shopOpen ? '' : sh ? ((INTERIOR_KINDS as string[]).includes(sh.kind) ? `[E] ${sh.n} · içeri gir` : `[E] ${sh.n} · ${sh.npc.role} ile konuş`) : hd && !talker && !this.nearCar() ? (hd.robbed ? 'Bu ev boşaltılmış' : '[E] Kilidi zorla · ev soy') : talker ? `[E] ${talker.name ?? 'Yayayla'} ile konuş` : this.nearCar() ? '[E] Araca bin' : !h.hero!.lock ? 'Nişan ve dövüş için ekrana tıkla' : ''
     }
     else if (v.speed < 3 && !h.prompt && h.mode === 'play') h.prompt = '[E] Araçtan çık'
     h.mode = this.hud.mode

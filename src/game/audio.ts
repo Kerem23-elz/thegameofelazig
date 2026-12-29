@@ -1,3 +1,6 @@
+import { REAL, type SoundId } from './chant'
+import ChantWorker from './chant.worker?worker'
+
 // Fully procedural audio: engine, tyres, wind, rain, sirens and an in-car radio playing a Hicaz-makam station.
 export interface AudioState {
   rpm: number
@@ -446,6 +449,101 @@ export class GameAudio {
       w = 0.85 + 0.15 * Math.sin(t * 0.7) * Math.sin(t * 1.9)
     this.stand.hum.gain.setTargetAtTime(vol * 0.2 * w, t, 0.3)
     this.stand.high.gain.setTargetAtTime(vol * vol * 0.13 * w, t, 0.3)
+  }
+  /** chants and shouts of the stands, sung by the worker the first time somebody comes near the stadium */
+  private songs = new Map<SoundId, AudioBuffer>()
+  private choir: { bus: GainNode; air: BiquadFilterNode } | null = null
+  private singing: { src: AudioBufferSourceNode[]; g: GainNode } | null = null
+  tuneUp() {
+    if (!this.ready || this.choir) return
+    const c = this.ctx
+    const bus = c.createGain(),
+      air = c.createBiquadFilter()
+    bus.gain.value = 0
+    air.type = 'lowpass'
+    air.frequency.value = 9000
+    bus.connect(air).connect(this.master)
+    this.choir = { bus, air }
+    for (const [id, x] of Object.entries(REAL))
+      fetch(`${import.meta.env.BASE_URL}sound/${x.file}.mp3`)
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+        .then((b) => c.decodeAudioData(b))
+        .then((b) => this.songs.set(id as SoundId, b))
+        .catch(() => undefined) // without them the machine sings alone
+    const w = new ChantWorker()
+    w.onmessage = (e: MessageEvent<{ id: SoundId; l: Float32Array<ArrayBuffer>; r: Float32Array<ArrayBuffer>; rate: number }>) => {
+      const { id, l, r, rate } = e.data
+      const b = c.createBuffer(2, l.length, rate)
+      b.copyToChannel(l, 0)
+      b.copyToChannel(r, 1)
+      this.songs.set(id, b)
+    }
+  }
+  now() {
+    return this.ready ? this.ctx.currentTime : performance.now() / 1000
+  }
+  knows(id: SoundId) {
+    return this.songs.has(id)
+  }
+  /** loudness of all voices; from outside only the low part comes over the roof */
+  choirLevel(vol: number, inside: boolean) {
+    if (!this.choir) return
+    const t = this.ctx.currentTime
+    this.choir.bus.gain.setTargetAtTime(vol, t, 0.25)
+    this.choir.air.frequency.setTargetAtTime(inside ? 9000 : 900 + 1600 * vol, t, 0.4)
+  }
+  /** a chant, over and over; `every` is one round in seconds */
+  sing(id: SoundId, every: number, rounds: number, vol: number) {
+    this.hush(0.25)
+    const b = this.songs.get(id)
+    if (!b || !this.choir) return
+    const c = this.ctx,
+      t = c.currentTime + 0.02,
+      g = c.createGain()
+    g.gain.value = vol
+    g.connect(this.choir.bus)
+    const src: AudioBufferSourceNode[] = []
+    for (let i = 0; i < rounds; i++) {
+      const s = c.createBufferSource()
+      s.buffer = b
+      if (id in REAL) {
+        // the end of a recording fades into its own beginning
+        const f = c.createGain(),
+          a = t + i * every,
+          end = a + Math.min(b.duration, every + 0.8)
+        f.gain.setValueAtTime(0, a)
+        f.gain.linearRampToValueAtTime(1, a + 0.6)
+        f.gain.setValueAtTime(1, end - 0.7)
+        f.gain.linearRampToValueAtTime(0, end)
+        s.connect(f).connect(g)
+      } else s.connect(g)
+      s.start(t + i * every)
+      src.push(s)
+    }
+    src[src.length - 1].onended = () => g.disconnect()
+    this.singing = { src, g }
+  }
+  /** the song dies away */
+  hush(secs = 0.6) {
+    const s = this.singing
+    if (!s) return
+    this.singing = null
+    const t = this.ctx.currentTime
+    s.g.gain.setTargetAtTime(0, t, secs / 3)
+    for (const x of s.src) x.stop(t + secs * 1.6)
+  }
+  shout(id: SoundId, vol: number, wait = 0) {
+    const b = this.songs.get(id)
+    if (!b || !this.choir) return
+    const c = this.ctx,
+      s = c.createBufferSource(),
+      g = c.createGain()
+    s.buffer = b
+    s.playbackRate.value = 0.97 + Math.random() * 0.06
+    g.gain.value = vol
+    s.connect(g).connect(this.choir.bus)
+    s.start(c.currentTime + wait)
+    s.onended = () => g.disconnect()
   }
   /** a goal, or an "oooh" */
   cheer(vol: number, joy: boolean) {

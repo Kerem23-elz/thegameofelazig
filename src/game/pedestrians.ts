@@ -88,6 +88,9 @@ export interface Ped {
   sockHex?: string // shorts and socks
   shoot?: number // seconds left of a kick
   cheer?: boolean
+  hug?: boolean // arms round the shoulders of the two beside
+  grief?: boolean // hands on the head
+  hop?: { x: number; y: number } // off the spot: to the own left and up
   wave?: 0 | 1 // at a window, waving with this arm
   waving?: number
   reach?: number
@@ -947,7 +950,12 @@ export class Pedestrians {
       o.headY *= 0.4
       o.headX = 0.12 + Math.min(0.5, Math.max(0, Math.atan2(p.y - this.eye.y, Math.hypot(p.x - this.eye.x, p.z - this.eye.z)) * 0.7))
     }
-    o.jaw = talk ? Math.max(0, Math.sin(t * 15 + seed) * 0.6 + Math.sin(t * 9.3) * 0.5) : p.cheer ? 0.8 : p.mode === 'flee' ? 0.5 : 0
+    if (p.grief) {
+      o.headX = 0.34
+      o.headY *= 0.3
+    }
+    if (p.hug) o.headY *= 0.4
+    o.jaw = talk ? Math.max(0, Math.sin(t * 15 + seed) * 0.6 + Math.sin(t * 9.3) * 0.5)  : p.hug ? 0.25 + 0.5 * Math.abs(Math.sin(t * 6.5 + seed)) : p.cheer ? 0.8 : p.mode === 'flee' ? 0.5 : 0
     o.kick = p.shoot ? p.shoot / 0.35 : undefined
     o.sit = p.sit
     o.far = lv === 2
@@ -1044,6 +1052,17 @@ export class Pedestrians {
           ax = -0.7
           bend = -1.9
         }
+      } else if (p.hug) {
+        ax = 0.12
+        az = side * 1.42
+        ay = 0
+        bend = -0.25
+      } else if (p.grief) {
+        // elbows out, hands behind the head
+        ax = -2
+        ay = side * 0.5
+        az = side * 0.6
+        bend = -2.5
       } else if (p.cheer) {
         ax = -2.75 + 0.2 * Math.sin(p.phase * 2)
         bend = -0.2
@@ -1077,9 +1096,9 @@ export class Pedestrians {
     if (row < 0) return
     // falling: over the heels, then flat on the ground
     const tilt = down ? -(1 - (1 - fall) ** 2) * 1.5 : (p.stagger ?? 0) > 0 ? -0.22 : 0
-    e.set(p.wave !== undefined ? 0.07 : tilt, p.yaw, down ? 0 : p.bank, 'YXZ')
+    e.set(p.wave !== undefined ? 0.07 : tilt, p.yaw, down ? 0 : p.hop ? -p.hop.x : p.bank, 'YXZ')
     q.setFromEuler(e)
-    pp.set(p.x, p.y - 0.012 + fall * 0.1 * s, p.z)
+    pp.set(p.x, p.y - 0.012 + fall * 0.1 * s + (p.hop?.y ?? 0), p.z)
     root.compose(pp, q, sc.setScalar(s * p.fade))
 
     // ---- clothes ----

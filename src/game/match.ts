@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { GameAudio } from './audio'
+import { chantOf, roundOf, type Chant, type ChantId } from './chant'
 import type { Heightfield } from './data'
 import { Football, type MatchEvent } from './football'
 import type { Ped, Pedestrians } from './pedestrians'
@@ -106,27 +107,81 @@ function fanGeometry() {
   g.setIndex(idx)
   return g
 }
-function fanMaterial(time: { value: number }, jump: { value: number }) {
+/** what the stand is doing: 0..1 each, and the beat of the song */
+interface Mood {
+  beat: { value: number }
+  hug: { value: number }
+  sad: { value: number }
+  /** the visitors' corner feels the opposite */
+  awayJoy: { value: number }
+  awaySad: { value: number }
+}
+function fanMaterial(time: { value: number }, jump: { value: number }, mood: Mood) {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.85, vertexColors: true })
   m.userData.noOv = true
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uT = time
     sh.uniforms.uJump = jump
+    sh.uniforms.uBeat = mood.beat
+    sh.uniforms.uHug = mood.hug
+    sh.uniforms.uSad = mood.sad
+    sh.uniforms.uAwayJoy = mood.awayJoy
+    sh.uniforms.uAwaySad = mood.awaySad
     sh.uniforms.uFlood = flood
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aFix, aArm;\nuniform float uT, uJump;')
+      .replace('#include <common>', `#include <common>
+attribute float aFix, aArm, aAway;
+uniform float uT, uJump, uBeat, uHug, uSad, uAwayJoy, uAwaySad;
+// lays the straight arm of the model along shoulder - elbow - hand
+vec3 fanArm(vec3 p, float s, vec3 e, vec3 h) {
+  vec3 a = vec3(0.24 * s, 1.4, 0.0);
+  bool up = p.y > 1.092;
+  float t = up ? (1.41 - p.y) / 0.32 : (1.105 - p.y) / 0.255;
+  vec3 o = vec3(p.x - 0.26 * s, 0.0, p.z - (up ? 0.02 : mix(0.015, 0.17, clamp(t, 0.0, 1.0))));
+  vec3 from = up ? a : e, to = up ? e : h;
+  vec3 d = normalize(to - from);
+  vec3 u = normalize(cross(d, vec3(0.12, 0.2, 1.0))), v = cross(d, u);
+  return mix(from, to, t) + u * o.x + v * o.z;
+}`)
       .replace('#include <color_vertex>', '#include <color_vertex>\nvColor.rgb = mix(color.rgb * instanceColor.rgb, color.rgb, aFix);')
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         { float ph = fract(sin(dot(instanceMatrix[3].xz, vec2(12.9898, 78.233))) * 43758.5453);
-          float mine = smoothstep(ph * 0.75, ph * 0.75 + 0.25, uJump);
-          float beat = abs(sin(uT * 5.2 + ph * 0.9));
+          float mine = smoothstep(ph * 0.75, ph * 0.75 + 0.25, mix(uJump, uAwayJoy, aAway));
+          float beat = abs(sin(3.14159 * uBeat + ph * 0.7));
+          float hug = uHug * (1.0 - aAway);
+          float sad = smoothstep(ph * 0.5, ph * 0.5 + 0.4, mix(uSad, uAwaySad, aAway));
+          mine *= (1.0 - hug) * (1.0 - sad);
+          vec3 rest = transformed;
           // both arms swing up round the shoulder
           float a = abs(aArm) * mine * (2.35 + 0.5 * beat);
           vec3 sh0 = vec3(0.25 * aArm, 1.4, 0.0);
           vec3 q = transformed - sh0;
           transformed = mix(transformed, sh0 + vec3(q.x, q.y * cos(a) - q.z * sin(a), -q.y * sin(a) + q.z * cos(a)), abs(aArm));
+          float sd = sign(aArm);
+          if (abs(aArm) > 0.5 && hug > 0.01) {
+            // hands on the shoulders of the two next to you
+            transformed = mix(transformed, fanArm(rest, sd, vec3(0.5 * sd, 1.36, -0.1), vec3(0.72 * sd, 1.47, -0.02)), hug);
+          }
+          if (sad > 0.01) {
+            float how = fract(ph * 7.31);
+            if (abs(aArm) > 0.5) {
+              // hands to the head, before the face, or just hanging
+              vec3 e = how < 0.5 ? vec3(0.42 * sd, 1.55, 0.1) : vec3(0.2 * sd, 1.22, 0.24);
+              vec3 h = how < 0.5 ? vec3(0.1 * sd, 1.71, 0.03) : vec3(0.05 * sd, 1.58, 0.15);
+              if (how < 0.78) transformed = mix(transformed, fanArm(rest, sd, e, h), sad);
+            } else if (transformed.y > 1.44) {
+              // the head sinks
+              float n = sad * (how < 0.5 ? 0.2 : 0.55);
+              vec3 k = transformed - vec3(0.0, 1.46, 0.0);
+              transformed = vec3(k.x, 1.46 + k.y * cos(n) - k.z * sin(n), k.y * sin(n) + k.z * cos(n));
+            }
+            transformed.z += sad * 0.05 * smoothstep(0.8, 1.5, transformed.y);
+          }
+          // the whole row leans to one side and to the other, feet stay where they are
+          transformed.x += hug * sin(3.14159 * uBeat + ph * 0.25) * 0.13 * transformed.y;
+          transformed.y += hug * abs(sin(3.14159 * uBeat + ph * 0.25)) * 0.09;
           transformed.y += mine * beat * 0.24 + sin(uT * 1.3 + ph * 40.0) * 0.012;
           transformed.x += sin(uT * 0.8 + ph * 60.0) * 0.03 * step(0.9, transformed.y); }`,
       )
@@ -153,6 +208,8 @@ export interface MatchView {
   away: string
   score: [number, number]
   info: string
+  /** words of the chant that is being sung */
+  chant: string
 }
 export interface MatchDeps {
   scene: THREE.Scene
@@ -180,6 +237,7 @@ export class MatchDay {
   private time = { value: 0 }
   private jump = { value: 0 }
   private gakJump = { value: 0 }
+  private mood: Mood = { beat: { value: 0 }, hug: { value: 0 }, sad: { value: 0 }, awayJoy: { value: 0 }, awaySad: { value: 0 } }
   private crowd!: THREE.InstancedMesh
   private gak!: THREE.InstancedMesh
   private crowdMax = 0
@@ -192,6 +250,17 @@ export class MatchDay {
   private shown = ''
   private wait = 0
   private drum = 0
+  /** seconds of grief left, of the gasp after a chance, and of the visitors' joy */
+  private grief = 0
+  private gasp = 0
+  private away = 0
+  private song: { id: ChantId; c: Chant; from: number; len: number } | null = null
+  private sung: ChantId[] = []
+  private gap = 2
+  private jeer = 6
+  /** the hero has his arms round the neighbours */
+  private linked = false
+  private mates: Ped[] = []
   private roar = 0
   private acc = 0
 
@@ -260,6 +329,13 @@ export class MatchDay {
       p.yaw = Math.PI + (Math.random() - 0.5) * 0.4
       d.peds.wear(p, i % 3 ? 0 : 1)
       this.queue.push(p)
+    }
+    // four supporters who stand beside the hero
+    for (let i = 0; i < 4; i++) {
+      const p = d.peds.stranger()
+      Object.assign(p, { female: false, scarf: -1, coat: false, scale: 1 + (i % 3) * 0.015 })
+      d.peds.wear(p, i % 2 ? 0 : 1)
+      this.mates.push(p)
     }
     this.paint()
   }
@@ -348,9 +424,11 @@ export class MatchDay {
       const j = Math.floor(Math.random() * (i + 1))
       ;[seats[i], seats[j]] = [seats[j], seats[i]]
     }
-    const geo = fanGeometry()
+    const base = fanGeometry()
     const make = (list: Seat[], jump: { value: number }, colour: (s: Seat) => string) => {
-      const im = new THREE.InstancedMesh(geo, fanMaterial(this.time, jump), list.length)
+      const geo = base.clone()
+      geo.setAttribute('aAway', new THREE.InstancedBufferAttribute(new Float32Array(list.map((s) => (s.away ? 1 : 0))), 1))
+      const im = new THREE.InstancedMesh(geo, fanMaterial(this.time, jump, this.mood), list.length)
       const m = new THREE.Matrix4(),
         q = new THREE.Quaternion(),
         up = new THREE.Vector3(0, 1, 0),
@@ -368,7 +446,13 @@ export class MatchDay {
       return im
     }
     const pick = (a: string[]) => a[Math.floor(Math.random() * a.length)]
-    const room = (s: Seat) => Math.hypot(s.x - this.seatOf(s.gak ? 'gak' : 'mar').x, s.z - this.seatOf(s.gak ? 'gak' : 'mar').z) > 2.3
+    // the hero and the four beside him have their own places, and nobody stands in the camera behind them
+    const room = (s: Seat) => {
+      const h = this.seatOf(s.gak ? 'gak' : 'mar')
+      const along = s.gak ? s.x - h.x : s.z - h.z,
+        up = s.gak ? s.z - h.z : s.x - h.x
+      return !(Math.abs(along) < 1.45 && up > -0.45 && up < 3.6)
+    }
     const main = seats.filter((s) => !s.gak && room(s)).slice(0, this.d.fans)
     this.crowd = make(main, this.jump, (s) => (s.away ? pick(['#d9d9d5', '#3b4250', '#8a8f96']) : Math.random() < 0.58 ? pick(['#7a1a2c', '#6d1429', '#8a2236']) : pick(['#e8e4dc', '#2c3442', '#54606c', '#a99a80', '#1d1f24', '#39506e'])))
     this.crowdMax = main.length
@@ -396,13 +480,14 @@ export class MatchDay {
     fm.userData.noOv = true
     fm.onBeforeCompile = (sh) => {
       sh.uniforms.uT = this.time
+      sh.uniforms.uSad = this.mood.sad
       sh.uniforms.uFlood = flood
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT;').replace(
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT, uSad;').replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         { float ph = instanceMatrix[3].x * 1.7 + instanceMatrix[3].z;
           transformed.z += sin(transformed.x * 2.4 - uT * 7.0 + ph) * 0.2 * transformed.x * 0.5;
-          float a = sin(uT * 1.9 + ph) * 0.55;
+          float a = mix(sin(uT * 1.9 + ph) * 0.55, 1.05 + 0.1 * sin(ph), uSad);
           transformed.xy = mat2(cos(a), sin(a), -sin(a), cos(a)) * transformed.xy; }`,
       )
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uFlood;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uFlood * 0.6;')
@@ -411,7 +496,11 @@ export class MatchDay {
     const m = new THREE.Matrix4()
     for (let i = 0; i < F; i++) {
       const r = 2 + Math.floor(Math.random() * 13)
-      this.flags.setMatrixAt(i, m.makeRotationY(Math.PI + (Math.random() - 0.5) * 0.5).setPosition(-36 + (i * 72) / F + Math.random() * 2, 0.9 + (r + 1) * 0.62 + 0.3, 60 + r * 0.85))
+      // not before the eyes of the hero
+      let fx = -36 + (i * 72) / F + Math.random() * 2
+      const h = this.seatOf('gak').x
+      if (fx > h - 3.5 && fx < h + 4.5) fx += fx < h ? -4 : 5
+      this.flags.setMatrixAt(i, m.makeRotationY(Math.PI + (Math.random() - 0.5) * 0.5).setPosition(fx, 0.9 + (r + 1) * 0.62 + 0.3, 60 + r * 0.85))
     }
     this.flags.frustumCulled = false
     this.bowl.add(this.flags)
@@ -533,24 +622,148 @@ export class MatchDay {
     const s = this.game!.score
     const near = this.loud > 0.02
     if (e.type === 'goal') {
-      this.roar = us ? 6 : 0
+      this.stopSong()
+      if (us) {
+        this.roar = 7
+        this.grief = 0
+        this.gap = 5.2
+        this.d.audio.shout('gol', 1.25)
+      } else {
+        this.roar = 0
+        this.grief = 7.5
+        this.away = 7
+        this.gap = 8.5
+        this.d.audio.shout('ahh', 1, 0.15)
+        this.d.audio.shout('gol', 0.16, 0.2)
+        this.d.audio.shout('islik', 0.35, 2.6)
+      }
       const who = us ? SQUAD[e.by!].n : this.rival.n
       this.d.notify(us ? `GOOOL! ${who} ${e.minute}’ · Elazığspor ${s[0]} – ${s[1]} ${this.rival.n}` : `Gol yedik · Elazığspor ${s[0]} – ${s[1]} ${this.rival.n} (${e.minute}’)`, us ? 'good' : 'bad')
       this.d.audio.cheer(this.loud * (us ? 1 : 0.35), us)
     } else if (e.type === 'whistle') {
       this.d.audio.whistle(this.loud, 1)
+      this.d.audio.shout('alkis', 0.8)
       if (e.minute < 40) this.d.notify(`Maç başladı · Elazığspor – ${this.rival.n}`, 'mission')
     } else if (e.type === 'half') {
       this.d.audio.whistle(this.loud, 2)
+      this.stopSong()
+      this.gap = 6
+      this.d.audio.shout(s[0] < s[1] ? 'yuh' : 'alkis', 0.8, 0.8)
       if (near) this.d.notify(`İlk yarı bitti · ${s[0]} – ${s[1]}`)
     } else if (e.type === 'end') {
       this.d.audio.whistle(this.loud, 3)
       this.d.notify(`Maç bitti · Elazığspor ${s[0]} – ${s[1]} ${this.rival.n}`, s[0] > s[1] ? 'good' : 'mission')
-      this.roar = s[0] > s[1] ? 9 : 0
+      this.stopSong()
+      this.roar = s[0] > s[1] ? 7 : 0
+      this.grief = s[0] < s[1] ? 22 : 0
+      this.away = s[0] < s[1] ? 16 : 0
+      this.gap = s[0] > s[1] ? 5 : s[0] < s[1] ? 24 : 6
+      this.d.audio.shout(s[0] > s[1] ? 'gol' : s[0] < s[1] ? 'ahh' : 'alkis', 1.1, 1.2)
+      if (s[0] >= s[1]) this.d.audio.shout('alkis', 0.7, 3)
       this.state = 'after'
       this.wait = 45
-    } else if (e.type === 'shot' || e.type === 'save') this.d.audio.cheer(this.loud * 0.3, true)
+    } else if (e.type === 'save' || e.type === 'miss') {
+      // our chance goes begging, or our keeper holds it
+      if (us === (e.type === 'miss')) {
+        this.d.audio.shout('uuu', 0.95)
+        this.gasp = 1.7
+      } else this.d.audio.shout('alkis', 0.7, 0.2)
+    } else if (e.type === 'shot') this.d.audio.cheer(this.loud * 0.3, true)
     this.paint()
+  }
+  // ---------- the choir ----------
+  private stopSong() {
+    this.linked = false
+    if (!this.song) return
+    this.song = null
+    this.d.audio.hush()
+  }
+  private start(id: ChantId) {
+    const c = chantOf(id)
+    this.song = { id, c, from: this.d.audio.now(), len: roundOf(id) * c.reps }
+    this.sung = [id, ...this.sung].slice(0, 3)
+    this.d.audio.sing(id, roundOf(id), c.reps, (c.gain ?? 1) * (this.state === 'doors' ? 0.6 : 1))
+  }
+  private nextSong() {
+    const s = this.game?.score ?? [0, 0]
+    const joy = this.roar > 0
+    const pool: ChantId[] =
+      this.state === 'after' ? ['omuz', 'oley', 'elazig']
+      : this.state === 'doors' ? ['elazig', 'bordo', 'gakgos']
+      : joy ? ['oley', 'zipla']
+      : s[0] < s[1] ? ['haydi', 'enbuyuk', 'gakgos', 'elazig', 'omuz']
+      : ['elazig', 'bordo', 'omuz', 'gakgos', 'enbuyuk', 'zipla', 'omuz', ...(s[0] > s[1] ? (['oley'] as const) : [])]
+    const fit = (l: ChantId[]) => l.filter((x) => !this.sung.includes(x) && (this.d.audio.knows(x) || !this.d.audio.ready))
+    // every other song is the real stand
+    const live = fit(['gercek1', 'gercek2', 'gercek3'])
+    const fresh = live.length && !chantOf(this.sung[0] ?? 'elazig').file ? live : fit(pool)
+    if (fresh.length) this.start(fresh[Math.floor(Math.random() * fresh.length)])
+    else this.gap = 1.5
+  }
+  /** the hero calls the stand to stand shoulder to shoulder, or lets go again; returns what to tell the player */
+  link(): string {
+    if (this.linked) {
+      this.linked = false
+      return ''
+    }
+    if (this.grief > 0) return 'Tribün gole üzülüyor, birazdan dene'
+    this.linked = true
+    if (!this.song?.c.hug) this.start(this.d.audio.knows('gercek2') && this.sung[0] !== 'gercek2' ? 'gercek2' : 'omuz')
+    return 'Omuz omuza! · yürü: bırak'
+  }
+  /** where the hero stands between the others */
+  spot() {
+    const s = this.seatOf(this.ticket === 'mar' ? 'mar' : 'gak')
+    return { x: STADIUM.x + s.x, z: STADIUM.z + s.z, yaw: this.ticket === 'mar' ? -Math.PI / 2 : Math.PI }
+  }
+  get arms() {
+    return this.linked
+  }
+  /** what the hero feels, unless he walks about */
+  hero(p: Ped, moving: boolean) {
+    if (moving) this.linked = false
+    const still = !moving
+    p.hug = still && this.linked
+    p.grief = still && !this.linked && (this.grief > 0 || this.gasp > 0)
+    p.cheer = still && !this.linked && !p.grief && (this.roar > 0 || !!this.song?.c.jump)
+    p.hop = p.hug ? this.sway(0) : p.cheer ? { x: 0, y: Math.abs(Math.sin(Math.PI * this.mood.beat.value)) * 0.16 } : undefined
+  }
+  freeHero(p: Ped) {
+    this.linked = p.hug = p.grief = p.cheer = false
+    p.hop = undefined
+  }
+  private sway(ph: number) {
+    const b = Math.PI * this.mood.beat.value + ph * 0.25
+    return { x: Math.sin(b) * 0.13, y: Math.abs(Math.sin(b)) * 0.09 }
+  }
+  private stand(dt: number, running: boolean) {
+    const m = this.mood
+    if (running) {
+      this.grief = Math.max(0, this.grief - dt)
+      this.gasp = Math.max(0, this.gasp - dt)
+      this.away = Math.max(0, this.away - dt)
+    }
+    const at = this.song ? this.d.audio.now() - this.song.from : 0
+    if (this.song && at > this.song.len) {
+      this.song = null
+      this.linked = false
+      this.gap = 3 + Math.random() * 5
+    }
+    if (running && this.state !== 'none' && this.loud > 0.02) {
+      if (!this.song && this.grief <= 0 && (this.gap -= dt) <= 0) this.nextSong()
+      // whistles while the visitors are in front of our goal
+      const f = this.game
+      if (this.state === 'play' && f && f.party <= 0 && f.ball.z * f.dir(0) < -26 && (this.jeer -= dt) <= 0) {
+        this.jeer = 7 + Math.random() * 8
+        this.d.audio.shout('islik', 0.55)
+      }
+    }
+    m.beat.value = this.song ? (Math.max(0, at - 0.07) * this.song.c.bpm) / 60 : m.beat.value + dt * 1.66
+    const go = (u: { value: number }, v: number, k: number) => (u.value += (v - u.value) * Math.min(1, dt * k))
+    go(m.hug, this.song?.c.hug ? 1 : 0, 2.5)
+    go(m.sad, this.grief > 0 ? 1 : this.gasp > 0 ? 0.55 : 0, this.gasp > 0 ? 6 : 2.2)
+    go(m.awayJoy, this.away > 0 ? 1 : 0.1, 3)
+    go(m.awaySad, this.roar > 0 ? 1 : 0, 2)
   }
   /** how loud the stadium is where the camera is */
   private loud = 0
@@ -570,6 +783,8 @@ export class MatchDay {
     this.game!.start()
   }
   private clear() {
+    this.stopSong()
+    this.grief = this.gasp = this.away = this.roar = 0
     this.state = 'none'
     this.game = null
     this.ticket = ''
@@ -608,7 +823,7 @@ export class MatchDay {
     return g.phase === 'pre' ? 'BAŞLAMA 19:00' : g.phase === 'break' ? 'DEVRE ARASI' : g.phase === 'over' ? 'MAÇ SONU' : g.minute + '’'
   }
   view(near: boolean): MatchView | null {
-    return this.game && near ? { home: 'Elazığspor', away: this.rival.n, score: [...this.game.score], info: this.info() } : null
+    return this.game && near ? { home: 'Elazığspor', away: this.rival.n, score: [...this.game.score], info: this.info(), chant: this.song?.c.text ?? '' } : null
   }
 
   update(dt: number, hour: number, night: number, cam: THREE.Vector3, running: boolean) {
@@ -641,21 +856,43 @@ export class MatchDay {
         }
       }
     }
-    const hot = this.roar > 0 ? 1 : f && f.phase !== 'pre' && Math.abs(f.ball.z) > 36 ? 0.3 : 0.06
+    this.stand(dt, running)
+    const c = this.song?.c
+    const hot = this.roar > 0 ? 1 : this.grief > 0 ? 0 : c?.jump ? 0.75 : c ? 0.42 : f && f.phase !== 'pre' && Math.abs(f.ball.z) > 36 ? 0.3 : 0.06
     this.jump.value += (hot - this.jump.value) * Math.min(1, dt * 2.5)
-    this.gakJump.value += ((this.roar > 0 ? 1 : this.state === 'play' ? 0.82 : 0.4) - this.gakJump.value) * Math.min(1, dt * 2)
+    this.gakJump.value += ((this.roar > 0 || c?.jump ? 1 : this.grief > 0 ? 0 : c ? 0.75 : this.state === 'play' ? 0.5 : 0.3) - this.gakJump.value) * Math.min(1, dt * 2)
     this.noise(dt, running, hot)
 
     const seen = on && dist < 260
     const showQ = on && (this.state === 'doors' || this.state === 'play') && dist < 260
-    this.d.peds.extras = seen ? [...this.actors, ...(showQ ? this.queue : [])] : []
+    this.d.peds.extras = seen ? [...this.actors, ...(showQ ? this.queue : []), ...(this.ticket ? this.mates : [])] : []
     this.d.peds.fanZone = on ? { x: STADIUM.x, z: STADIUM.z, r: 420 } : null
     if (!this.bowl.visible) return
     this.time.value += dt
     this.crowd.count = Math.round(this.crowdMax * 0.94 * fill)
     this.gak.count = Math.round(this.gak.instanceMatrix.count * Math.min(1, fill * 1.3))
     if (f && seen) this.pose(f, dt, cam)
+    if (seen && this.ticket) this.beside(dt)
     if (Math.floor(this.time.value * 2) % 2 === 0) this.paint()
+  }
+  /** the four beside the hero feel and sing with the rest */
+  private beside(dt: number) {
+    const s = this.spot(),
+      hug = !!this.song?.c.hug
+    this.mates.forEach((p, i) => {
+      const k = [-1, 1, -2, 2][i] * 0.56
+      const along = this.ticket === 'mar'
+      p.x = s.x + (along ? 0 : k)
+      p.z = s.z + (along ? k : 0)
+      p.y = this.y + this.terrace(along ? 'mar' : 'gak', s.x - STADIUM.x, s.z - STADIUM.z)
+      p.yaw = s.yaw
+      p.move = 0
+      p.phase += dt * 2
+      p.hug = hug
+      p.grief = !hug && (this.grief > 0 || this.gasp > 0)
+      p.cheer = !hug && !p.grief && (this.roar > 0 || (!!this.song && (this.song.c.jump || i % 2 === 0)))
+      p.hop = hug ? this.sway(0) : p.cheer ? { x: 0, y: Math.abs(Math.sin(Math.PI * this.mood.beat.value + i * 0.3)) * 0.16 } : undefined
+    })
   }
   private pose(f: Football, dt: number, cam: THREE.Vector3) {
     const grass = this.y + 0.09
@@ -696,8 +933,11 @@ export class MatchDay {
   }
   private noise(dt: number, running: boolean, hot: number) {
     const v = running ? this.loud : 0
-    this.d.audio.crowd(v * (this.state === 'doors' ? 0.35 : 0.55 + hot * 0.6))
-    if (v < 0.02 || this.state === 'none') return
+    this.d.audio.crowd(v * (this.state === 'doors' ? 0.35 : this.grief > 0 ? 0.28 : 0.5 + Math.min(0.3, hot) + (this.roar > 0 ? 0.35 : 0)))
+    if (v > 0.03) this.d.audio.tuneUp()
+    this.d.audio.choirLevel(v, v >= 1)
+    // the songs bring their own drums
+    if (v < 0.02 || this.state !== 'play' || this.song || this.grief > 0) return
     // the Gakgoşlar drum: dum – dum – dumdumdum
     this.drum += dt
     const B = [0, 0.55, 1.1, 1.38, 1.66]
