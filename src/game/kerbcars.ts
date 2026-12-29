@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { buildCarProxy, SPECS } from './carmodel'
+import { carProxy, SPECS } from './carmodel'
 import { carGloss } from '../graphics/carMaterials'
 import { mulberry, type Heightfield, type RoadData } from './data'
 import type { BuildingIndex, NavGraph, RoadIndex } from './roadnet'
@@ -113,7 +113,7 @@ export class KerbCars {
     glass.userData.noOv = true
     const rest = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.3 })
     rest.userData.noOv = true
-    const full = KINDS.map((id) => buildCarProxy(SPECS[id]))
+    const full = KINDS.map((id) => carProxy(id))
     const far = full.map((g) => ({ paint: simplify(g.paint, 0.15), glass: simplify(g.glass, 0.15), rest: simplify(g.rest, 0.16) }))
     for (const g of [...full, ...far]) {
       this.meshes.push(

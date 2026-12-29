@@ -1,4 +1,5 @@
 import type { WorldData } from './data'
+import { planKofteciler } from './kofteciler'
 
 /** Places OpenStreetMap does not know yet. Runs once, before anything is indexed or built. */
 export function applyCorrections(data: WorldData) {
@@ -13,4 +14,5 @@ export function applyCorrections(data: WorldData) {
   const p: number[] = []
   for (const [u, v] of [[-13.5, -7], [13.5, -7], [13.5, 7], [-13.5, 7]]) p.push(cx + tx * u - tz * v, cz + tz * u + tx * v)
   data.buildings.push({ ...data.buildings[0], p, l: 8, t: 0, n: 'Kaya Apartmanı' })
+  planKofteciler(data)
 }

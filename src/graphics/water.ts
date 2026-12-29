@@ -9,6 +9,7 @@ import { waveTexture } from './tiles'
  */
 /** centre of the lake: its waves are measured from here, close enough to stay sharp */
 export const LAKE_MID = new THREE.Vector2()
+export const RIVER_MID = new THREE.Vector2()
 /** xz of the middle of the patch of real waves round the camera, and its radius (0 = none) */
 export const SWELL = { value: new THREE.Vector3(0, 0, 0) }
 /** the swell itself: heading, length and height of each wave train; the same table moves the boats */
@@ -31,9 +32,9 @@ export function swellAt(x: number, z: number, shore: number, t: number): number 
 }
 const f = (v: number) => v.toFixed(5)
 
-function build(m: THREE.MeshStandardMaterial, lake: boolean, swell = false) {
+function build(m: THREE.MeshStandardMaterial, lake: boolean, swell = false, river = false) {
   // three tells programs apart by the text of the hook below, which is the same for all kinds of water
-  m.customProgramCacheKey = () => `water-${lake}-${swell}`
+  m.customProgramCacheKey = () => `water-${lake}-${swell}-${river}`
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = shared.uTime
     sh.uniforms.uRefl = shared.uRefl
@@ -41,14 +42,17 @@ function build(m: THREE.MeshStandardMaterial, lake: boolean, swell = false) {
     sh.uniforms.uSkyCap = shared.uSkyCap
     sh.uniforms.uRain = shared.uRain
     sh.uniforms.uWave = { value: waveTexture() }
-    sh.uniforms.uMid = { value: LAKE_MID }
+    sh.uniforms.uMid = { value: river ? RIVER_MID : LAKE_MID }
     sh.uniforms.uSwell = SWELL
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWp; varying float vUp; varying vec3 vSw; uniform float uTime; uniform vec2 uMid; uniform vec3 uSwell;')
+      .replace('#include <common>', `#include <common>
+${river ? 'attribute vec4 aRiv; varying vec4 vRiv;' : ''}
+varying vec3 vWp; varying float vUp; varying vec3 vSw; uniform float uTime; uniform vec2 uMid; uniform vec3 uSwell;`)
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         vSw = vec3(0.0);
+        ${river ? 'vRiv = aRiv;' : ''}
         ${
           swell
             ? `{ // the surface really rises and falls here: five wave trains, dying out towards the beach and the edge of the patch
@@ -72,6 +76,7 @@ function build(m: THREE.MeshStandardMaterial, lake: boolean, swell = false) {
       .replace(
         '#include <common>',
         `#include <common>
+        ${river ? 'varying vec4 vRiv;' : ''}
         varying vec3 vWp; varying float vUp; varying vec3 vSw; uniform vec3 uSwell; uniform float uTime, uRefl, uCloud, uSkyCap, uRain; uniform sampler2D uWave; uniform vec2 uMid;
         mat2 wRot(float a) { float s = sin(a), c = cos(a); return mat2(c, -s, s, c); }
         vec2 wSl(vec2 p) { return texture2D(uWave, p).rg - 0.502; }
@@ -79,7 +84,7 @@ function build(m: THREE.MeshStandardMaterial, lake: boolean, swell = false) {
       )
       .replace(
         '#include <color_fragment>',
-        `${lake && !swell ? 'if (distance(vWp.xz, uSwell.xy) < uSwell.z * 0.985) discard; // the patch of real waves lies here\n        ' : ''}${lake ? 'vec2 wP = vWp.xz - uMid;' : 'vec2 wP = vWp.xz - floor(cameraPosition.xz / 256.0) * 256.0; // keeps float precision far from the origin'}
+        `${lake && !swell && !river ? 'if (distance(vWp.xz, uSwell.xy) < uSwell.z * 0.985) discard; // the patch of real waves lies here\n        ' : ''}${river ? '// the pattern is carried along by the current: x across the river, y downstream; quick in the middle, slow at the banks\n        vec2 wP = vec2(vRiv.x + sin(vRiv.y / 47.0) * 2.0, vRiv.y - uTime * 1.7);' : lake ? 'vec2 wP = vWp.xz - uMid;' : 'vec2 wP = vWp.xz - floor(cameraPosition.xz / 256.0) * 256.0; // keeps float precision far from the origin'}
         float wDist = length(vWp - cameraPosition);
         vec3 wV = (cameraPosition - vWp) / wDist;
         float wT = uTime;
@@ -98,6 +103,7 @@ function build(m: THREE.MeshStandardMaterial, lake: boolean, swell = false) {
         wS += wSl(vec2(wP.y, -wP.x) / 2.0 + vec2(-0.09, 0.11) * wT) * 0.16;`
         }
         wS += wSl(wP / 1.28 + vec2(0.30, 0.22) * wT) * (0.20 + uRain * 0.45);
+        ${river ? '{ vec2 wB = normalize(vRiv.zw); wS = wS.x * vec2(-wB.y, wB.x) + wS.y * wB; }' : ''}
         float wF = pow(1.0 - clamp(wV.y, 0.0, 1.0), 4.0);
         ${
           lake
@@ -113,6 +119,7 @@ function build(m: THREE.MeshStandardMaterial, lake: boolean, swell = false) {
         // crests let the light through, and the steepest ones break
         wDeep += vec3(0.012, 0.075, 0.068) * smoothstep(0.02, 0.26, vSw.x);
         wFoam = max(wFoam, smoothstep(0.22, 0.38, vSw.x + length(vSw.yz) * 0.6) * smoothstep(0.54, 0.72, texture2D(uWave, wP / 0.9 + wT * 0.03).b * 0.5 + wN * 0.5) * 0.4);
+        ${river ? '// silt green, with streaks of foam where the current runs over the stones\n        wDeep = mix(vec3(0.075, 0.15, 0.12), vec3(0.022, 0.075, 0.068), 1.0 - exp(-wM / 14.0));\n        wFoam = max(wFoam * 0.5, smoothstep(0.66, 0.84, texture2D(uWave, wP * vec2(0.09, 0.022)).b * 0.6 + wN * 0.4) * 0.35);' : ''}
         diffuseColor = vec4(mix(wDeep, vec3(0.62, 0.66, 0.66), wFoam), max(wA, wFoam) * smoothstep(0.0, 0.5, wM));`
             : `diffuseColor.rgb *= 0.55 + 0.35 * wGust;
         diffuseColor.a = max(diffuseColor.a, wF);`
@@ -151,6 +158,10 @@ export const lakeWater = () => (lakeM ??= build(new THREE.MeshStandardMaterial({
 let swellM: THREE.MeshStandardMaterial | null = null
 /** the same water with real waves in it, for the patch round the camera */
 export const swellWater = () => (swellM ??= build(new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 0.07, metalness: 0, depthWrite: false, side: THREE.DoubleSide }), true, true))
+
+let riverM: THREE.MeshStandardMaterial | null = null
+/** running water: needs aRiv = metres across, metres downstream, heading */
+export const riverWater = () => (riverM ??= build(new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 0.09, metalness: 0, depthWrite: false, side: THREE.DoubleSide }), true, false, true))
 
 const pools = new Map<string, THREE.MeshStandardMaterial>()
 /** ponds, canals and fountain basins */

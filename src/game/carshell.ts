@@ -20,6 +20,8 @@ export interface ShellShape {
   sideRear: number
   rearGlass: boolean
   bed?: [number, number]
+  /** how far the bonnet edge lies behind the bumper */
+  lean?: number
   /** how square the body is: 0 soft, 1 like a folded box */
   square: number
 }
@@ -66,8 +68,11 @@ export function buildShell(L: number, W: number, H: number, wheelR: number, arch
     if (e <= 0) return z
     const t = Math.min(1.25, e / 0.6)
     const q = Math.min(1.1, Math.abs(x) / (W * 0.48))
-    const v = Math.max(-1.2, Math.min(1.2, (y - 0.5) / 0.4))
-    return z - Math.sign(z) * t * t * ((boxy ? 0.09 : s.square > 0.9 ? 0.2 : 0.27) * Math.pow(q, 2.4) + (boxy ? 0 : 0.05) * v * v)
+    // seen from the side the face leans back above the bumper, and tucks in a little below it
+    const box = s.square > 0.9
+    const v = y > 0.5 ? Math.min(1.35, (y - 0.5) / 0.27) : Math.max(-1, (y - 0.5) / 0.34) * 0.6
+    const lean = boxy ? (z > 0 && !box ? 0.09 : 0) : box ? 0.02 : z > 0 ? (s.lean ?? 0.1) : 0.045
+    return z - Math.sign(z) * t * t * ((boxy ? (box ? 0.09 : 0.2) : box ? 0.12 : z > 0 ? 0.36 : 0.3) * Math.pow(q, 2.7) + lean * v * v)
   }
   const plan = (z: number) => {
     // modern bodies draw in towards nose and tail over a longer way than the folded-box ones
@@ -80,7 +85,20 @@ export function buildShell(L: number, W: number, H: number, wheelR: number, arch
     const q = Math.max(0, 1 - (F - Math.abs(z)) / 0.13)
     return 1 - Math.sqrt(Math.max(0, 1 - q * q))
   }
-  const shoulderAt = (z: number) => soft(s.shoulder, z, 0.13) - endRound(z) * (boxy ? 0.05 : 0.07)
+  /** the leading edge of a modern bonnet rolls over into the face */
+  const roll = (z: number) => {
+    const q = Math.max(0, 1 - (F - z) / 0.24)
+    return s.square > 0.9 ? 0 : 1 - Math.sqrt(Math.max(0, 1 - q * q))
+  }
+  const shoulderAt = (z: number) => soft(s.shoulder, z, 0.13) - endRound(z) * (boxy ? 0.05 : 0.06) - roll(z) * 0.045
+  /** two creases run down the bonnet from the pillars to the badge */
+  const crease = (x: number, z: number) => {
+    if (boxy || s.square > 0.9 || z < s.zFB + 0.04 || z > F - 0.12) return 0
+    const t = (z - s.zFB) / (F - s.zFB)
+    const k = Math.min(1, (z - s.zFB - 0.04) / 0.2) * Math.min(1, (F - 0.12 - z) / 0.25)
+    const d = (Math.abs(x) - W * (0.3 - 0.1 * t)) / 0.05
+    return k * 0.011 * (d < 0 ? Math.exp(-d * d * 0.12) : Math.exp(-d * d * 2.2))
+  }
   /** the windscreen and rear window are curved in plan */
   const sweepAt = (z: number) => {
     const front = z > s.zFT ? Math.min(1, (z - s.zFT) / (s.zFB - s.zFT)) * Math.max(0, 1 - Math.max(0, z - s.zFB) / 0.7) : 0
@@ -126,7 +144,7 @@ export function buildShell(L: number, W: number, H: number, wheelR: number, arch
   // ---- rows of a half section ----
   const LOW = detail ? [0, 0.04, 0.12, 0.24, 0.36, 0.48, 0.58, 0.67, 0.74, 0.8, 0.86, 0.92, 0.96, 1] : [0, 0.15, 0.4, 0.62, 0.8, 0.94, 1]
   const MID = detail ? 5 : 2
-  const TOP = detail ? 9 : 4
+  const TOP = detail ? 13 : 4
   type Kind = 'low' | 'ledge' | 'sill' | 'win' | 'rail' | 'corner' | 'edge' | 'top'
   const kinds: Kind[] = []
   const half = (z: number) => {
@@ -156,7 +174,7 @@ export function buildShell(L: number, W: number, H: number, wheelR: number, arch
     }
     p.push(at(c.yE - r))
     kinds.push('rail')
-    const over = (q: number): [number, number, number] => [c.xE * (1 - q), c.yE + (c.yC - c.yE) * (1 - Math.max(0, 1 - q) ** 2.4), 1]
+    const over = (q: number): [number, number, number] => [c.xE * (1 - q), c.yE + (c.yC - c.yE) * (1 - Math.max(0, 1 - q) ** 2.4) + crease(c.xE * (1 - q), z), 1]
     const q0 = 0.03 / c.xE,
       q1 = 0.07 / c.xE
     const cc = over(q0)
@@ -303,7 +321,7 @@ export function buildShell(L: number, W: number, H: number, wheelR: number, arch
     onTop: (x, z) => {
       const c = section(z)
       const q = Math.max(0, 1 - Math.abs(x) / c.xE)
-      const y = c.yE + (c.yC - c.yE) * (1 - Math.max(0, 1 - q) ** 2.4)
+      const y = c.yE + (c.yC - c.yE) * (1 - Math.max(0, 1 - q) ** 2.4) + crease(x, z)
       return [x, y, bend(x, y, z - sweepAt(z) * (x / c.xB) ** 2)]
     },
   }
@@ -326,18 +344,18 @@ export function shapeOf(id: string, kind: string, L: number, H: number): ShellSh
     return { zRB: R + 0.02, zRT: R + 0.1, zFT: F - 0.32, zFB: F - 0.05, belt: b, shoulder: [[R, b], [F, b]], roof: roof(R + 0.02, H - 0.1, R + 0.1, F - 0.32, F - 0.05, b + 0.05, 0.02), tumble: 0.03, ground: 0.34, pillars: [-4.4, -3, -1.6, -0.2, 1.2, 2.6, 4].map((z) => z), sideRear: R + 0.5, rearGlass: false, square: 1 }
   }
   if (kind === 'van') {
-    const b = Math.min(1.16, H * 0.55)
+    const b = Math.min(1.27, H * 0.585)
     const zFB = F - Math.min(0.95, L * 0.17),
       zFT = zFB - 0.62
-    return { zRB: R + 0.02, zRT: R + 0.14, zFT, zFB, belt: b, shoulder: [[R, b], [zFB - 0.1, b], [zFB + 0.1, b - 0.02], [F - 0.25, b - 0.14], [F, b - 0.26]], roof: roof(R + 0.02, H - 0.05, R + 0.14, zFT, zFB, b + 0.06, 0.05), tumble: 0.13, ground: 0.27, pillars: [zFT - 0.55, zFT - 1.7, zFT - 2.75].filter((z) => z > R + 0.5), sideRear: R + 0.3, rearGlass: false, square: 0.6 }
+    return { zRB: R + 0.02, zRT: R + 0.14, zFT, zFB, belt: b, shoulder: [[R, b], [zFB - 0.1, b], [zFB + 0.1, b - 0.02], [F - 0.3, b - 0.13], [F, b - 0.27]], roof: roof(R + 0.02, H - 0.05, R + 0.14, zFT, zFB, b + 0.06, 0.05), tumble: 0.13, ground: 0.27, pillars: [zFT - 0.55, zFT - 1.7, zFT - 2.75].filter((z) => z > R + 0.5), sideRear: R + 0.3, rearGlass: false, square: 0.6 }
   }
   if (kind === 'pickup') {
-    const b = 1.13
+    const b = 1.2
     const zFB = F - L * 0.262,
       zFT = zFB - 0.62,
       zRB = R + L * 0.325,
       zRT = zRB + 0.16
-    return { zRB, zRT, zFT, zFB, belt: b, shoulder: [[R, b - 0.02], [zFB - 0.2, b], [zFB + 0.15, b - 0.005], [F - 0.4, b - 0.05], [F - 0.1, b - 0.09], [F, b - 0.14]], roof: roof(zRB, b + 0.06, zRT, zFT, zFB, b + 0.07, 0.035), tumble: 0.27, ground: 0.36, pillars: [zFT - 0.72], sideRear: zRT + 0.12, rearGlass: true, bed: [R + 0.09, zRB - 0.06], square: 0.7 }
+    return { zRB, zRT, zFT, zFB, belt: b, shoulder: [[R, b - 0.02], [zFB - 0.2, b], [zFB + 0.15, b - 0.005], [F - 0.4, b - 0.055], [F - 0.1, b - 0.11], [F, b - 0.16]], roof: roof(zRB, b + 0.06, zRT, zFT, zFB, b + 0.07, 0.035), tumble: 0.27, ground: 0.36, pillars: [zFT - 0.72], sideRear: zRT + 0.12, rearGlass: true, bed: [R + 0.09, zRB - 0.06], square: 0.7 }
   }
   if (id === 'ioniq6') {
     const b = 0.9,
@@ -356,32 +374,32 @@ export function shapeOf(id: string, kind: string, L: number, H: number): ShellSh
     const b = 0.86,
       zFB = F - L * 0.315,
       zFT = zFB - 0.5,
-      zRB = R + L * 0.205,
-      zRT = zRB + 0.48
+      zRB = R + L * 0.185,
+      zRT = zRB + 0.4
     return { zRB, zRT, zFT, zFB, belt: b, shoulder: [[R, b - 0.01], [R + 0.3, b + 0.005], [zFB, b], [F - 0.3, b - 0.035], [F, b - 0.055]], roof: roof(zRB, b + 0.05, zRT, zFT, zFB, b + 0.05, 0.022), tumble: 0.29, ground: 0.2, pillars: [zFT - 0.62], sideRear: zRT - 0.06, rearGlass: true, square: 1 }
   }
   const lift = H / 1.45
   if (kind === 'coupe') {
     const m3 = id === 'm3'
-    const b = m3 ? 0.9 : 0.87,
+    const b = m3 ? 0.965 : 0.94,
       zFB = F - L * (m3 ? 0.31 : 0.35),
       zFT = zFB - 0.78,
       zRB = R + L * (m3 ? 0.16 : 0.12),
       zRT = zRB + (m3 ? 0.72 : 1.05)
-    return { zRB, zRT, zFT, zFB, belt: b, shoulder: [[R, b + 0.06], [R + 0.35, b + 0.075], [archRear(L), b + 0.05], [-0.2, b - 0.01], [zFB, b - 0.03], [F - 0.55, 0.79], [F - 0.12, 0.73], [F, 0.66]], roof: roof(zRB, b + 0.13, zRT, zFT, zFB, b + 0.03, 0.035), tumble: 0.45, ground: 0.15, pillars: m3 ? [zFT - 0.6] : [zFT - 0.86], sideRear: zRT - 0.1, rearGlass: true, square: 0.15 }
+    return { zRB, zRT, zFT, zFB, belt: b, shoulder: [[R, b + 0.06], [R + 0.35, b + 0.075], [archRear(L), b + 0.05], [-0.2, b - 0.01], [zFB, b - 0.02], [F - 0.55, 0.86], [F - 0.12, 0.775], [F, 0.71]], roof: roof(zRB, b + 0.13, zRT, zFT, zFB, b + 0.03, 0.035), tumble: 0.52, ground: 0.15, pillars: m3 ? [zFT - 0.6] : [zFT - 0.86], sideRear: zRT - 0.1, rearGlass: true, square: 0.15 }
   }
-  const b = 0.9 * lift
+  const b = 0.985 * lift
   if (kind === 'hatch') {
     const zFB = F - L * 0.262,
       zFT = zFB - 0.74,
-      zRB = R + 0.06,
-      zRT = R + 0.52
-    return { zRB, zRT, zFT, zFB, belt: b, shoulder: [[R, b + 0.075], [R + 0.5, b + 0.055], [-0.3, b], [zFB, b - 0.03], [F - 0.42, 0.8], [F - 0.1, 0.735], [F, 0.67]], roof: roof(zRB, b + 0.13, zRT, zFT, zFB, b + 0.03), tumble: 0.38, ground: 0.17, pillars: [zFT - 0.56, zFT - 1.36], sideRear: zRT - 0.12, rearGlass: true, square: 0.3 }
+      zRB = R + 0.1,
+      zRT = R + 0.56
+    return { zRB, zRT, zFT, zFB, belt: b, shoulder: [[R, b + 0.075], [R + 0.5, b + 0.055], [-0.3, b], [zFB, b - 0.03], [F - 0.42, 0.875 * lift], [F - 0.1, 0.785], [F, 0.715]], roof: roof(zRB, b + 0.13, zRT, zFT, zFB, b + 0.03), tumble: 0.46, ground: 0.17, pillars: [zFT - 0.56], sideRear: zRT + 0.24, rearGlass: true, square: 0.3 }
   }
   const zFB = F - L * 0.268,
     zFT = zFB - 0.76,
     zRB = R + L * 0.125,
     zRT = zRB + 0.68
-  return { zRB, zRT, zFT, zFB, belt: b, shoulder: [[R, b + 0.05], [R + 0.4, b + 0.06], [zRB + 0.3, b + 0.045], [-0.2, b], [zFB, b - 0.03], [F - 0.45, 0.79], [F - 0.1, 0.73], [F, 0.665]], roof: roof(zRB, b + 0.11, zRT, zFT, zFB, b + 0.03), tumble: 0.39, ground: 0.17, pillars: [zFT - 0.58, zFT - 1.42], sideRear: zRT - 0.22, rearGlass: true, square: 0.3 }
+  return { zRB, zRT, zFT, zFB, belt: b, shoulder: [[R, b + 0.05], [R + 0.4, b + 0.06], [zRB + 0.3, b + 0.045], [-0.2, b], [zFB, b - 0.03], [F - 0.45, 0.87 * lift], [F - 0.1, 0.785], [F, 0.715]], roof: roof(zRB, b + 0.11, zRT, zFT, zFB, b + 0.03), tumble: 0.47, ground: 0.17, pillars: [zFT - 0.58, zFT - 1.42], sideRear: zRT - 0.22, rearGlass: true, square: 0.3 }
 }
 const archRear = (L: number) => -L * 0.29

@@ -16,6 +16,8 @@ import { findJunctions } from './junctions'
 import { BuildingIndex, NavGraph, RoadIndex } from './roadnet'
 import { buildTerrain } from './terrain'
 import { buildRoads } from './roads'
+import { buildRivers, makeRivers } from './river'
+import { buildKofteciler } from './kofteciler'
 import { buildLake, lakeOutline } from './lake'
 import { buildBusStops, type BusStop } from './busstops'
 import { buildBuildings, buildMosques, type MosqueInfo } from './buildings'
@@ -69,6 +71,8 @@ export class World {
   shopNpcs: NpcDef[] = []
   shopUpdate: (night: number, x: number, z: number) => void = () => undefined
 
+  kofteUpdate: ReturnType<typeof buildKofteciler>['update'] = () => undefined
+
   constructor(public data: WorldData) {}
 
   static async build(data: WorldData, report: (p: number, msg: string) => void): Promise<World> {
@@ -84,6 +88,9 @@ export class World {
 
     const keban = kebanReservoir(w.hf)
     data.areas.push({ t: 'water', p: keban.outline, n: 'Keban Baraj Gölü' })
+    w.hf.rivers = makeRivers(data)
+    w.hf.rivers.bridges(data.roads, w.hf)
+    data.pois.push({ n: 'Fırat Nehri', k: 'attraction', x: -9890, z: -3560 }, { n: 'Murat Nehri', k: 'attraction', x: 15990, z: -1120 })
     data.pois.push({ n: 'Keban Barajı', k: 'attraction', x: -9540, z: -3800 })
     applyCorrections(data)
     await step(0.12, 'Yol ağı kuruluyor · ' + data.roads.length.toLocaleString('tr-TR') + ' gerçek yol')
@@ -119,6 +126,7 @@ export class World {
     w.group.add(terrainG)
     w.lake = buildLake(w.hf)
     w.group.add(w.lake)
+    w.group.add(buildRivers(w.hf.rivers, w.hf))
     const dam = buildKeban(w.hf, keban)
     dam.group.name = 'st:keban'
     w.group.add(dam.group)
@@ -204,7 +212,16 @@ export class World {
     w.group.add(vd.group)
     w.shops.push(...vd.shops)
     w.shopNpcs.push(...vd.npcs)
-    w.solids = vd.solids.concat(dam.solids)
+    const kf = buildKofteciler(data, w.hf)
+    w.group.add(kf.group)
+    w.shops.push(...kf.shops)
+    w.shopNpcs.push(...kf.npcs)
+    for (const f of kf.fronts) {
+      w.street.block(f.x, f.z, 4.4)
+      w.kerbCars.clear(f.x, f.z, 9)
+    }
+    w.kofteUpdate = kf.update
+    w.solids = vd.solids.concat(dam.solids, kf.solids)
 
     const lmm = buildLandmarkModels(lmTargets, w.hf)
     lmm.group.name = 'st:landmarks'

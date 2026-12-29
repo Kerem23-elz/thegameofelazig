@@ -20,6 +20,9 @@ export interface NpcDef {
   scarf: boolean
   skin: number
   hair: number
+  /** on a stool, height of the ground given by the seat */
+  sit?: boolean
+  y?: number
 }
 
 export interface Shop {
@@ -240,6 +243,9 @@ export function buildShops(data: WorldData, hf: Heightfield, roadIndex: RoadInde
   }
 
   // ---------- storefront on a real building facade (or a free-standing kiosk) ----------
+  // stretches of wall that already carry a shop: two neighbours in the data often fall on the same few metres
+  const taken: { x: number; z: number; w: number }[] = []
+  const isFree = (x: number, z: number, w: number) => !taken.some((o) => Math.hypot(o.x - x, o.z - z) < (o.w + w) / 2 + 0.2)
   const buildStore = (poi: PoiData, kind: ShopKind): boolean => {
     const id = shops.length
     const rnd = mulberry(Math.floor(poi.x * 13 + poi.z * 7))
@@ -255,10 +261,11 @@ export function buildShops(data: WorldData, hf: Heightfield, roadIndex: RoadInde
     if (bi >= 0) {
       const b = bIndex.buildings[bi]
       const n = b.p.length / 2
-      let best = 1e9,
-        bi2 = -1
+      let best = 1e9
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n
+        const ax = b.p[i * 2],
+          az = b.p[i * 2 + 1]
         const ex = b.p[j * 2] - b.p[i * 2],
           ez = b.p[j * 2 + 1] - b.p[i * 2 + 1]
         const len = Math.hypot(ex, ez)
@@ -267,26 +274,29 @@ export function buildShops(data: WorldData, hf: Heightfield, roadIndex: RoadInde
           mz = b.p[i * 2 + 1] + ez / 2
         const cl = roadIndex.clearance(mx + (ez / len) * 1.2, mz - (ex / len) * 1.2, 40)
         const score = cl + 0.25 * Math.hypot(mx - poi.x, mz - poi.z) - len * 0.05
-        if (score < best) {
-          best = score
-          bi2 = i
+        if (score >= best) continue
+        const tx = ex / len,
+          tz = ez / len
+        // the wall may be shared: try the full width at the right spot first, then slide along, then a narrower shop
+        const wide = Math.min(Math.max(4.5, len * 0.8), 9)
+        search: for (const ww of wide > 4.6 ? [wide, 4.5] : [wide]) {
+          const lo = Math.min(ww / 2 + 0.3, len / 2),
+            hi = Math.max(len - ww / 2 - 0.3, lo)
+          const t0 = Math.max(lo, Math.min(hi, (poi.x - ax) * tx + (poi.z - az) * tz))
+          for (let s = 0; s <= hi - lo + 0.5; s += 0.5)
+            for (const t of [t0 - s, t0 + s]) {
+              if (t < lo - 0.01 || t > hi + 0.01 || !isFree(ax + tx * t, az + tz * t, ww)) continue
+              best = score
+              w = ww
+              nx = tz
+              nz = -tx
+              ox = ax + tx * t
+              oz = az + tz * t
+              break search
+            }
         }
       }
-      if (bi2 < 0) return false
-      const j = (bi2 + 1) % n
-      const ax = b.p[bi2 * 2],
-        az = b.p[bi2 * 2 + 1],
-        ex = b.p[j * 2] - ax,
-        ez = b.p[j * 2 + 1] - az
-      const len = Math.hypot(ex, ez)
-      const tx = ex / len,
-        tz = ez / len
-      nx = tz
-      nz = -tx
-      w = Math.min(Math.max(4.5, len * 0.8), 9)
-      const t = Math.max(w / 2 + 0.3, Math.min(len - w / 2 - 0.3, (poi.x - ax) * tx + (poi.z - az) * tz))
-      ox = ax + tx * t
-      oz = az + tz * t
+      if (best === 1e9) return false
     } else {
       const near = roadIndex.nearest(poi.x, poi.z, 45)
       if (!near) return false
@@ -301,13 +311,14 @@ export function buildShops(data: WorldData, hf: Heightfield, roadIndex: RoadInde
         px -= nx * (near.hw + 7 - near.d)
         pz -= nz * (near.hw + 7 - near.d)
       }
-      if (bIndex.insideAny(px, pz, 4)) return false
+      if (bIndex.insideAny(px, pz, 4) || !isFree(px, pz, 6.5)) return false
       ox = px
       oz = pz
       w = 6.5
       // little kiosk building behind the storefront
       c.box(w + 0.4, 3.6, 4.2, 0, 0, -2.1, plain(['#e8dfca', '#dcd4c2', '#d9e0e3'][Math.floor(rnd() * 3)]), plain('#8a8782'))
     }
+    taken.push({ x: ox, z: oz, w })
     const rot = Math.atan2(nx, nz)
     const sn = Math.sin(rot),
       cs = Math.cos(rot)
@@ -316,7 +327,9 @@ export function buildShops(data: WorldData, hf: Heightfield, roadIndex: RoadInde
     const bayX = -w * 0.17
     const doorX = w * 0.3
     // display bay: frame, back wall glow, shelves, glass front
-    c.box(bay, 2.4, 0.8, bayX, 0.1, 0.4, plain('#2a2d31'), plain('#2a2d31'))
+    const rim = plain('#2a2d31')
+    for (const y of [0, 2.4]) c.box(bay, 0.12, 0.8, bayX, y, 0.4, rim, rim)
+    for (const s of [-1, 1]) c.box(0.07, 2.4, 0.8, bayX + s * (bay / 2 - 0.035), 0.05, 0.4, rim, rim)
     c.box(bay - 0.12, 2.2, 0.06, bayX, 0.15, 0.04, glowMat, glowMat)
     product(c, kind, bay - 0.4, rnd, bayX, 0.1, 0.02)
     if (kind === 'clothes') for (let i = 0; i < 2; i++) mannequin(c, bayX - bay * 0.22 + i * bay * 0.44, 0.35, ['#c0392b', '#2f5d8a', '#3d7a5a'][Math.floor(rnd() * 3)])

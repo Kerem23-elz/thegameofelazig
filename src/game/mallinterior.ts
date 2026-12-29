@@ -1,8 +1,10 @@
+import { Glow, Lamp } from '../graphics/lightPool'
 import * as THREE from 'three'
 import { Collector, plain } from './landmarkmodels'
 import { cardFoliage } from './props'
 import { BRANDS, type Brand } from './malldata'
 import type { ShopInterior } from './interiors'
+import { makeClerk } from './humans'
 import { kitPoster } from './kit'
 
 /** The shopping-mall hall lives far outside the city next to the shop rooms. One hall serves every mall. */
@@ -73,7 +75,6 @@ export function buildMallInterior(): ShopInterior & { counters: MallCounter[] } 
   // ---- 12 store bays, 6 per side ----
   const counters: MallCounter[] = []
   const nb = Math.floor((hd * 2) / bay)
-  const skin = plain('#d9a77f', 0.8)
   BRANDS.forEach((b, k) => {
     const side = k % 2 ? 1 : -1
     const i = Math.floor(k / 2)
@@ -98,11 +99,10 @@ export function buildMallInterior(): ShopInterior & { counters: MallCounter[] } 
     c.box(0.9, 0.05, 3.5, cx, 1.05, zc, white, white)
     c.box(0.3, 0.28, 0.4, cx, 1.1, zc - 0.9, dark, dark)
     const sx = cx + side * 0.9
-    c.cyl(0.2, 0.24, 0.62, sx, 0.55, zc + 0.5, acc, 10)
-    c.cyl(0.07, 0.07, 0.12, sx, 1.15, zc + 0.5, skin, 8)
-    c.sphere(0.13, sx, 1.38, zc + 0.5, skin)
-    c.cyl(0.08, 0.1, 0.55, sx, 0, zc + 0.4, dark, 8)
-    c.cyl(0.08, 0.1, 0.55, sx, 0, zc + 0.6, dark, 8)
+    const clerk = makeClerk(k * 577 + 31, b.bg)
+    clerk.position.set(sx - side * 0.2, 0, zc + 0.5)
+    clerk.rotation.y = (-side * Math.PI) / 2
+    g.add(clerk)
     counters.push({ x: MALL_IN.x + cx - side * 1.1, z: MALL_IN.z + zc, brand: b })
     // back wall: product shelves in the brand colour, a promo poster, and a price-board
     const cols0 = ['#d34a3a', '#e8b83a', '#3f8f5a', '#3a6bc4', '#f2f2f0', '#9a5aa8', '#1b1c20']
@@ -111,7 +111,7 @@ export function buildMallInterior(): ShopInterior & { counters: MallCounter[] } 
       for (let j = 0; j < 9; j++) c.box(0.25, 0.32, 0.55, xb - side * 0.3, 1.05 + lvl * 0.5, zc - 3.2 + j * 0.8, plain(cols0[(j + lvl * 2 + k) % cols0.length], 0.6), plain('#999'))
     }
     c.add(new THREE.PlaneGeometry(2.6, 1.0), sign(b.n.toUpperCase() + ' · FIRSAT', b.bg, b.fg), c.place(xb - side * 0.15, 3.0, zc, side > 0 ? -Math.PI / 2 : Math.PI / 2))
-    c.add(new THREE.PlaneGeometry(1.2, 0.6), sign('₺ İNDİRİM %30', '#c0392b', '#ffffff'), c.place(cx - side * 0.5, 1.9, zc + 1.4, side > 0 ? -Math.PI / 2 : Math.PI / 2))
+    c.add(new THREE.PlaneGeometry(1.2, 0.6), sign('₺ İNDİRİM %30', '#c0392b', '#ffffff'), c.place(cx - side * 0.5, 2.55, zc + 1.4, side > 0 ? -Math.PI / 2 : Math.PI / 2))
     // themed props
     const cols = ['#d34a3a', '#e8b83a', '#3f8f5a', '#3a6bc4', '#f2f2f0', '#9a5aa8', '#1b1c20']
     if (b.look === 'rack') {
@@ -208,11 +208,11 @@ export function buildMallInterior(): ShopInterior & { counters: MallCounter[] } 
   c.build(g, false)
   // lighting: the engine switches the sun off indoors, so the hall brings its own
   for (const lz of [-22, -11, 0, 11, 22]) {
-    const l = new THREE.PointLight('#fff2d6', 22, 26, 1.5)
+    const l = new Lamp('#fff2d6', 22, 26, 1.5)
     l.position.set(0, h - 0.8, lz)
     g.add(l)
   }
-  g.add(new THREE.HemisphereLight('#fff6ea', '#a09580', 1.0))
+  g.add(new Glow('#fff6ea', '#a09580', 1.0))
   g.position.set(MALL_IN.x, 0, MALL_IN.z)
   g.visible = false
   return {

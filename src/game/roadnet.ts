@@ -291,6 +291,17 @@ export class BuildingIndex {
     let e = 0
     buildings.forEach((b, bi) => {
       const n = b.p.length / 2
+      // one winding for all: shopfronts, doors and balconies find the outside of a wall by it
+      let area = 0
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n
+        area += b.p[i * 2] * b.p[j * 2 + 1] - b.p[j * 2] * b.p[i * 2 + 1]
+      }
+      if (area < 0) {
+        const r: number[] = []
+        for (let i = n - 1; i >= 0; i--) r.push(b.p[i * 2], b.p[i * 2 + 1])
+        b.p = r
+      }
       this.edgeStart.push(e)
       let x0 = 1e9,
         z0 = 1e9,

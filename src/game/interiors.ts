@@ -1,7 +1,9 @@
+import { Glow, Lamp } from '../graphics/lightPool'
 import * as THREE from 'three'
 import { Collector, plain } from './landmarkmodels'
 import type { ShopKind } from './shopdata'
 import { buildMallInterior } from './mallinterior'
+import { makeClerk } from './humans'
 import { kitPoster } from './kit'
 
 /** Shop interiors live far outside the city, one room per shop kind; only one is visible at a time. */
@@ -107,13 +109,9 @@ export function room(kind: ShopKind, o?: RoomLook): ShopInterior {
   c.box(0.4, 0.28, 0.35, 0.9, 1.06, cz, dark, dark)
   c.box(0.3, 0.2, 0.04, 0.9, 1.3, cz - 0.1, new THREE.MeshBasicMaterial({ color: '#7fe3a6', toneMapped: false }), dark)
   // cashier behind the counter
-  const shirt = plain(p.accent, 0.8)
-  const skin = plain('#d9a77f', 0.8)
-  c.cyl(0.2, 0.24, 0.62, -0.2, 0.55, cz - 0.7, shirt, 10)
-  c.cyl(0.07, 0.07, 0.12, -0.2, 1.15, cz - 0.7, skin, 8)
-  c.sphere(0.13, -0.2, 1.38, cz - 0.7, skin)
-  c.cyl(0.08, 0.1, 0.55, -0.28, 0.0, cz - 0.7, dark, 8)
-  c.cyl(0.08, 0.1, 0.55, -0.12, 0.0, cz - 0.7, dark, 8)
+  const clerk = makeClerk([...(o?.n ?? kind)].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) % 99991, p.accent)
+  clerk.position.set(-0.2, 0, cz - 0.62)
+  g.add(clerk)
   // brand panel above counter
   const nm: Record<string, string> = { market: 'MARKET', pharmacy: 'ECZANE', bakery: 'FIRIN', cafe: 'KAFE', restaurant: 'LOKANTA', bank: 'BANKA', clothes: 'GİYİM', fan: 'ELAZIĞSPOR' }
   if (o) c.add(new THREE.PlaneGeometry(4.4, 0.62), label(o.n, o.bg, o.fg, 896, 128), c.place(0, 2.45, -hd + 0.05))
@@ -295,10 +293,10 @@ export function room(kind: ShopKind, o?: RoomLook): ShopInterior {
     shelf(-hw + 0.4, -0.4, Math.PI / 2, 2.4)
   }
   c.build(g, false)
-  const light = new THREE.PointLight('#fff2d6', 5, 14, 1.6)
+  const light = new Lamp('#fff2d6', 5, 14, 1.6)
   light.position.set(0, h - 0.5, 0)
   g.add(light)
-  g.add(new THREE.HemisphereLight('#fff6ea', '#8a7a68', 0.5))
+  g.add(new Glow('#fff6ea', '#8a7a68', 0.5))
   g.position.set(SHOP_IN.x, 0, SHOP_IN.z)
   g.visible = false
   return { group: g, inX: SHOP_IN.x, inZ: SHOP_IN.z + hd - 1.1, counterX: SHOP_IN.x, counterZ: SHOP_IN.z + cz + 0.9, doorX: SHOP_IN.x, doorZ: SHOP_IN.z + hd - 0.6 }

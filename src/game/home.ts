@@ -1,3 +1,4 @@
+import { Glow, Lamp } from '../graphics/lightPool'
 import * as THREE from 'three'
 import { Collector, plain, type LMTarget } from './landmarkmodels'
 
@@ -6,7 +7,7 @@ export const HOME = { x: 7000, z: 7000, hw: 3.4, hd: 2.8, h: 2.8 }
 
 export interface HomeInfo {
   interior: THREE.Group
-  light: THREE.PointLight
+  light: Lamp
   doorX: number // outside door (world)
   doorZ: number
   exitX: number // where the hero stands after leaving
@@ -22,7 +23,7 @@ export interface HomeInfo {
 
 const mkMat = (hex: string, rough = 0.85) => plain(hex, rough)
 
-function buildInterior(): { g: THREE.Group; light: THREE.PointLight } {
+function buildInterior(): { g: THREE.Group; light: Lamp } {
   const g = new THREE.Group()
   const c = new Collector()
   const { hw, hd, h } = HOME
@@ -79,10 +80,10 @@ function buildInterior(): { g: THREE.Group; light: THREE.PointLight } {
   c.box(0.05, 0.6, 0.9, -hw + 0.02, 1.5, -0.4, dark, dark)
   c.box(0.04, 0.5, 0.8, -hw + 0.05, 1.5, -0.4, mkMat('#4b8a6a'), mkMat('#4b8a6a'))
   c.build(g, false)
-  const light = new THREE.PointLight('#ffd9a0', 9, 14, 1.6)
+  const light = new Lamp('#ffd9a0', 9, 14, 1.6)
   light.position.set(0, h - 0.4, 0)
   g.add(light)
-  g.add(new THREE.HemisphereLight('#fff1dc', '#8a6a4a', 0.45))
+  g.add(new Glow('#fff1dc', '#8a6a4a', 0.45))
   g.position.set(HOME.x, 0, HOME.z)
   g.visible = false
   return { g, light }

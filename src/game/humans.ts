@@ -1,26 +1,13 @@
 import * as THREE from 'three'
-import { bodyPart, type SculptName } from './body'
+import { frozen, restPose, type BodyMesh } from './people'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 export const SHIRTS = ['#8e3b34', '#2b3947', '#b9a469', '#4c6a5a', '#bfc0be', '#56678f', '#75503c', '#232427', '#93707f', '#a8683f', '#686b6d', '#dedcd6', '#36597c', '#6d7650', '#c9bfae', '#3f4a3c']
 export const JACKETS = ['#23262b', '#3a3329', '#2c3a4d', '#4a4e4a', '#5b4636', '#3d4636', '#6a6d70', '#1d1f22']
 export const PANTS = ['#1d2430', '#2b2b30', '#3a3f52', '#554433', '#66686a', '#2b4560', '#463a2b', '#3d5876', '#75664f']
 export const SKIN = ['#e6b996', '#d9a47b', '#c68e68', '#f2c9a7', '#b07a55', '#9a6644']
-export const HAIR = ['#1a1412', '#2b1d14', '#43301f', '#6b4a2c', '#8c8c8c', '#0f0f10']
+export const HAIR = ['#1a1412', '#2b1d14', '#43301f', '#6b4a2c', '#8b8176', '#0f0f10']
 export const SCARF = ['#1f2d3d', '#6b3340', '#41605b', '#bfb7a9', '#584a63', '#8d7a54', '#232324', '#96616f']
-
-function withColor(g: THREE.BufferGeometry, hex: string): THREE.BufferGeometry {
-  const c = new THREE.Color(hex)
-  const n = g.attributes.position.count
-  const a = new Float32Array(n * 3)
-  for (let i = 0; i < n; i++) {
-    a[i * 3] = c.r
-    a[i * 3 + 1] = c.g
-    a[i * 3 + 2] = c.b
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(a, 3))
-  return g
-}
 
 /** boxes [w, length, h, x, y, z] merged into a weapon */
 function gun(b: number[][]): THREE.BufferGeometry {
@@ -79,31 +66,61 @@ export function makeBust(rnd: () => number, female?: boolean, look?: Look): THRE
 function bustGeometry(rnd: () => number, female?: boolean, look?: Look): THREE.BufferGeometry {
   const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)]
   const shirt = look?.shirt ?? pick(SHIRTS),
-    skin = look?.skin ?? pick(SKIN)
-  const dy = -0.88
-  const part = (n: SculptName, hex: string) => {
-    const g = bodyPart(n, false).clone().translate(0, dy, 0).toNonIndexed()
-    const c = new THREE.Color(hex)
-    const a = g.attributes.color as THREE.BufferAttribute
-    for (let k = 0; k < a.count; k++) a.setXYZ(k, a.getX(k) * c.r, a.getY(k) * c.g, a.getZ(k) * c.b)
-    return g
-  }
-  const limb = (g: THREE.BufferGeometry, hex: string) => {
-    g.deleteAttribute('uv')
-    return withColor(g.index ? g.toNonIndexed() : g, hex)
-  }
-  const parts: THREE.BufferGeometry[] = [part('torso', shirt), part('head', skin), bodyPart('face', false).clone().translate(0, dy, 0)]
-  // arms reaching forward to the wheel
-  for (const sx of [-1, 1]) {
-    parts.push(limb(new THREE.CapsuleGeometry(0.05, 0.3, 4, 8).rotateX(Math.PI / 2.6).translate(sx * 0.2, 0.36, 0.16), shirt))
-    parts.push(limb(new THREE.SphereGeometry(0.042, 8, 6).translate(sx * 0.2, 0.44, 0.34), skin))
-  }
-  if (!look && female && rnd() < 0.55) parts.push(part('scarf', pick(SCARF)))
-  else if (look?.style === 2) {
-    /* bald */
-  } else parts.push(part('hair', look?.hair ?? pick(HAIR)))
-  if (look?.beard) parts.push(part('beard', look.hair))
-  return mergeGeometries(parts)!
+    skin = look?.skin ?? pick(SKIN),
+    hair = look?.hair ?? pick(HAIR)
+  const f = female && !look ? 1 : 0
+  const lv = look ? 1 : 2 // strangers are only ever seen through the glass
+  const pose = restPose(!!f)
+  pose.sit = true
+  pose.curl = pose.curlL = 0.9
+  pose.headY = look ? 0 : (rnd() - 0.5) * 0.3
+  // both hands on the wheel
+  pose.arms = [{ x: -0.72, y: 0.1, z: 0, bend: -0.75 }, { x: -0.72, y: -0.1, z: 0, bend: -0.75 }]
+  const parts: [BodyMesh, number, string][] = [
+    [f ? 'topF' : 'topM', lv, shirt],
+    [f ? 'pantsF' : 'pantsM', 2, look?.pants ?? pick(PANTS)],
+    [f ? 'handsF' : 'handsM', lv, skin],
+    [f ? 'headF' : pick<BodyMesh>(['headA', 'headB', 'headC']), 1, skin],
+  ]
+  if (!look && f && rnd() < 0.55) parts.push(['scarf', lv, pick(SCARF)])
+  else if (look?.style !== 2) parts.push([f ? pick<BodyMesh>(['hairL', 'hairT']) : pick<BodyMesh>(['hairA', 'hairB', 'hairC']), 1, hair])
+  if (look?.beard) parts.push(['beard', 1, look.hair])
+  // the seat takes the hips at 0.55 m; the seats of the cars are measured for that
+  return frozen(pose, parts, -0.55 + 0.06, 0)
+}
+
+/** someone who works behind a counter, feet at y = 0, looking along +z */
+export function makeClerk(seed: number, shirt: string): THREE.Mesh {
+  const rnd = () => (seed = (seed * 16807 + 11) % 2147483647) / 2147483647
+  for (let i = 0; i < 4; i++) rnd()
+  const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)]
+  const f = rnd() < 0.5
+  const pose = restPose(f)
+  // both hands rest on the counter
+  pose.arms = [{ x: -0.42, y: 0.12, z: -0.07, bend: -1.0 }, { x: -0.42, y: -0.12, z: 0.07, bend: -1.0 }]
+  const skin = pick(SKIN)
+  const parts: [BodyMesh, number, string][] = [
+    [f ? 'topF' : 'topM', 1, shirt],
+    [f ? 'pantsF' : 'pantsM', 1, pick(PANTS)],
+    [f ? 'handsF' : 'handsM', 1, skin],
+    [f ? 'headF' : pick<BodyMesh>(['headA', 'headB', 'headC']), 0, skin],
+    [f ? pick<BodyMesh>(['hairL', 'hairT']) : pick<BodyMesh>(['hairA', 'hairB', 'hairC']), 0, pick(HAIR.slice(0, 4))],
+  ]
+  const eyes = [-1, 1].map((s) => {
+    const e = new THREE.SphereGeometry(0.01345, 24, 18).rotateX(Math.PI / 2)
+    e.deleteAttribute('uv')
+    const n = e.attributes.normal.array
+    const C = new Float32Array(n.length)
+    const iris = new THREE.Color(pick(['#4a2f1b', '#38240f', '#5d6b45']))
+    for (let i = 0; i < n.length; i += 3) {
+      const d = n[i + 2]
+      const c = d > 0.97 ? [0.01, 0.01, 0.01] : d > 0.86 ? [iris.r, iris.g, iris.b] : [0.72, 0.68, 0.64]
+      C.set(c, i)
+    }
+    e.setAttribute('color', new THREE.BufferAttribute(C, 3))
+    return e.translate(s * 0.0315, 1.6105, 0.0718)
+  })
+  return new THREE.Mesh(mergeGeometries([frozen(pose, parts, 0, 0), ...eyes])!, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }))
 }
 
 export const seatDefs = (kind: string, L: number, W: number): { x: number; y: number; z: number; driver?: boolean }[] => {

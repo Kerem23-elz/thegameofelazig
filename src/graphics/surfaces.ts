@@ -157,6 +157,57 @@ function maps(kind: Kind) {
   mapCache.set(kind, m)
   return m
 }
+/** height field read off a painted canvas: dark joints lie deep, light stones stand proud */
+export function heightOf(c: HTMLCanvasElement): THREE.Texture {
+  const w = c.width,
+    h = c.height
+  const d = c.getContext('2d')!.getImageData(0, 0, w, h).data
+  const a = new Float32Array(w * h)
+  let m = 0
+  for (let i = 0; i < a.length; i++) m += a[i] = d[i * 4 + 1] / 255
+  m /= a.length
+  const out = new Uint8Array(w * h * 4)
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      let s = 0
+      for (let q = -1; q <= 1; q++) for (let p = -1; p <= 1; p++) s += a[((y + q + h) % h) * w + ((x + p + w) % w)]
+      const v = Math.max(0, Math.min(1, 0.72 + (s / 9 - m) * 2.4))
+      out.set([v * 255, v * 255, v * 255, 255], ((h - 1 - y) * w + x) * 4)
+    }
+  return finish(new THREE.DataTexture(out, w, h))
+}
+/** parallax occlusion: the eye sees into the joints and round the edges of the stones (depth in metres) */
+export function displace(m: THREE.MeshStandardMaterial, height: THREE.Texture, depth: number) {
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uHgt = { value: height }
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uHgt;')
+      .replace(
+        '#include <map_fragment>',
+        `vec2 pUv = vMapUv; vec3 pGu, pGv; float pK = 1.0 - smoothstep(7.0, 26.0, length(vViewPosition));
+        { vec3 pN = normalize(vNormal), px = dFdx(-vViewPosition), py = dFdy(-vViewPosition);
+          vec2 ux = dFdx(vMapUv), uy = dFdy(vMapUv);
+          vec3 r1 = cross(py, pN), r2 = cross(pN, px); float dt = dot(px, r1); dt = abs(dt) < 1e-9 ? 1e-9 : dt;
+          pGu = (r1 * ux.x + r2 * uy.x) / dt; pGv = (r1 * ux.y + r2 * uy.y) / dt;
+          if (pK > 0.0) {
+            vec3 V = normalize(vViewPosition); float vn = max(abs(dot(V, pN)), 0.22);
+            vec3 t = (V - pN * dot(V, pN)) / vn * ${depth.toFixed(4)} * pK;
+            vec2 st = -vec2(dot(pGu, t), dot(pGv, t)) / 10.0; float lay = 1.0, hh = textureGrad(uHgt, pUv, ux, uy).r, ph = hh;
+            for (int i = 0; i < 10; i++) { if (hh >= lay) break; ph = hh; lay -= 0.1; pUv += st; hh = textureGrad(uHgt, pUv, ux, uy).r; }
+            if (lay < 1.0) { float a1 = hh - lay, b1 = lay + 0.1 - ph; pUv -= st * a1 / max(a1 + b1, 1e-4); }
+          }
+          diffuseColor *= textureGrad(map, pUv, ux, uy); diffuseColor.rgb *= mix(1.0, 0.72 + 0.36 * textureGrad(uHgt, pUv, ux, uy).r, pK); }`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        if (pK > 0.0) { vec2 e = 1.0 / vec2(textureSize(uHgt, 0)); float h0 = texture2D(uHgt, pUv).r;
+          normal = normalize(normal - (pGu * (texture2D(uHgt, pUv + vec2(e.x, 0.0)).r - h0) / e.x + pGv * (texture2D(uHgt, pUv + vec2(0.0, e.y)).r - h0) / e.y) * ${depth.toFixed(4)} * pK); }`,
+      )
+  }
+  m.customProgramCacheKey = () => 'displace' + depth
+  return m
+}
 const matCache = new Map<string, THREE.MeshStandardMaterial>()
 /** a material with colour variation, relief and roughness; one uv unit is one texture tile */
 export function surface(kind: Kind, hex: string, bump = 1): THREE.MeshStandardMaterial {

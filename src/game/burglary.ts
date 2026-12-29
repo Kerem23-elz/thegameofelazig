@@ -1,3 +1,4 @@
+import { Glow, Lamp } from '../graphics/lightPool'
 import { BAY } from './streetshops'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -25,7 +26,7 @@ export class HouseDoors {
   private door: THREE.InstancedMesh
   private lamp: THREE.InstancedMesh
   /** the porch lamp of the closest door really lights the step */
-  private glow = new THREE.PointLight('#ffd08a', 0, 9, 1.6)
+  private glow = new Lamp('#ffd08a', 0, 9, 1.6)
   private lx = 1e9
   private lz = 1e9
 
@@ -264,11 +265,11 @@ export function buildFlat(): FlatInfo {
   }, 2.2, hd - 1.0)
   put('nakit', 'Zarftaki nakit', 700, 2.8, hd - 0.3, (q) => q.box(0.2, 0.03, 0.11, 2.75, 0.8, hd - 0.32, plain('#5f8f62', 0.8), plain('#cfe0c4', 0.8), 0.2), 2.9, hd - 1.0)
 
-  const l1 = new THREE.PointLight('#a9c4f0', 9, 14, 1.5)
+  const l1 = new Lamp('#a9c4f0', 9, 14, 1.5)
   l1.position.set(-hw + 1, 2.0, -1.2)
-  const l2 = new THREE.PointLight('#ffb765', 3.2, 8, 1.7)
+  const l2 = new Lamp('#ffb765', 3.2, 8, 1.7)
   l2.position.set(3.1, 1.3, -hd + 0.6)
-  g.add(l1, l2, new THREE.HemisphereLight('#a9bbdd', '#6a584a', 1.0))
+  g.add(l1, l2, new Glow('#a9bbdd', '#6a584a', 1.0))
   g.position.set(FLAT.x, 0, FLAT.z)
   g.visible = false
   return { group: g, loot, inX: FLAT.x - 0.2, inZ: FLAT.z + hd - 2.9, outX: FLAT.x - 0.2, outZ: FLAT.z + hd - 0.6 }
