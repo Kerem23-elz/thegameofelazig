@@ -9,8 +9,31 @@ import { waveTexture } from './tiles'
  */
 /** centre of the lake: its waves are measured from here, close enough to stay sharp */
 export const LAKE_MID = new THREE.Vector2()
+/** xz of the middle of the patch of real waves round the camera, and its radius (0 = none) */
+export const SWELL = { value: new THREE.Vector3(0, 0, 0) }
+/** the swell itself: heading, length and height of each wave train; the same table moves the boats */
+export const WAVES: [number, number, number, number][] = [
+  [0.82, 0.57, 34, 0.15],
+  [0.35, 0.94, 19, 0.085],
+  [0.98, -0.2, 11.3, 0.05],
+  [-0.3, 0.95, 6.1, 0.026],
+  [0.6, -0.8, 3.7, 0.013],
+]
+/** height of the water above its level at a place, metres from the shore given */
+export function swellAt(x: number, z: number, shore: number, t: number): number {
+  const k = Math.max(0, Math.min(1, (shore - 2) / 26))
+  let h = 0
+  for (const [dx, dz, l, a] of WAVES) {
+    const w = 6.28318 / l
+    h += a * Math.sin(((x - LAKE_MID.x) * dx + (z - LAKE_MID.y) * dz) * w - Math.sqrt(9.81 * w) * t)
+  }
+  return h * k * k * (3 - 2 * k)
+}
+const f = (v: number) => v.toFixed(5)
 
-function build(m: THREE.MeshStandardMaterial, lake: boolean) {
+function build(m: THREE.MeshStandardMaterial, lake: boolean, swell = false) {
+  // three tells programs apart by the text of the hook below, which is the same for all kinds of water
+  m.customProgramCacheKey = () => `water-${lake}-${swell}`
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = shared.uTime
     sh.uniforms.uRefl = shared.uRefl
@@ -19,8 +42,23 @@ function build(m: THREE.MeshStandardMaterial, lake: boolean) {
     sh.uniforms.uRain = shared.uRain
     sh.uniforms.uWave = { value: waveTexture() }
     sh.uniforms.uMid = { value: LAKE_MID }
+    sh.uniforms.uSwell = SWELL
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWp; varying float vUp;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWp; varying float vUp; varying vec3 vSw; uniform float uTime; uniform vec2 uMid; uniform vec3 uSwell;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vSw = vec3(0.0);
+        ${
+          swell
+            ? `{ // the surface really rises and falls here: five wave trains, dying out towards the beach and the edge of the patch
+          vec2 sp = (modelMatrix * vec4(position, 1.0)).xz - uMid;
+          float sk = smoothstep(2.0, 28.0, color.a * 60.0) * (1.0 - smoothstep(uSwell.z * 0.62, uSwell.z * 0.97, distance(sp + uMid, uSwell.xy)));
+          ${WAVES.map(([x, z, l, a]) => `{ float w = ${f(6.28318 / l)}, q = dot(sp, vec2(${f(x)}, ${f(z)})) * w - ${f(Math.sqrt((9.81 * 6.28318) / l))} * uTime; vSw.x += ${f(a)} * sin(q); vSw.yz += ${f(a)} * w * cos(q) * vec2(${f(x)}, ${f(z)}); }`).join('\n          ')}
+          vSw *= sk; transformed.y += vSw.x; }`
+            : ''
+        }`,
+      )
       .replace(
         '#include <project_vertex>',
         `#include <project_vertex>
@@ -34,14 +72,14 @@ function build(m: THREE.MeshStandardMaterial, lake: boolean) {
       .replace(
         '#include <common>',
         `#include <common>
-        varying vec3 vWp; varying float vUp; uniform float uTime, uRefl, uCloud, uSkyCap, uRain; uniform sampler2D uWave; uniform vec2 uMid;
+        varying vec3 vWp; varying float vUp; varying vec3 vSw; uniform vec3 uSwell; uniform float uTime, uRefl, uCloud, uSkyCap, uRain; uniform sampler2D uWave; uniform vec2 uMid;
         mat2 wRot(float a) { float s = sin(a), c = cos(a); return mat2(c, -s, s, c); }
         vec2 wSl(vec2 p) { return texture2D(uWave, p).rg - 0.502; }
         float wFoam = 0.0;`,
       )
       .replace(
         '#include <color_fragment>',
-        `${lake ? 'vec2 wP = vWp.xz - uMid;' : 'vec2 wP = vWp.xz - floor(cameraPosition.xz / 256.0) * 256.0; // keeps float precision far from the origin'}
+        `${lake && !swell ? 'if (distance(vWp.xz, uSwell.xy) < uSwell.z * 0.985) discard; // the patch of real waves lies here\n        ' : ''}${lake ? 'vec2 wP = vWp.xz - uMid;' : 'vec2 wP = vWp.xz - floor(cameraPosition.xz / 256.0) * 256.0; // keeps float precision far from the origin'}
         float wDist = length(vWp - cameraPosition);
         vec3 wV = (cameraPosition - vWp) / wDist;
         float wT = uTime;
@@ -72,6 +110,9 @@ function build(m: THREE.MeshStandardMaterial, lake: boolean) {
         wFoam = smoothstep(0.80, 0.99, wRoll) * exp(-wM / 3.5) * smoothstep(0.42, 0.62, wN);
         wFoam = max(wFoam, exp(-wM / 0.55) * smoothstep(0.35, 0.6, wN));
         wFoam *= smoothstep(0.0, 0.25, wM);
+        // crests let the light through, and the steepest ones break
+        wDeep += vec3(0.012, 0.075, 0.068) * smoothstep(0.02, 0.26, vSw.x);
+        wFoam = max(wFoam, smoothstep(0.22, 0.38, vSw.x + length(vSw.yz) * 0.6) * smoothstep(0.54, 0.72, texture2D(uWave, wP / 0.9 + wT * 0.03).b * 0.5 + wN * 0.5) * 0.4);
         diffuseColor = vec4(mix(wDeep, vec3(0.62, 0.66, 0.66), wFoam), max(wA, wFoam) * smoothstep(0.0, 0.5, wM));`
             : `diffuseColor.rgb *= 0.55 + 0.35 * wGust;
         diffuseColor.a = max(diffuseColor.a, wF);`
@@ -83,7 +124,7 @@ function build(m: THREE.MeshStandardMaterial, lake: boolean) {
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
         if (abs(vUp) > 0.5) {
-          vec3 wN3 = normalize(vec3(-wS.x, 1.0, -wS.y));
+          vec3 wN3 = normalize(vec3(-wS.x - vSw.y, 1.0, -wS.y - vSw.z));
           wN3 = normalize(wN3 + wV * max(0.0, 0.03 - dot(wN3, wV))); // never tilt away from the eye
           normal = normalize((viewMatrix * vec4(wN3, 0.0)).xyz);
         }`,
@@ -106,6 +147,10 @@ function build(m: THREE.MeshStandardMaterial, lake: boolean) {
 
 let lakeM: THREE.MeshStandardMaterial | null = null
 export const lakeWater = () => (lakeM ??= build(new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 0.07, metalness: 0, depthWrite: false, side: THREE.DoubleSide }), true))
+
+let swellM: THREE.MeshStandardMaterial | null = null
+/** the same water with real waves in it, for the patch round the camera */
+export const swellWater = () => (swellM ??= build(new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 0.07, metalness: 0, depthWrite: false, side: THREE.DoubleSide }), true, true))
 
 const pools = new Map<string, THREE.MeshStandardMaterial>()
 /** ponds, canals and fountain basins */

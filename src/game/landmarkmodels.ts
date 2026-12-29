@@ -1,3 +1,4 @@
+import { later } from './streaming'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { mulberry, polyArea, type Heightfield, type WorldData } from './data'
@@ -449,6 +450,24 @@ function flagMat(): THREE.MeshStandardMaterial {
 }
 
 // ---------- geometry collector (merges everything per material) ----------
+/** takes the same orders as a Collector but only writes them down: the shapes are made when `play` hands them to a real one */
+export function recorder(): Collector & { play(c: Collector): void } {
+  const calls: [string, unknown[]][] = []
+  const place = Collector.prototype.place.bind(new Collector())
+  return new Proxy({} as Collector & { play(c: Collector): void }, {
+    get: (_, k) =>
+      k === 'place'
+        ? place
+        : k === 'play'
+          ? (c: Collector) => {
+              for (const [f, a] of calls) (c as unknown as Record<string, (...a: unknown[]) => void>)[f](...a)
+            }
+          : (...a: unknown[]) => {
+              calls.push([k as string, a])
+            },
+  })
+}
+
 export class Collector {
   buckets = new Map<THREE.Material, THREE.BufferGeometry[]>()
   sign: (text: string, w: number, h: number, x: number, y: number, z: number, ry: number) => void = () => undefined
@@ -1069,6 +1088,8 @@ export function buildLandmarkModels(targets: LMTarget[], hf: Heightfield): LMRes
       count++
       continue
     }
+    const eager = t.a === 'stadium' || t.n === 'Kaya Apartmanı' // the match and the player's home hold on to these
+    const raise = (into: THREE.Object3D) => {
     const sig = sigFor(t.n)
     const build = sig ? sig.fn : (B[t.a] ?? B.office)
     const rnd = mulberry(Math.floor(t.x * 3.1 + t.z * 1.7) + t.n.length)
@@ -1102,7 +1123,10 @@ export function buildLandmarkModels(targets: LMTarget[], hf: Heightfield): LMRes
     c.build(g)
     g.position.set(t.cx, t.base !== undefined ? y0 : y0 - 0.15, t.cz)
     g.rotation.y = -t.ang
-    group.add(g)
+    into.add(g)
+    }
+    if (eager) raise(group)
+    else later(group, { kind: 'landmarks', x: t.cx, z: t.cz, r: Math.hypot(t.w, t.l) / 2 + 5, make: raise })
     count++
   }
   return {

@@ -4,6 +4,7 @@ import { asphaltGrit, roadWear } from '../graphics/tiles'
 import type { Heightfield, RoadData } from './data'
 import type { NavGraph, RoadIndex } from './roadnet'
 import { mulberry } from './data'
+import { later } from './streaming'
 import { makeCanvas } from './util'
 
 const TILE = 500
@@ -130,16 +131,14 @@ export interface RoadMeshes {
 export function buildRoads(roads: RoadData[], hf: Heightfield, graph: NavGraph, index: RoadIndex): RoadMeshes {
   const group = new THREE.Group()
   const lift = asphaltLift
-  type Bucket = { dual: Part; dash: Part; plain: Part; dirt: Part; walk: Part }
-  const buckets = new Map<string, Bucket>()
-  const bucket = (x: number, z: number): Bucket => {
+  type Bucket = { dual: Part; dash: Part; plain: Part; dirt: Part; walk: Part; disc: Part; w: Part; y: Part }
+  /** what has to be laid in each tile; the geometry itself is made when somebody comes near */
+  const jobs = new Map<string, ((b: Bucket) => void)[]>()
+  const job = (x: number, z: number, f: (b: Bucket) => void) => {
     const k = Math.floor(x / TILE) + ',' + Math.floor(z / TILE)
-    let b = buckets.get(k)
-    if (!b) {
-      b = { dual: newPart(), dash: newPart(), plain: newPart(), dirt: newPart(), walk: newPart() }
-      buckets.set(k, b)
-    }
-    return b
+    const l = jobs.get(k)
+    if (l) l.push(f)
+    else jobs.set(k, [f])
   }
 
   const ribbon = (part: Part, pts: number[], off0: number, off1: number, y0: number, bridge: [number, number] | null, vscale: number, flipU = false) => {
@@ -288,19 +287,18 @@ export function buildRoads(roads: RoadData[], hf: Heightfield, graph: NavGraph, 
       }
       const piece = pts.slice(start * 2, end * 2 + 2)
       const mid = Math.floor(piece.length / 4) * 2
-      const b = bucket(piece[mid], piece[mid + 1])
       const br: [number, number] | null = bridge ? [bridge[0] + ((bridge[1] - bridge[0]) * start) / (n - 1), bridge[0] + ((bridge[1] - bridge[0]) * end) / (n - 1)] : null
       const vs = 12
-      ribbon(b[kind], piece, -half, half, lift(r.c), br, vs)
-      if (r.c <= 4 && !r.b) {
-        for (const side of [1, -1]) sidewalk(b.walk, piece, half, side, lift(r.c), ri)
-      }
+      const own = ri
+      job(piece[mid], piece[mid + 1], (b) => {
+        ribbon(b[kind], piece, -half, half, lift(r.c), br, vs)
+        if (r.c <= 4 && !r.b) for (const side of [1, -1]) sidewalk(b.walk, piece, half, side, lift(r.c), own)
+      })
       start = end
     }
   }
 
   // junction discs cover the wedge gaps where ribbons meet
-  const discs = new Map<string, Part>()
   for (let i = 0; i < graph.xs.length; i++) {
     const nb = new Set(graph.adj[i].map((e) => e.to))
     if (graph.adj[i].length < 3 && nb.size < 3) continue
@@ -313,12 +311,7 @@ export function buildRoads(roads: RoadData[], hf: Heightfield, graph: NavGraph, 
     if (minC >= 5) continue
     const x = graph.xs[i],
       z = graph.zs[i]
-    const k = Math.floor(x / TILE) + ',' + Math.floor(z / TILE)
-    let part = discs.get(k)
-    if (!part) {
-      part = newPart()
-      discs.set(k, part)
-    }
+    job(x, z, ({ disc: part }) => {
     const base = part.pos.length / 3
     const y = hf.at(x, z) + lift(minC) + 0.004
     part.pos.push(x, y, z)
@@ -335,15 +328,12 @@ export function buildRoads(roads: RoadData[], hf: Heightfield, graph: NavGraph, 
       part.uv.push(0.5 + Math.cos(a) * 0.3, 0.5 + Math.sin(a) * 0.3)
       part.idx.push(base, base + 1 + ((s + 1) % seg), base + 1 + s)
     }
+    })
   }
 
   // ---- crosswalks, stop lines and the yellow studded slabs in front of them ----
-  const paint = new Map<string, { w: Part; y: Part }>()
   for (const j of graph.junctions)
-    for (const a of j.arms) {
-      const k = Math.floor(a.x / TILE) + ',' + Math.floor(a.z / TILE)
-      let p = paint.get(k)
-      if (!p) paint.set(k, (p = { w: newPart(), y: newPart() }))
+    for (const a of j.arms) job(a.x, a.z, (p) => {
       const quad = (part: Part, u0: number, u1: number, v0: number, v1: number, up: number) => {
         const b = part.pos.length / 3
         for (const [u, v] of [
@@ -373,7 +363,7 @@ export function buildRoads(roads: RoadData[], hf: Heightfield, graph: NavGraph, 
       }
       // cars keep right: seen from the junction they arrive on the right-hand side of the arm
       if (a.in && (j.lights || a.cross)) quad(p.w, -a.hw + 0.25, a.out ? -0.15 : a.hw - 0.25, a.stop - a.walk - 0.2, a.stop - a.walk + 0.2, y)
-    }
+    })
 
   const mats = {
     dual: roadMaterial('dual'),
@@ -429,26 +419,34 @@ export function buildRoads(roads: RoadData[], hf: Heightfield, graph: NavGraph, 
     g.computeBoundingSphere()
     return g
   }
-  const add = (p: Part, mat: THREE.Material) => {
+  const add = (group: THREE.Group, p: Part, mat: THREE.Material) => {
     if (!p.idx.length) return
     const m = new THREE.Mesh(toGeo(p), mat)
     m.receiveShadow = true
     group.add(m)
   }
-  for (const b of buckets.values()) {
-    add(b.dual, mats.dual)
-    add(b.dash, mats.dash)
-    add(b.plain, mats.plain)
-    add(b.dirt, mats.dirt)
-    add(b.walk, walkMat)
-  }
-  for (const p of discs.values()) add(p, mats.plain)
   const line = (color: string) => new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, color, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 })
   const whiteM = line('#d8d6cc'),
     yellowM = line('#d3a92c')
-  for (const p of paint.values()) {
-    add(p.w, whiteM)
-    add(p.y, yellowM)
+  for (const [k, list] of jobs) {
+    const [tx, tz] = k.split(',').map(Number)
+    later(group, {
+      kind: 'roads',
+      x: (tx + 0.5) * TILE,
+      z: (tz + 0.5) * TILE,
+      r: TILE * 0.85,
+      *make(into) {
+        const b: Bucket = { dual: newPart(), dash: newPart(), plain: newPart(), dirt: newPart(), walk: newPart(), disc: newPart(), w: newPart(), y: newPart() }
+        for (const f of list) {
+          f(b)
+          yield
+        }
+        for (const [p, m] of [[b.dual, mats.dual], [b.dash, mats.dash], [b.plain, mats.plain], [b.dirt, mats.dirt], [b.walk, walkMat], [b.disc, mats.plain], [b.w, whiteM], [b.y, yellowM]] as const) {
+          add(into, p, m)
+          yield
+        }
+      },
+    })
   }
   return { group, asphaltLift: lift }
 }

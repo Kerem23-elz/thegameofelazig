@@ -37,8 +37,3 @@ tools/_arsiv
 
 # TV master of the promo film, too big for the repo
 /tanitim-1080p.mp4
-
-# private social media panel, this computer only
-/panel.html
-/panel/
-/src/panel/

@@ -1,3 +1,5 @@
+import type { CinePass } from '../graphics/cinePass'
+import { updateLake } from './lake'
 import * as THREE from 'three'
 import type { KerbCar } from './kerbcars'
 import { loadWorldData, type PlaceData, type PoiData } from './data'
@@ -279,7 +281,7 @@ export class Game {
     const l = this.look
     const h = this.peds?.hero
     if (h) {
-      Object.assign(h, { skinHex: l.skin, hairHex: l.hair, hairStyle: l.style, beard: l.beard, kit: l.kit, sleeves: l.kit === undefined, shirtHex: l.shirt, pantsHex: l.pants, shoeHex: l.shoe, female: l.female, scale: l.height * (l.female ? 0.95 : 1), scarf: -1 })
+      Object.assign(h, { skinHex: l.skin, hairHex: l.hair, hairStyle: l.style, beard: l.beard, kit: l.gakgos ? undefined : l.kit, sleeves: l.kit === undefined || !!l.gakgos, shirtHex: l.shirt, pantsHex: l.pants, shoeHex: l.shoe, female: l.female, scale: l.height * (l.female ? 0.95 : 1), gakgos: l.gakgos, scarf: -1 })
     }
     if (this.player) {
       const out = this.onFoot
@@ -445,6 +447,8 @@ export class Game {
 
   async load() {
     const report = (p: number, msg: string) => {
+      if (this.disposed) throw new Error('closed') // a page that was left does not go on building
+      performance.mark(msg)
       this.hud.loadP = p
       this.hud.loadMsg = msg
       this.emit()
@@ -573,11 +577,30 @@ export class Game {
     this.traffic.init(this.spawn.x, this.spawn.z)
     for (const a of this.traffic.cars) a.v.sync(0.016, this.ctx)
 
+    // only the streets around the player are made now; the rest of the province follows as the player moves
+    await this.streamer.prime(this.spawn.x, this.spawn.z, 420, (p) => report(0.96 + p * 0.03, 'Çevren kuruluyor'))
     this.post = new PostFX(this.renderer, this.scene, this.camera, window.innerWidth, window.innerHeight)
     this.onResize()
     this.applyQuality()
     this.overhaul = new WorldVisualOverhaul({ scene: this.scene, camera: this.camera, renderer: this.renderer, post: this.post, sky: this.sky, worldRoot: this.world.group, hf: this.world.hf, lamps: this.world.props.lamps, player: () => this.player, vehicles: () => [this.player, ...this.traffic.all().map((a) => a.v)], quality: () => this.settings.quality, active: () => !this.inShop && !this.inHome })
     this.graphics = new Graphics({ scene: this.scene, renderer: this.renderer, camera: this.camera, sky: this.sky, post: this.post, overhaul: this.overhaul, streamer: this.streamer })
+    const ov = this.overhaul
+    this.streamer.onBuilt = (g) => ov.adoptIn(g)
+    const compile = (g: THREE.Object3D) => {
+      // the program depends on where it is drawn to: ask for the one the picture pass will use
+      const r = this.renderer,
+        was = r.getRenderTarget()
+      r.setRenderTarget(this.post.composer.readBuffer)
+      const p = r.compileAsync(g, this.camera, this.scene)
+      r.setRenderTarget(was)
+      return p
+    }
+    this.streamer.compile = compile
+    // the materials around the player are translated while the loading screen is still up, not in the first second of play
+    report(0.99, 'Malzemeler hazırlanıyor')
+    this.sky.update(0, this.camera, this.player.group.position)
+    await Promise.race([compile(this.scene), new Promise((r) => setTimeout(r, 15000))])
+    if (this.disposed) throw new Error('closed')
     this.camPos.set(this.spawn.x + 14, 7, this.spawn.z + 14)
     this.hud.mode = 'menu'
     report(1, 'Hazır')
@@ -693,10 +716,14 @@ export class Game {
     const touch = isTouch()
     // a phone always protects its frame rate; elsewhere the player may switch this off
     if ((!touch && q !== 'ultra' && !this.settings.autoPerf) || this.hud.mode !== 'play' || !this.post) return
-    const want = touch || q !== 'ultra' ? 48 : 30
+    const want = touch || q !== 'ultra' ? 48 : 42
     this.perfLow = fps < want ? this.perfLow + (fps < want * 0.6 ? 2 : 1) : 0
-    this.perfHigh = fps >= 57 ? this.perfHigh + 1 : 0
-    const min = q === 'ultra' ? 0.4 : touch ? 0.55 : 0.7
+    // a picture coarser than the screen is given its sharpness back as soon as there is some room
+    const coarse = q === 'ultra' && !touch && this.resScale < this.nativeScale() - 0.01
+    this.perfHigh = fps >= (coarse ? want + 3 : 57) ? this.perfHigh + 1 : 0
+    // Ultra is measured in 4K pixels: on a smaller screen its floor lies a little below the screen's own size
+    const min = q === 'ultra' && !touch ? Math.min(0.7, this.nativeScale() * 0.8) : touch ? 0.55 : 0.68
+    this.strain(fps, want, min)
     if (this.stuck > 0) this.stuck--
     let next = this.resScale
     if (fps < want * 0.4 && this.perfLow >= 2 && !this.before && !this.stuck && this.resScale > min) {
@@ -709,7 +736,7 @@ export class Game {
       this.stuck = 60
     } else if (this.perfLow >= 3 && this.stuck > 0) return
     else if (this.perfLow >= 3) next = Math.max(min, this.resScale - (fps < want * 0.6 ? 0.2 : 0.1))
-    else if (this.perfHigh >= 16) next = Math.min(1, this.resScale + 0.08)
+    else if (this.perfHigh >= (coarse ? 6 : 16)) next = Math.min(1, this.resScale + 0.08)
     else return
     this.perfLow = this.perfHigh = 0
     if (next === this.resScale) return
@@ -726,7 +753,26 @@ export class Game {
   private samples() {
     if (isTouch()) return 2
     const r = pixelRatioFor(this.settings.quality, this.resScale)
-    return innerWidth * innerHeight * r * r > 4.5e6 ? 2 : 4
+    const q = this.settings.quality
+    return this.strained || q === 'high' || q === 'ultra' || innerWidth * innerHeight * r * r > 4.5e6 ? 2 : 4
+  }
+  /** resScale at which the picture has exactly the pixels of the screen */
+  private nativeScale() {
+    return Math.min(1, (innerWidth * devicePixelRatio) / 3840)
+  }
+  /** still too slow at the smallest size: give up the costliest effects one by one (0 none, 1 half, 2 all of them) */
+  private strained = 0
+  private strainT = 0
+  private strain(fps: number, want: number, min: number) {
+    if (this.strained >= 2 || !this.overhaul) return
+    this.strainT = fps < want * 0.75 && this.resScale <= min + 0.02 ? this.strainT + 1 : 0
+    if (this.strainT < 6) return
+    this.strainT = 0
+    this.strained++
+    this.overhaul.strain = this.strained
+    this.overhaul.applyQuality()
+    this.sky.shadows.slow = this.strained
+    this.post.setSamples(this.samples())
   }
 
   private scaledFor = ''
@@ -734,8 +780,11 @@ export class Game {
     const q = this.settings.quality
     if (this.scaledFor !== q) {
       this.scaledFor = q
-      // 4K is reached from below: it starts a little finer than the screen and grows only while the graphics card keeps up
-      this.resScale = q === 'ultra' && !isTouch() ? Math.min(1, Math.max(0.5, (innerWidth * devicePixelRatio * 1.25) / 3840)) : 1
+      // 4K is reached from below: it starts at the size of the screen and grows only while the graphics card keeps up
+      this.resScale = q === 'ultra' && !isTouch() ? this.nativeScale() : 1
+      this.strained = this.strainT = 0
+      this.sky.shadows.slow = 0
+      if (this.overhaul) this.overhaul.strain = 0
       this.perfLow = this.perfHigh = this.before = this.stuck = 0
     }
     this.renderer.setPixelRatio(screenRatio(q, this.resScale))
@@ -787,8 +836,7 @@ export class Game {
         this.sky.setHour(this.sky.hour + 3)
         break
       case 'KeyY':
-        this.sky.rainTarget = this.sky.rainTarget > 0.2 ? 0 : 1
-        this.notify(this.sky.rainTarget ? 'Yağmur başlıyor' : 'Hava açılıyor')
+        this.cycleWeather()
         break
       case 'Digit1':
       case 'Digit2':
@@ -2081,11 +2129,23 @@ export class Game {
   }
   /** first-person view on foot */
   private footFP = false
+  /** clear, rain, snow, clear again */
+  cycleWeather() {
+    const s = this.sky
+    const next = s.snowTarget > 0.2 ? 0 : s.rainTarget > 0.2 ? 2 : 1
+    s.rainTarget = next === 1 ? 1 : 0
+    s.snowTarget = next === 2 ? 1 : 0
+    this.notify(['Hava açılıyor', 'Yağmur başlıyor', 'Kar başlıyor'][next])
+  }
   cycleCamera() {
     if (this.onFoot) {
       this.footFP = !this.footFP
       this.orbitPitch = 0
-    } else this.camMode = (this.camMode + 1) % 3
+    } else {
+      this.camMode = (this.camMode + 1) % 6
+      this.cineT = 99
+      this.notify(`Kamera: ${['Takip', 'Sürücü', 'Uzak', 'Ön tampon', 'Alçak takip', 'Sinema 85 mm'][this.camMode]}`)
+    }
   }
   cancelMissionPublic() {
     this.cancelMission()
@@ -2351,8 +2411,11 @@ export class Game {
   private frame() {
     const real = this.clock.getDelta()
     const dt = Math.min(real, 0.07)
-    this.fpsAcc += Math.min(real, 1)
-    this.fpsN++
+    // a frame of half a second is a tab that was in the background, not a slow computer
+    if (real < 0.5) {
+      this.fpsAcc += real
+      this.fpsN++
+    }
     if (this.fpsAcc > 0.5) {
       this.hud.fps = Math.round(this.fpsN / this.fpsAcc)
       this.adaptRes(this.hud.fps)
@@ -2371,6 +2434,11 @@ export class Game {
         this.acc -= H
       }
       if (n >= 7) this.acc = 0
+      // people walk once per picture, not once per physics step
+      this.peds.eye.copy(this.camera.position)
+      this.camera.getWorldDirection(this.peds.gaze)
+      const f = this.onFoot ? this.peds.hero : this.player
+      this.peds.update(dt, f.x, f.z, this.player, this.traffic.all().map((x) => x.v).filter((x) => x.group.visible))
       this.gameplay(dt)
     }
     const v = this.player
@@ -2394,6 +2462,7 @@ export class Game {
     this.world.kerbCars.update(this.camera.position)
     this.world.grass.radius = this.inShop || this.inHome ? 0 : { low: 14, medium: 30, high: 42, ultra: 56 }[this.settings.quality]
     this.world.grass.update(this.camera.position)
+    updateLake(this.world.lake, this.world.hf, this.camera.position)
     this.world.parkUpdate(this.sky.night)
     this.world.lmUpdate(this.sky.night)
     this.world.shopUpdate(this.sky.night, this.onFoot ? this.peds.hero.x : this.player.x, this.onFoot ? this.peds.hero.z : this.player.z)
@@ -2409,6 +2478,7 @@ export class Game {
     g.uSpeed.value = damp(g.uSpeed.value, this.settings.motionFx ? clamp((v.speed * 3.6 - 60) / 160, 0, 1) : 0, 3, dt)
     g.uDamage.value = clamp(1 - v.hp / 40, 0, 1) * (0.7 + 0.3 * Math.sin(performance.now() / 180))
     g.uFlash.value = this.sky.flash * 0.6
+    shared.uIn.value = this.inShop || this.inHome ? 1 : 0
     this.graphics?.updateGraphics(dt, performance.now() / 1000, {
       paused: mode === 'pause',
       indoors: !!(this.inShop || this.inHome),
@@ -2471,9 +2541,7 @@ export class Game {
     this.enforceWorldLimits(v, hero)
     const focus = this.onFoot ? (Object.assign(Object.create(v), { x: hero.x, z: hero.z }) as Vehicle) : v
     this.traffic.update(h, focus, { chase: this.heat >= 1 })
-    this.peds.eye.copy(this.camera.position)
     this.traffic.walkers = this.peds.crossers
-    this.peds.update(h, focus.x, focus.z, v, this.traffic.all().map((x) => x.v).filter((x) => x.group.visible))
     const ais = this.traffic.all()
     for (const a of ais) if (a.v.group.visible) a.v.step(h, this.ctx)
     for (const p of this.parked) p.step(h, this.ctx)
@@ -2811,6 +2879,18 @@ export class Game {
 
   private tyreEffects(v: Vehicle, dt: number) {
     const sp = v.speed
+    // loose snow thrown up behind all four wheels
+    if (shared.uSnow.value > 0.35 && sp > 4 && !v.airborne) {
+      let n = Math.min(90, sp * 3.2) * dt * shared.uSnow.value
+      while (n > Math.random()) {
+        n--
+        const side = Math.random() < 0.5 ? -1 : 1
+        const rz = (Math.random() < 0.7 ? -0.5 : 0.5) * v.spec.wheelbase - 0.3
+        const wx = v.x + Math.sin(v.psi) * rz + Math.cos(v.psi) * side * v.spec.width * 0.46
+        const wz = v.z + Math.cos(v.psi) * rz - Math.sin(v.psi) * side * v.spec.width * 0.46
+        this.smoke.emit(wx, v.y + 0.05, wz, v.vx * 0.3 + (Math.random() - 0.5) * 1.5, 0.8 + Math.random() * 1.6, v.vz * 0.3 + (Math.random() - 0.5) * 1.5, 0.12 + Math.random() * 0.25, 1.1, 0.7, 0.9, 0.94, 1, 0.42, 1.4, 5)
+      }
+    }
     const sliding = v.slip > 0.22 && sp > 5
     const burn = v.controls.handbrake > 0.5 && sp > 6
     if ((sliding || burn || (v.controls.throttle > 0.9 && v.rpm > 3000 && sp < 9 && !v.offroad && v.spec.drive !== 'fwd')) && !v.airborne) {
@@ -3031,16 +3111,120 @@ export class Game {
 
   /** free-flying drone camera (null = off); used for aerial tours and trailers */
   drone: { x: number; y: number; z: number; tx: number; ty: number; tz: number; fov: number; roll?: number } | null = null
+  private camPull = 0
+  private camSide = 0
+  private camRoll = 0
+  private cineSpot = 0
+  private cineT = 0
+  /** places a tracking camera can take around the car: angle from its nose, height in metres */
+  private static SPOTS: [number, number][] = [
+    [0.42, 0.62],
+    [-0.42, 0.62],
+    [0.12, 0.8],
+    [-0.95, 0.75],
+    [0.95, 0.75],
+    [2.7, 0.7],
+    [-2.7, 0.7],
+  ]
+  /** 4 = low tracking shot beside the rear wheel, 5 = 85 mm at f/1.4 with the grille in focus; returns the field of view */
+  private cineCamera(dt: number, v: Vehicle, cine: CinePass | null): number {
+    const cam = this.camera
+    const L = v.spec.length
+    const low = this.camMode === 4
+    // focal length on a picture 24 mm high
+    const mm = low ? 35 : 85
+    const fov = ((2 * Math.atan(12 / mm)) * 180) / Math.PI
+    const tall = Math.max(1, 1.5 / cam.aspect) // a phone held upright has to step back
+    const dist = low ? L * 0.5 + 3.6 * tall : L * 3.3 * tall
+    const place = (ang: number, h: number, d: number) => {
+      const a = v.psi + ang
+      const x = v.x + Math.sin(a) * d,
+        z = v.z + Math.cos(a) * d
+      return new THREE.Vector3(x, Math.max(v.y, this.ctx.hf.at(x, z) + 0.2) + h, z)
+    }
+    const clear = (ang: number, d: number) => {
+      const a = v.psi + ang
+      for (let k = 0.3; k <= 1.01; k += 0.175) {
+        const x = v.x + Math.sin(a) * d * k,
+          z = v.z + Math.cos(a) * d * k
+        if (this.ctx.buildings.insideAny(x, z, 0.5) || this.ctx.hf.at(x, z) > v.y + 0.6) return false
+        if (k > 0.35 && this.world.kerbCars.closest(x, z, 0.5)) return false
+      }
+      return true
+    }
+    const spots = Game.SPOTS
+    let ang: number, h: number
+    let d = dist
+    if (low) {
+      ang = clear(-2.35, dist) || !clear(2.35, dist) ? -2.35 : 2.35
+      h = 0.48
+    } else {
+      this.cineT += dt
+      // a new angle every dozen seconds, sooner when a wall comes between
+      if (this.cineT > 12 || !clear(spots[this.cineSpot][0], dist)) {
+        if (this.cineT > 1.2) {
+          for (let k = 1; k <= spots.length; k++) {
+            const n = (this.cineSpot + k) % spots.length
+            if (clear(spots[n][0], dist)) {
+              this.cineSpot = n
+              this.camPos.copy(place(spots[n][0], spots[n][1], dist))
+              cine?.cut()
+              break
+            }
+          }
+          this.cineT = 0
+        }
+      }
+      ;[ang, h] = spots[this.cineSpot]
+      ang += Math.sin(this.cineT * 0.22) * 0.12
+    }
+    while (d > L * 0.9 && !clear(ang + this.orbit, d)) d *= 0.86
+    const target = place(ang + this.orbit, h + Math.max(0, this.orbitPitch) * d * 0.6, d)
+    if (this.camPos.distanceToSquared(target) > 45 * 45) {
+      this.camPos.copy(target)
+      cine?.cut()
+    }
+    this.camPos.addScaledVector(this.tmp.set(v.vx, 0, v.vz), dt)
+    this.camPos.lerp(target, 1 - Math.exp(-(low ? 7 : 3.2) * dt))
+    cam.position.copy(this.camPos)
+    const T = shared.uTime.value
+    cam.position.y += Math.sin(T * 1.7) * 0.006 + (low ? Math.sin(T * 23) * 0.004 * clamp(v.speed / 25, 0, 1) : 0)
+    // the grille when it faces the lens, the tail lights otherwise; the low shot looks along the flank
+    const nose = Math.cos(ang + this.orbit) > 0 ? 1 : -1
+    const mark = v.group.localToWorld(new THREE.Vector3(0, 0.62, nose * L * 0.47))
+    cam.up.set(0, 1, 0)
+    if (low) cam.lookAt(v.x + Math.sin(v.psi) * 1.6, v.y + 0.78, v.z + Math.cos(v.psi) * 1.6)
+    else cam.lookAt(v.x, v.y + v.spec.height * 0.46, v.z)
+    cam.updateMatrixWorld(true)
+    if (cine) {
+      v.group.updateMatrixWorld(true)
+      cine.focal = mm
+      cine.fstop = low ? 2.8 : 1.4
+      cine.focus = low ? Math.max(1.5, cam.position.distanceTo(v.group.position) - 0.4) : Math.max(1.5, mark.applyMatrix4(cam.matrixWorldInverse).z * -1)
+      cine.shutter = this.settings.motionFx ? 1 / 48 : 0
+      cine.car = {
+        matrix: v.group.matrixWorld,
+        half: new THREE.Vector3(v.spec.width / 2 + 0.16, v.spec.height + 0.25, L / 2 + 0.14),
+        wheelR: v.spec.wheelR,
+        wheelBase: v.spec.wheelbase,
+        track: v.spec.width,
+        spin: v.speedF / v.spec.wheelR,
+      }
+    }
+    return fov
+  }
+
   private updateCamera(dt: number, mode: Hud['mode']) {
     const v = this.player
     const cam = this.camera
     // from the driver's seat the wheel is an arm's length away; depth is reversed, so a close near plane costs no precision far off
-    const near = this.camMode === 1 && !this.onFoot && !this.drone && mode === 'play' ? 0.05 : 0.6
+    const near = (this.camMode === 1 || this.camMode === 3) && !this.onFoot && !this.drone && mode === 'play' ? 0.05 : 0.6
     if (cam.near !== near) {
       cam.near = near
       cam.updateProjectionMatrix()
     }
     if (this.drone) {
+      this.post?.useCine(false)
       const d = this.drone
       cam.position.set(d.x, d.y, d.z)
       cam.up.set(Math.sin(d.roll ?? 0), Math.cos(d.roll ?? 0), 0)
@@ -3052,6 +3236,7 @@ export class Game {
       return
     }
     const spk = v.speed * 3.6
+    const cine = this.post?.useCine(mode === 'play' && !this.onFoot && this.camMode >= 4 && !this.inShop && !this.inHome) ?? null
     if (mode === 'menu') {
       this.menuAngle += dt * 0.25
       const r = v.spec.length * 1.6 + 4
@@ -3114,9 +3299,25 @@ export class Game {
       cam.up.set(0, 1, 0).applyQuaternion(q)
       cam.lookAt(eye.clone().add(dir))
       fovTarget += 8
+    } else if (this.camMode === 3) {
+      // bumper camera: a hand's breadth above the road, the whole car's movement in it
+      v.group.updateMatrixWorld(true)
+      const p = v.model.body.localToWorld(new THREE.Vector3(0, 0.62, (back ? -1 : 1) * (L / 2 + 0.12)))
+      cam.position.copy(p)
+      const q = v.model.body.getWorldQuaternion(new THREE.Quaternion())
+      const yawL = this.orbit + back
+      cam.up.set(0, 1, 0).applyQuaternion(q)
+      cam.lookAt(p.add(new THREE.Vector3(Math.sin(yawL), 0.02 - this.orbitPitch * 0.5, Math.cos(yawL)).applyQuaternion(q)))
+      fovTarget += 10
+    } else if (this.camMode >= 4) {
+      fovTarget = this.cineCamera(dt, v, cine)
     } else {
-      const dist = (this.camMode === 2 ? 15 : 7.4 + L * 0.5) + clamp(spk * 0.012, 0, 2.5)
-      const height = (this.camMode === 2 ? 7 : 2.5) + v.spec.height * 0.6 + this.orbitPitch * dist * 0.8
+      // the camera hangs on a rope: it falls back when the car pulls away, runs up when it brakes, and looks into the bend
+      this.camPull = damp(this.camPull, clamp(v.aF * 0.13, -1.1, 1.3), 2.6, dt)
+      this.camSide = damp(this.camSide, clamp(v.omega * Math.min(v.speed, 22) * 0.16, -2, 2), 2.4, dt)
+      const far = this.camMode === 2
+      const dist = (far ? 15 : 7.2 + L * 0.5) + clamp(spk * 0.012, 0, 2.5) + this.camPull
+      const height = (far ? 7 : 2.4) + v.spec.height * 0.6 + this.orbitPitch * dist * 0.8 - clamp(spk * 0.0025, 0, 0.4)
       let target = new THREE.Vector3(v.x - Math.sin(yaw) * dist, v.y + height, v.z - Math.cos(yaw) * dist)
       // pull the camera in front of walls
       for (let k = 0; k < 6; k++) {
@@ -3125,13 +3326,25 @@ export class Game {
       }
       const gh = this.ctx.hf.at(target.x, target.z) + 1.0
       if (target.y < gh) target.y = gh
-      this.camPos.lerp(target, 1 - Math.exp(-(this.camMode === 2 ? 5 : 9) * dt))
+      // the car's own travel is taken over at once and only the rest is eased, so the distance does not stretch with speed
+      if (this.camPos.distanceToSquared(target) < 60 * 60) this.camPos.addScaledVector(this.tmp.set(v.vx, 0, v.vz), dt * 0.72)
+      const soft = 1 - Math.exp(-(far ? 4 : 6.5) * dt)
+      this.camPos.x += (target.x - this.camPos.x) * soft
+      this.camPos.z += (target.z - this.camPos.z) * soft
+      this.camPos.y += (target.y - this.camPos.y) * (1 - Math.exp(-4.5 * dt)) // bumps are softened more than bends
       cam.position.copy(this.camPos)
       if (sh > 0) cam.position.add(new THREE.Vector3((Math.random() - 0.5) * sh * 0.5, (Math.random() - 0.5) * sh * 0.5, (Math.random() - 0.5) * sh * 0.5))
-      const lookAt = new THREE.Vector3(v.x, v.y + 1.1 + v.spec.height * 0.3, v.z).addScaledVector(new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)), this.lookBack ? -3 : 4.5)
+      // wind and road at speed: two slow and one quick tremble
+      const tr = this.settings.motionFx ? clamp((spk - 70) / 130, 0, 1) * 0.022 : 0
+      const T = shared.uTime.value
+      cam.position.x += (Math.sin(T * 13.1) + 0.5 * Math.sin(T * 31.7)) * tr
+      cam.position.y += (Math.sin(T * 17.3 + 1) + 0.6 * Math.sin(T * 37.9)) * tr
+      const ahead = this.lookBack ? -3 : 3 + clamp(spk * 0.02, 0, 3)
+      const lookAt = new THREE.Vector3(v.x + Math.sin(yaw) * ahead + Math.cos(yaw) * this.camSide, v.y + 1.1 + v.spec.height * 0.3, v.z + Math.cos(yaw) * ahead - Math.sin(yaw) * this.camSide)
       cam.up.set(0, 1, 0)
       cam.lookAt(lookAt)
-      cam.rotateZ(-clamp(v.omega * v.speedF * 0.0007, -0.06, 0.06))
+      this.camRoll = damp(this.camRoll, clamp(v.omega * v.speedF * 0.0011, -0.07, 0.07), 4, dt)
+      cam.rotateZ(-this.camRoll)
     }
     cam.fov = damp(cam.fov, fovTarget, 5, dt)
     cam.updateProjectionMatrix()
@@ -3244,6 +3457,9 @@ export class Game {
     return { x: this.player.x, z: this.player.z }
   }
 
+  get gone() {
+    return this.disposed
+  }
   dispose() {
     this.disposed = true
     cancelAnimationFrame(this.raf)

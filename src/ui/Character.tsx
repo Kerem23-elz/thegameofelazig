@@ -161,6 +161,15 @@ export function CharacterPanel({ game }: { game: Game }) {
             <input type="checkbox" checked={l.beard} onChange={(e) => set({ beard: e.target.checked })} />
             <span>Sakal</span>
           </label>
+          <h4>Yöresel kıyafet</h4>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={!!l.gakgos}
+              onChange={(e) => set(e.target.checked ? { gakgos: true, female: false, beard: true, shirt: '#e9e6de', pants: '#23252a', shoe: '#1c1b1b' } : { gakgos: false })}
+            />
+            <span>Gakgoş: sekiz köşe kasket, yelek, kuşak</span>
+          </label>
           <h4>Üst</h4>
           <Swatches list={SHIRTS} value={l.shirt} onPick={(c) => set({ shirt: c })} />
           <h4>Pantolon</h4>

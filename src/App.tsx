@@ -36,6 +36,7 @@ export default function App() {
     setGame(g)
     const off = g.subscribe(() => setHud({ ...g.hud }))
     g.load().catch((e) => {
+      if (g.gone) return // left before it was ready
       console.error(e)
       setError(String(e?.stack ?? e))
     })

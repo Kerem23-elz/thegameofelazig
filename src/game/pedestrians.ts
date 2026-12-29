@@ -5,6 +5,7 @@ import type { Vehicle } from './vehicle'
 import type { Plaza } from './plazas'
 import { bodyMaterial } from '../graphics/bodyMaterials'
 import { HAIR, JACKETS, PANTS, PART, SCARF, SHIRTS, SKIN } from './humans'
+import { simplify } from '../graphics/simplify'
 import { bodyPart, type SculptName } from './body'
 import type { NpcDef } from './shops'
 import { mayWalk, type Arm } from './junctions'
@@ -29,6 +30,10 @@ export interface Ped {
   female: boolean
   sleeves: boolean
   jacket?: string // open jacket over the top
+  gakgos?: boolean // eight-cornered cap, waistcoat and sash
+  gait?: number // walking speed as the body shows it: eases in and out
+  lastYaw?: number
+  bank?: number
   girth?: number // 0.9 slim .. 1.15 stout
   a: number
   b: number
@@ -116,10 +121,12 @@ const one = new THREE.Vector3(1, 1, 1)
 const col = new THREE.Color()
 
 type Gun = 'bat' | 'pistol' | 'smg' | 'shotgun' | 'rpg'
-type Names = SculptName | `${SculptName}#` | Gun | 'kit' | 'kit#' | 'kitArm' | 'kitArm#'
-const BODY: [SculptName, number][] = [['torso', 1], ['torsoF', 1], ['jacket', 1], ['pelvis', 1], ['head', 1], ['headF', 1], ['hair', 1], ['hairF', 1], ['hairLong', 1], ['scarf', 1], ['beard', 1], ['cap', 1], ['coat', 1], ['face', 1], ['upArm', 2], ['sleeve', 2], ['bareArm', 2], ['foreArm', 2], ['cuff', 2], ['hand', 1], ['handL', 1], ['fist', 1], ['fistL', 1], ['thigh', 2], ['shin', 2], ['shoe', 2]]
+type Names = SculptName | `${SculptName}#` | `${SculptName}~` | Gun | 'kit' | 'kit#' | 'kitArm' | 'kitArm#'
+const BODY: [SculptName, number][] = [['kasket', 1], ['yelek', 1], ['kusak', 1], ['torso', 1], ['torsoF', 1], ['jacket', 1], ['pelvis', 1], ['head', 1], ['headF', 1], ['hair', 1], ['hairF', 1], ['hairLong', 1], ['scarf', 1], ['beard', 1], ['cap', 1], ['coat', 1], ['face', 1], ['upArm', 2], ['sleeve', 2], ['bareArm', 2], ['foreArm', 2], ['cuff', 2], ['hand', 1], ['handL', 1], ['fist', 1], ['fistL', 1], ['thigh', 2], ['shin', 2], ['shoe', 2]]
 /** sculpted full-detail bodies are drawn for at most this many people */
 const HI_MAX = 14
+/** metres from the camera beyond which a person is drawn from a few hundred triangles */
+const FAR = 32
 
 const GUNS: string[] = ['bat', 'pistol', 'smg', 'shotgun', 'rpg']
 const GUN_COL: Record<string, string> = { bat: '#b98a56', pistol: '#1d2024', smg: '#23272c', shotgun: '#33281f', rpg: '#4a5a3a' }
@@ -171,10 +178,11 @@ export class Pedestrians {
       hairM = bodyMaterial('hair'),
       eyes = std(0.12),
       leather = bodyMaterial('leather')
-    const matOf = (n: SculptName) => (n === 'head' || n === 'headF' || n.startsWith('hand') || n.startsWith('fist') || n === 'foreArm' || n === 'bareArm' ? skinM : n === 'hair' || n === 'hairF' || n === 'hairLong' || n === 'beard' ? hairM : n === 'face' ? eyes : n === 'shoe' ? leather : n === 'thigh' || n === 'shin' || n === 'pelvis' ? denim : n === 'coat' || n === 'jacket' ? wool : cloth)
+    const matOf = (n: SculptName) => (n === 'head' || n === 'headF' || n.startsWith('hand') || n.startsWith('fist') || n === 'foreArm' || n === 'bareArm' ? skinM : n === 'hair' || n === 'hairF' || n === 'hairLong' || n === 'beard' ? hairM : n === 'face' ? eyes : n === 'shoe' ? leather : n === 'thigh' || n === 'shin' || n === 'pelvis' ? denim : n === 'coat' || n === 'jacket' || n === 'kasket' || n === 'yelek' ? wool : cloth)
     for (const [n, per] of BODY) {
       cap(n, bodyPart(n, false), (this.max + 150) * per, matOf(n))
       cap(`${n}#`, bodyPart(n, true), HI_MAX * per, matOf(n))
+      if (n !== 'face') cap(`${n}~`, simplify(bodyPart(n, false), n.startsWith('head') || n.startsWith('hand') || n.startsWith('fist') ? 0.035 : 0.05), (this.max + 150) * per, matOf(n))
     }
     for (const hi of [false, true]) {
       const t = bodyPart('torso', hi),
@@ -626,6 +634,8 @@ export class Pedestrians {
     p.thief = false
     p.shirtHex = p.pantsHex = p.kit = undefined
     p.girth = 0.93 + Math.random() * 0.2
+    p.gakgos = !p.female && !p.coat && Math.random() < 0.07 // the older men of Harput still dress like this
+    if (p.gakgos) p.sleeves = true
     p.jacket = !p.coat && Math.random() < 0.42 ? JACKETS[Math.floor(Math.random() * JACKETS.length)] : undefined
     p.hairStyle = p.female ? (Math.random() < 0.8 ? 1 : 0) : Math.random() < 0.1 ? 2 : Math.random() < 0.12 ? 3 : 0
     p.beard = !p.female && Math.random() < 0.38
@@ -639,6 +649,7 @@ export class Pedestrians {
   wear(p: Ped, k: number) {
     p.kit = k
     p.jacket = undefined
+    p.gakgos = false
     p.sleeves = false
     p.shirtHex = KIT_SLEEVE[k]
   }
@@ -652,8 +663,10 @@ export class Pedestrians {
     return p
   }
 
+  private step = 0
   update(dt: number, fx: number, fz: number, player: Vehicle | null, others: Vehicle[]) {
     this.clock += dt
+    this.step = dt
     this.fx = fx
     this.fz = fz
     const hp = this.hero
@@ -824,6 +837,8 @@ export class Pedestrians {
 
   /** camera position, set by the engine: decides who gets the detailed body */
   eye = new THREE.Vector3()
+  /** where the camera looks */
+  gaze = new THREE.Vector3(0, 0, 1)
   /** first-person view: the hero's own head is not drawn */
   hideHead = false
   private clock = 0
@@ -836,16 +851,31 @@ export class Pedestrians {
       const s = p.scale
       const hi = p.hero || (hiLeft > 0 && (p.x - this.eye.x) ** 2 + (p.z - this.eye.z) ** 2 < 13 * 13)
       if (hi && !p.hero) hiLeft--
-      const put = (n: SculptName, m: THREE.Matrix4, c: string) => this.put(hi ? `${n}#` : n, m, c)
+      const ex = p.x - this.eye.x,
+        ez = p.z - this.eye.z,
+        ed = Math.hypot(ex, ez)
+      // too small to see, or behind the camera and too far away for the shadow to reach into the picture
+      if (!p.hero && (ed > 170 || (ed > 22 && ex * this.gaze.x + ez * this.gaze.z < -0.1 * ed))) continue
+      const far = !p.hero && ed > FAR
+      const put = (n: SculptName, m: THREE.Matrix4, c: string) => {
+        if (!far) this.put(hi ? `${n}#` : n, m, c)
+        else if (n !== 'face') this.put(`${n}~`, m, c)
+      }
       const noHead = !!p.hero && this.hideHead
       const dead = p.down >= 0
       const fall = dead ? Math.min(1, p.down / 0.45) * 1.45 : 0
       const sink = dead ? Math.min(1, p.down / 0.45) * 0.2 : 0
-      const spd = p.move
+      // the body needs a few steps to get going and to stop, and leans into a turn
+      const dt = this.step
+      p.gait = (p.gait ?? p.move) + (p.move - (p.gait ?? p.move)) * Math.min(1, dt * (p.move > (p.gait ?? 0) ? 7 : 9))
+      const turn = Math.atan2(Math.sin(p.yaw - (p.lastYaw ?? p.yaw)), Math.cos(p.yaw - (p.lastYaw ?? p.yaw)))
+      p.lastYaw = p.yaw
+      p.bank = (p.bank ?? 0) + (Math.max(-0.16, Math.min(0.16, dt > 0 ? (-turn / dt) * p.gait * 0.012 : 0)) - (p.bank ?? 0)) * Math.min(1, dt * 7)
+      const spd = p.gait
       const run = !dead && spd > 3.2
       const amp = dead ? 0 : Math.min(1, spd / 1.5) * (run ? 1.5 : 1)
       const lean = dead ? 0 : (p.stagger ?? 0) > 0 ? -0.25 : run ? 0.22 : spd > 0.3 ? 0.04 : 0
-      e.set(-fall + lean, p.yaw, 0, 'YXZ')
+      e.set(-fall + lean, p.yaw, dead ? 0 : p.bank, 'YXZ')
       q.setFromEuler(e)
       pp.set(p.x, p.y - sink, p.z)
       root.compose(pp, q, sc.set(s * p.fade, s * p.fade, s * p.fade))
@@ -867,9 +897,14 @@ export class Pedestrians {
       const kit = p.coat ? undefined : kitId(p.kit)
       if (kit !== undefined) this.put(hi ? 'kit#' : 'kit', m4, KIT_CODE[kit])
       else put(p.female ? 'torsoF' : 'torso', m4, p.coat ? coatCol : shirt)
-      if (p.jacket && !p.coat) put('jacket', m4, p.jacket)
+      if (p.gakgos) {
+        put('yelek', m4, '#26272c')
+        put('kusak', m4, '#7a1622')
+      } else if (p.jacket && !p.coat) put('jacket', m4, p.jacket)
       if (p.coat) put('coat', m4, coatCol)
-      m4.multiplyMatrices(root, this.rot(0, bob, 0, 0, -twist * 0.6).scale(sc.set(g * (p.female ? 1.02 : 1.01), 1, g)))
+      // the hips sink on the side of the lifted leg and shift over the standing one
+      const hipK = Math.sin(p.phase) * amp
+      m4.multiplyMatrices(root, this.rot(-hipK * 0.014, bob, 0, 0, -twist * 0.6, hipK * (p.female ? 0.05 : 0.03)).scale(sc.set(g * (p.female ? 1.02 : 1.01), 1, g)))
       put('pelvis', m4, pants)
       // the head stays level and looks where the person is going
       m4.multiplyMatrices(chest, this.rot(0, 0, 0, breath * 0.4, -twist * 0.8 + Math.sin(this.clock * 0.31 + seed * 2) * 0.16 * still * (p.hero ? 0.3 : 1), 0))
@@ -879,7 +914,10 @@ export class Pedestrians {
       put('face', m4, '#ffffff')
       const hairC = p.hairHex ?? HAIR[p.hair]
       const hs = p.hairStyle ?? 0
-      if (p.scarf >= 0) put('scarf', m4, SCARF[p.scarf])
+      if (p.gakgos) {
+        put('hair', m4, hairC)
+        put('kasket', m4, '#3a3d42')
+      } else if (p.scarf >= 0) put('scarf', m4, SCARF[p.scarf])
       else if (hs === 0) put('hair', m4, hairC)
       else if (hs === 1 && p.female) put('hairF', m4, hairC)
       else if (hs === 1) {
@@ -896,7 +934,9 @@ export class Pedestrians {
         const bend = dead ? 0.2 : Math.max(0, -Math.sin(p.phase * 1 + (side > 0 ? 0 : Math.PI) + 0.6)) * 0.95 * amp
         knee.multiplyMatrices(hip, this.rot(0, -0.4, 0, bend))
         put('shin', knee, p.sockHex ?? pants)
-        m4.multiplyMatrices(knee, this.rot(0, -0.44, 0, 0))
+        // the foot lands on the heel, rolls flat and pushes off with the toes
+        const roll = dead ? 0.5 : (Math.max(0, -Math.sin(p.phase + (side > 0 ? 0 : Math.PI) + 1.9)) * 0.55 - Math.max(0, Math.cos(p.phase + (side > 0 ? 0 : Math.PI) + 2.6)) * 0.28) * amp
+        m4.multiplyMatrices(knee, this.rot(0, -0.44, 0, roll))
         put('shoe', m4, p.shoeHex ?? '#1c1b1b')
         // arms swing against the legs; elbow bends a little more when running
         const aw = -ph * 0.85
@@ -935,7 +975,7 @@ export class Pedestrians {
         }
         az = az === 0 ? 0 : side * (0.075 + (g - 1) * 0.25)
         shoulder.multiplyMatrices(chest, this.rot(side * (p.female ? 0.166 : 0.192) * (0.5 + 0.5 * g), 1.375, 0, ax, ay, az))
-        const outer = p.coat ? coatCol : p.jacket
+        const outer = p.coat ? coatCol : p.gakgos ? undefined : p.jacket
         const sh = shoulder
         if (outer || p.sleeves) put('upArm', sh, outer ?? shirt)
         else {

@@ -58,6 +58,7 @@ export class World {
   facades!: MapillaryFacades
   kerbCars!: KerbCars
   grass!: Grass
+  lake!: THREE.Group
   doors!: HouseDoors
   /** round obstacles on the squares (food stalls) */
   solids: { x: number; z: number; r: number }[] = []
@@ -116,7 +117,8 @@ export class World {
     const terrainG = buildTerrain(data, w.hf)
     terrainG.name = 'st:terrain'
     w.group.add(terrainG)
-    w.group.add(buildLake(w.hf))
+    w.lake = buildLake(w.hf)
+    w.group.add(w.lake)
     const dam = buildKeban(w.hf, keban)
     dam.group.name = 'st:keban'
     w.group.add(dam.group)
