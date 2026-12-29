@@ -75,12 +75,13 @@ export const CHANTS = {
     drum: [0, 2, 4, 6, 7, 7.5], clap: [1, 3, 5, 7, 7.5],
   },
 } satisfies Record<string, Chant>
-const real = (file: string, secs: number, bpm: number, reps: number, gain: number, hug = false): Chant => ({ text: 'Elazığspor tribünü · gerçek ses', file, bpm, loop: (secs * bpm) / 60, reps, gain, hug, jump: !hug, notes: [], drum: [], clap: [] })
+const real = (file: string, secs: number, bpm: number, reps: number, gain: number, text = 'Elazığspor tribünü · gerçek ses'): Chant => ({ text, file, bpm, loop: (secs * bpm) / 60, reps, gain, jump: true, notes: [], drum: [], clap: [] })
 /** the real supporters, recorded in Elazığ Atatürk Stadyumu; the seconds are where a round closes on itself */
 export const REAL = {
   gercek1: real('tribun-1', 8.85, 135.6, 2, 1.8),
-  gercek2: real('tribun-2', 14.88, 129.03, 2, 2.5, true),
   gercek3: real('tribun-3', 30, 120, 1, 2),
+  /** the goal song of the stadium with the stand singing along; only after a goal and a win */
+  golmuzigi: real('gol-muzigi', 16.4, 129.03, 1, 2.5, 'GOOOL! · Elazığspor gol müziği'),
 } satisfies Record<string, Chant>
 export type ChantId = keyof typeof CHANTS | keyof typeof REAL
 export const chantOf = (id: ChantId): Chant => (id in REAL ? REAL[id as keyof typeof REAL] : CHANTS[id as keyof typeof CHANTS])

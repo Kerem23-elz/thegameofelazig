@@ -256,6 +256,8 @@ export class MatchDay {
   private away = 0
   private song: { id: ChantId; c: Chant; from: number; len: number } | null = null
   private sung: ChantId[] = []
+  /** when the goal song starts, on the clock of the sound: a slow machine must not be late for it */
+  private due = 0
   private gap = 2
   private jeer = 6
   /** the hero has his arms round the neighbours */
@@ -626,7 +628,8 @@ export class MatchDay {
       if (us) {
         this.roar = 7
         this.grief = 0
-        this.gap = 5.2
+        this.gap = 5
+        this.due = this.d.audio.now() + 1.8
         this.d.audio.shout('gol', 1.25)
       } else {
         this.roar = 0
@@ -657,7 +660,8 @@ export class MatchDay {
       this.roar = s[0] > s[1] ? 7 : 0
       this.grief = s[0] < s[1] ? 22 : 0
       this.away = s[0] < s[1] ? 16 : 0
-      this.gap = s[0] > s[1] ? 5 : s[0] < s[1] ? 24 : 6
+      this.due = s[0] > s[1] ? this.d.audio.now() + 3.5 : 0
+      this.gap = s[0] > s[1] ? 6 : s[0] < s[1] ? 24 : 6
       this.d.audio.shout(s[0] > s[1] ? 'gol' : s[0] < s[1] ? 'ahh' : 'alkis', 1.1, 1.2)
       if (s[0] >= s[1]) this.d.audio.shout('alkis', 0.7, 3)
       this.state = 'after'
@@ -674,6 +678,7 @@ export class MatchDay {
   // ---------- the choir ----------
   private stopSong() {
     this.linked = false
+    this.due = 0
     if (!this.song) return
     this.song = null
     this.d.audio.hush()
@@ -695,7 +700,7 @@ export class MatchDay {
       : ['elazig', 'bordo', 'omuz', 'gakgos', 'enbuyuk', 'zipla', 'omuz', ...(s[0] > s[1] ? (['oley'] as const) : [])]
     const fit = (l: ChantId[]) => l.filter((x) => !this.sung.includes(x) && (this.d.audio.knows(x) || !this.d.audio.ready))
     // every other song is the real stand
-    const live = fit(['gercek1', 'gercek2', 'gercek3'])
+    const live = fit(['gercek1', 'gercek3'])
     const fresh = live.length && !chantOf(this.sung[0] ?? 'elazig').file ? live : fit(pool)
     if (fresh.length) this.start(fresh[Math.floor(Math.random() * fresh.length)])
     else this.gap = 1.5
@@ -708,7 +713,7 @@ export class MatchDay {
     }
     if (this.grief > 0) return 'Tribün gole üzülüyor, birazdan dene'
     this.linked = true
-    if (!this.song?.c.hug) this.start(this.d.audio.knows('gercek2') && this.sung[0] !== 'gercek2' ? 'gercek2' : 'omuz')
+    if (!this.song?.c.hug) this.start('omuz')
     return 'Omuz omuza! · yürü: bırak'
   }
   /** where the hero stands between the others */
@@ -750,6 +755,10 @@ export class MatchDay {
       this.gap = 3 + Math.random() * 5
     }
     if (running && this.state !== 'none' && this.loud > 0.02) {
+      if (this.due && this.d.audio.now() >= this.due) {
+        this.due = 0
+        if (this.d.audio.knows('golmuzigi')) this.start('golmuzigi')
+      }
       if (!this.song && this.grief <= 0 && (this.gap -= dt) <= 0) this.nextSong()
       // whistles while the visitors are in front of our goal
       const f = this.game
