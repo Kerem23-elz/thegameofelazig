@@ -151,6 +151,12 @@ function murmur(t0, t1, g = 0.035) {
   const f = bpf(250, 1100)
   put(t0, dur, (tt) => f(noise()) * (0.6 + 0.4 * Math.sin(TAU * 0.7 * tt) * Math.sin(TAU * 1.9 * tt)) * fade(tt, dur, 0.6, 0.8), g, 0, 0.15)
 }
+function crowd(t0, dur, g = 0.2) {
+  for (const [lo, hi, k, pan] of [[280, 900, 1, -0.35], [600, 1700, 0.8, 0.35], [180, 520, 0.9, 0]]) {
+    const q = bpf(lo, hi)
+    put(t0, dur, (t) => q(noise()) * (0.75 + 0.2 * Math.sin(t * 3.1 + lo) + 0.12 * Math.sin(t * 7.3 + hi)) * fade(t, dur, 0.5, 0.9), g * k, pan, 0.25)
+  }
+}
 function wind(t0, t1, g = 0.09) {
   const dur = t1 - t0
   const l = lpf(500), l2 = lpf(2)
@@ -249,12 +255,12 @@ for (const t of [54.8, 55.3, 55.6]) taiko(t + X, 0.55)
 // transition whooshes at every cut
 {
   let t = 0
-  for (const d of [6.5, 2.6, 2.9, 5, 2.5, 2.5, 2.4, 2.2, 2.6, 2.2, 2.3, 5, 4.2, 22, 3, 2.6, 2.6, 2]) { t += d; whoosh(t, 0.45, 0.09) }
+  for (const d of [6.5, 2.6, 2.9, 2.5, 2.5, 2.5, 2.5, 2.4, 2.2, 2.6, 2.2, 2.3, 5, 4.2, 22, 3, 2.6, 2.6, 2]) { t += d; whoosh(t, 0.45, 0.09) }
 }
 // finale chips pop
 for (const k of [0, 1, 2]) pluck(53.1 + X + 5.6 + k * 0.3, note([74, 77, 81][k]), 0.09, (k - 1) * 0.4, 0.5, 4)
 
-// 42.9 - 60.9 : new features (market square, club store, mall, burglary, chase)
+// 42.9 - 60.9 : new features (market square, club store, mall, match day, drive together)
 raw = true
 {
   const S0 = 42.9, bar = 2.0
@@ -271,12 +277,13 @@ raw = true
   for (const [t, f, d] of [[0.3, D.D5, 0.5], [0.8, D.C5, 0.3], [1.1, D.Bb4, 0.3], [1.5, D.A4, 0.9], [2.6, D.Bb4, 0.35], [3, D.C5, 0.8], [4.3, D.D5, 0.5], [4.8, D.Fs5, 0.9], [6, D.D5, 0.7], [7.6, D.C5, 0.4], [8.1, D.Bb4, 0.4], [8.6, D.A4, 1.6]]) ney(S0 + t, f, d, 0.2, 0.05)
   murmur(S0, S0 + 10.9, 0.05)
   bell(S0 + 7.6, 0.1)
-  // burglary: low drone, ticking pins, quiet steps
+  // match day: referee's whistle, drums of the home stand and a full stadium that roars at the goal
   const B = S0 + 11
-  pad(B, 3.8, [note(26), note(38), note(39), note(45)], 0.15, 0.4, 0.8, 0.6)
-  for (const t of [0.35, 0.8, 1.25]) { pluck(B + t, 2600, 0.09, 0.1, 0.3, 40); hat(B + t, 0.16) }
-  for (let t = 1.7; t < 4; t += 0.52) step(B + t, 0.24)
-  for (let t = 0; t < 4; t += 0.5) pluck(B + t, note(t % 1 ? 50 : 51), 0.05, -0.3, 0.6, 7)
+  crowd(B - 0.15, 4.3)
+  { let ph = 0; put(B + 0.05, 0.6, (tt) => { ph += (TAU * (2850 + 160 * Math.sin(tt * 190))) / SR; return Math.sin(ph) * fade(tt, 0.6, 0.02, 0.12) }, 0.07, 0.1, 0.3) }
+  for (let t = 0; t < 4; t += 1) { taiko(B + t, 0.6); taiko(B + t + 0.5, 0.45); taiko(B + t + 0.75, 0.45) }
+  pad(B, 3.8, [note(50), note(57), note(62), note(66)], 0.09, 0.3, 0.6, 1.3)
+  for (const [t, f, d] of [[0.2, D.D5, 0.4], [0.7, D.D5, 0.25], [1.0, D.Fs5, 0.8], [2.0, D.D5, 0.4], [2.5, D.C5, 0.3], [2.9, D.D5, 0.9]]) ney(B + t, f, d, 0.18, 0)
   // chase
   const C = S0 + 15
   riser(C - 1.2, C, 0.22)
