@@ -52,6 +52,11 @@ export class Vehicle {
   /** pitch, roll and height of the body on its springs, and their speeds */
   private lean = [0, 0, 0]
   private leanV = [0, 0, 0]
+  /** ride height above the soil, eased so that a kerb or a central reserve is rolled over and not hit as a step */
+  private lift = 0.18
+  /** first stage of the easing of `lift` and `sink`: two stages start as softly as they end */
+  private liftA = 0.18
+  private sinkA = 0
   /** pull felt by the body, freed of the jerks of gear changes and of the last centimetre before a stop */
   private pull = [0, 0]
   private wasY = -1e9
@@ -116,7 +121,9 @@ export class Vehicle {
     this.z = z
     this.psi = psi
     this.vx = this.vz = this.omega = this.vy = 0
-    this.y = ctx.hf.at(x, z) + rideHeight(ctx.roads.surface(x, z))
+    this.lift = this.liftA = rideHeight(ctx.roads.surface(x, z))
+    this.y = ctx.hf.at(x, z) + this.lift
+    this.wasY = -1e9
     this.sink = -1
     this.gear = 1
     this.hp = 100
@@ -259,8 +266,10 @@ export class Vehicle {
     // building collisions (circles along the hull)
     this.collideStatic(ctx)
 
-    // vertical: terrain following with ballistic hops
-    const g0 = ctx.hf.at(this.x, this.z) + rideHeight(surf)
+    // vertical: terrain following with ballistic hops. Only a slope that lasts can throw the car up:
+    // the tyres and springs swallow kerbs and other short steps
+    this.easeLift(surf, h)
+    const g0 = ctx.hf.at(this.x, this.z) + this.lift
     const yBal = this.y + this.vy * h - 0.5 * G * h * h
     if (yBal > g0 + 0.06) {
       this.airborne = true
@@ -269,10 +278,16 @@ export class Vehicle {
     } else {
       if (this.airborne && this.vy < -2.5) this.landed = Math.max(this.landed, -this.vy)
       this.airborne = false
-      this.vy = clamp((g0 - this.y) / h, -40, 40)
+      const top = 0.45 * Math.hypot(this.vx, this.vz)
+      this.vy = damp(this.vy, clamp((g0 - this.y) / h, -top, top), 9, h)
       this.y = g0
     }
     this.suspY = this.suspY
+  }
+
+  private easeLift(surf: number, dt: number) {
+    this.liftA = damp(this.liftA, rideHeight(surf), 10, dt)
+    this.lift = damp(this.lift, this.liftA, 10, dt)
   }
 
   private collideStatic(ctx: PhysicsCtx) {
@@ -387,7 +402,8 @@ export class Vehicle {
     this.wheelSpin += (vF / this.spec.wheelR) * dt
   }
   settle(ctx: PhysicsCtx, dt: number) {
-    const y = ctx.hf.at(this.x, this.z) + rideHeight(ctx.roads.surface(this.x, this.z))
+    this.easeLift(ctx.roads.surface(this.x, this.z), dt)
+    const y = ctx.hf.at(this.x, this.z) + this.lift
     this.y = Math.abs(y - this.y) > 3 ? y : damp(this.y, y, 16, dt)
   }
 
@@ -420,7 +436,9 @@ export class Vehicle {
     const g = this.group
     // asphalt is a raised ribbon, so tyres stand on y itself there; off the road they come down to the soil
     const sink = ctx.roads.surface(this.x, this.z) >= 0 ? 0 : 0.16
-    this.sink = this.sink < 0 ? sink : damp(this.sink, sink, 14, dt)
+    if (this.sink < 0) this.sink = this.sinkA = sink
+    this.sinkA = damp(this.sinkA, sink, 10, dt)
+    this.sink = damp(this.sink, this.sinkA, 10, dt)
     g.position.set(this.x, this.y - this.sink, this.z)
     g.rotation.order = 'YXZ'
     g.rotation.y = this.psi
