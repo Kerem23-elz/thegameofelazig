@@ -28,7 +28,8 @@ import { fillLots } from './fillers'
 import { buildKeban, buildWelcome, kebanReservoir } from './districts'
 import { EXTRA_LANDMARKS } from './signature'
 import { buildGarages, planGarages } from './garages'
-import { buildHome, type HomeInfo } from './home'
+import { Lamp } from '../graphics/lightPool'
+import { buildHome, grandparents, type HomeInfo } from './home'
 import { buildShops, type Shop, type NpcDef } from './shops'
 import { blocksOnLandmarks, buildLandmarkModels, levelGround, replacedBuildings, resolveLandmarks } from './landmarkmodels'
 import type * as THREE_T from 'three'
@@ -228,6 +229,20 @@ export class World {
     w.group.add(lmm.group)
     w.lmUpdate = lmm.update
     w.lmCount = lmm.count
+    const kaya = lmTargets.find((t) => t.n === 'Kaya Apartmanı')
+    if (kaya) {
+      const kin = grandparents(kaya)
+      w.shopNpcs.push(...kin)
+      // by night the light of their living room falls on their faces
+      const lamp = new Lamp('#ffd9a6', 0, 5, 1.6)
+      const yaw = kin[0].yaw
+      lamp.position.set((kin[0].x + kin[1].x) / 2 + Math.sin(yaw) * 1.1, kin[0].y! + 1.9, (kin[0].z + kin[1].z) / 2 + Math.cos(yaw) * 1.1)
+      w.group.add(lamp)
+      w.lmUpdate = (n) => {
+        lmm.update(n)
+        lamp.intensity = n * 3.2
+      }
+    }
 
     const lm = buildLandmarks(data, w.hf, w.roadIndex)
     lm.mallDoors.forEach((d, i) => {

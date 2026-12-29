@@ -1689,7 +1689,9 @@ export class Game {
     if (!t) return false
     if (!t.name) t.name = FIRST[Math.floor(Math.random() * FIRST.length)] + ' ' + LAST[Math.floor(Math.random() * LAST.length)]
     t.talk = 4
-    const line = TALK[Math.floor(Math.random() * TALK.length)]
+    t.spoke = performance.now()
+    const say = t.lines ?? TALK
+    const line = say[Math.floor(Math.random() * say.length)]
     this.notify(`${t.name}${t.role ? ' (' + t.role + ')' : ''}: ${line}`)
     return true
   }
@@ -3013,6 +3015,44 @@ export class Game {
     void active
   }
 
+  private menuArc = { x: NaN, z: NaN, r: 0, from: 0, span: 0, dist: [] as number[] }
+  private menuDist = 0
+  /** the showroom camera circles the car, but only where the road leaves room: never through houses, hedges or trees */
+  private menuOrbit(x: number, z: number, r: number, dt: number): [number, number] {
+    const N = 72,
+      A = this.menuArc
+    if (A.r !== r || !(Math.hypot(A.x - x, A.z - z) < 0.5)) {
+      const w = this.world
+      const free = (a: number, d: number, room: number) => {
+        const px = x + Math.sin(a) * d,
+          pz = z + Math.cos(a) * d
+        return w.roadIndex.clearance(px, pz, 20) < room && !w.bIndex.insideAny(px, pz, 0.5) && !w.bIndex.treeNear(px, pz, 3.6) && !w.solids.some((o) => Math.hypot(o.x - px, o.z - pz) < o.r + 0.6)
+      }
+      const dist: number[] = []
+      for (let i = 0; i < N; i++) {
+        const a = (i / N) * Math.PI * 2
+        dist.push([1, 0.85, 0.7, 0.58].map((k) => k * r).find((d) => free(a, d, -0.4) && free(a, d * 0.6, 0.6)) ?? 0)
+      }
+      let from = 0,
+        span = 0
+      for (let i = 0; i < N; i++) {
+        let n = 0
+        while (n < N && dist[(i + n) % N]) n++
+        if (n > span) [from, span] = [i, n]
+      }
+      this.menuArc = { x, z, r, from, span, dist }
+      this.menuDist = 0
+      return this.menuOrbit(x, z, r, dt)
+    }
+    if (A.span === N || A.span < 3) return [this.menuAngle, r]
+    // swing to and fro inside the widest gap
+    const k = 0.5 + 0.44 * Math.sin((this.menuAngle * 8) / Math.max(8, A.span * 0.35))
+    const i = A.from + k * (A.span - 1)
+    const want = Math.min(A.dist[Math.floor(i) % N], A.dist[Math.ceil(i) % N])
+    this.menuDist = this.menuDist ? damp(this.menuDist, want, 2, dt) : want
+    return [(i / N) * Math.PI * 2, this.menuDist]
+  }
+
   private footCamera(dt: number) {
     const cam = this.camera
     const hero = this.peds.hero
@@ -3290,9 +3330,8 @@ export class Game {
     const cine = this.post?.useCine(mode === 'play' && !this.onFoot && this.camMode >= 4 && !this.inShop && !this.inHome) ?? null
     if (mode === 'menu') {
       this.menuAngle += dt * 0.25
-      const r = v.spec.length * 1.6 + 4
+      const [a, r] = this.menuOrbit(v.x, v.z, v.spec.length * 1.6 + 4, dt)
       const target = new THREE.Vector3(v.x, v.y + 0.9, v.z)
-      const a = this.menuAngle + v.psi
       cam.position.set(target.x + Math.sin(a) * r, v.y + 1.4 + Math.sin(this.menuAngle * 0.7) * 0.4, target.z + Math.cos(a) * r)
       cam.lookAt(target)
       cam.fov = damp(cam.fov, 40, 4, dt)

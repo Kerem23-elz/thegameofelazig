@@ -23,6 +23,14 @@ export interface NpcDef {
   /** on a stool, height of the ground given by the seat */
   sit?: boolean
   y?: number
+  /** stays at a window and waves with this arm: 0 right, 1 left */
+  wave?: 0 | 1
+  /** can be called to from this much further away */
+  reach?: number
+  lines?: string[]
+  hairHex?: string
+  jacket?: string
+  old?: boolean
 }
 
 export interface Shop {

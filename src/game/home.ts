@@ -1,5 +1,7 @@
 import { Glow, Lamp } from '../graphics/lightPool'
 import * as THREE from 'three'
+import { KIN } from './apartments'
+import type { NpcDef } from './shops'
 import { Collector, plain, type LMTarget } from './landmarkmodels'
 
 /** The interior lives far outside the city so it never overlaps real geometry. */
@@ -114,4 +116,41 @@ export function buildHome(lm: LMTarget | undefined): HomeInfo | null {
     leaveX: HOME.x + HOME.hw - 0.7,
     leaveZ: HOME.z + HOME.hd - 0.9,
   }
+}
+
+/** Suna babaanne and Mehmet dede at their window on the third floor, waving to whoever comes down the street */
+export function grandparents(lm: LMTarget): NpcDef[] {
+  const F = Math.max(12, Math.min(16, lm.l)) / 2
+  const ca = Math.cos(lm.ang),
+    sa = Math.sin(lm.ang)
+  const at = (lx: number, lz: number) => ({ x: lm.cx + lx * ca - lz * sa, z: lm.cz + lx * sa + lz * ca, y: (lm.y ?? 0) + KIN.floor + 0.28, yaw: Math.atan2(-sa, ca) })
+  const base = { shopId: -1, coat: false, reach: 9, old: true, role: '' }
+  return [
+    {
+      ...base,
+      ...at(KIN.x - 0.42, F - 0.35),
+      name: 'Suna babaanne',
+      female: true,
+      scarf: true,
+      skin: 3,
+      hair: 4,
+      shirt: '#6d4a63',
+      wave: 0,
+      lines: ['Hoş geldin yavrum! Aç mısın, sofra hazır.', 'Kuzum üstünü sıkı giy, hava serin.', 'Sana içli köfte yaptım, soğutma!', 'Yavaş sür o arabayı evladım, aklım sende kalıyor.', 'Allah yolunu açık etsin kuzum.'],
+    },
+    {
+      ...base,
+      ...at(KIN.x + 0.42, F - 0.35),
+      name: 'Mehmet dede',
+      female: false,
+      scarf: false,
+      skin: 0,
+      hair: 4,
+      hairHex: '#e8e6e0',
+      shirt: '#dcd8cc',
+      jacket: '#5a4636',
+      wave: 1,
+      lines: ['Gel hele torunum, çay demledim.', 'Bizim zamanımızda buralar hep bağ bahçeydi.', 'Elazığspor maçı var mı bu hafta torunum?', 'Arabanın yağına suyuna baktın mı evlat?', 'Babaannen sabahtan beri camda seni bekliyor.'],
+    },
+  ]
 }

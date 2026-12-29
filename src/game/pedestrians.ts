@@ -88,6 +88,13 @@ export interface Ped {
   sockHex?: string // shorts and socks
   shoot?: number // seconds left of a kick
   cheer?: boolean
+  wave?: 0 | 1 // at a window, waving with this arm
+  waving?: number
+  reach?: number
+  spoke?: number
+  lines?: string[]
+  old?: boolean
+  face0?: number
   sit?: boolean
   // the skeleton: place in the stride, how much of a run it is, arms on their way to the next pose
   cyc?: number
@@ -216,6 +223,17 @@ export class Pedestrians {
         p.pantsHex = undefined
       }
       if (d.y !== undefined) p.y = d.y
+      p.wave = d.wave
+      p.reach = d.reach
+      p.lines = d.lines
+      p.old = d.old
+      p.hairHex = d.hairHex
+      p.jacket = d.jacket
+      p.face0 = d.yaw
+      if (d.old) {
+        p.scale = d.female ? 0.92 : 0.97
+        p.girth = d.female ? 1.14 : 1.06
+      }
       return p
     })
   }
@@ -299,6 +317,9 @@ export class Pedestrians {
         best = p
       }
     }
+    // people at a window can be called from the street when nobody stands closer
+    // the one who spoke longest ago has the next word
+    if (!best) for (const p of this.visNpcs) if (p.reach && Math.hypot(p.x - x, p.z - z) < p.reach && (!best || (p.spoke ?? 0) < (best.spoke ?? 0))) best = p
     return best
   }
   private faceTo(p: Ped, x: number, z: number, dt: number) {
@@ -673,6 +694,14 @@ export class Pedestrians {
       if (this.visNpcs.length >= 70) break
       if (Math.abs(n.x - fx) > 150 || Math.abs(n.z - fz) > 150) continue
       this.visNpcs.push(n)
+      if (n.wave !== undefined) {
+        // follows whoever passes below with the eyes, but stays in the window
+        const d = Math.atan2(fx - n.x, fz - n.z) - n.face0!
+        const to = n.face0! + Math.max(-0.45, Math.min(0.45, Math.atan2(Math.sin(d), Math.cos(d)))) * 0.8
+        n.yaw += (to - n.yaw) * Math.min(1, 2 * dt)
+        if ((n.talk ?? 0) > 0) n.talk = (n.talk ?? 0) - dt
+        continue
+      }
       const near = hp.active && Math.hypot(hp.x - n.x, hp.z - n.z) < 5
       if (near || (n.talk ?? 0) > 0) this.faceTo(n, hp.x, hp.z, dt)
       if ((n.talk ?? 0) > 0) n.talk = (n.talk ?? 0) - dt
@@ -912,6 +941,12 @@ export class Pedestrians {
     }
     const bl = (t * 0.31 + seed) % 1
     o.blink = down && p.dead ? 0.85 : bl < 0.045 ? Math.sin((bl / 0.045) * Math.PI) : 0
+    if (p.wave !== undefined) {
+      // looks down at the street
+      o.sway *= 0.3
+      o.headY *= 0.4
+      o.headX = 0.12 + Math.min(0.5, Math.max(0, Math.atan2(p.y - this.eye.y, Math.hypot(p.x - this.eye.x, p.z - this.eye.z)) * 0.7))
+    }
     o.jaw = talk ? Math.max(0, Math.sin(t * 15 + seed) * 0.6 + Math.sin(t * 9.3) * 0.5) : p.cheer ? 0.8 : p.mode === 'flee' ? 0.5 : 0
     o.kick = p.shoot ? p.shoot / 0.35 : undefined
     o.sit = p.sit
@@ -961,6 +996,22 @@ export class Pedestrians {
         ax = -0.25 - 0.4 * g
         ay = side * (0.05 - 0.35 * g)
         bend = -0.9 - 0.7 * g * (i ? 0.6 : 1)
+      }
+      if (p.wave !== undefined) {
+        if (i === p.wave) {
+          // a slow, wide wave with a pause now and then
+          const w = Math.max(0, Math.min(1, Math.sin(t * 0.55 + seed) * 3 + 2.2))
+          ax = -0.5 - 1.75 * w
+          az = side * (0.12 + w * (0.42 + 0.26 * Math.sin(t * 5.2 + seed)))
+          ay = 0
+          bend = -1.1 + 0.55 * w
+        } else {
+          // the other hand on the sill
+          ax = -0.62
+          ay = side * -0.35
+          az = side * 0.05
+          bend = -0.95
+        }
       }
       if (p.sit) {
         ax = -0.55
@@ -1026,7 +1077,7 @@ export class Pedestrians {
     if (row < 0) return
     // falling: over the heels, then flat on the ground
     const tilt = down ? -(1 - (1 - fall) ** 2) * 1.5 : (p.stagger ?? 0) > 0 ? -0.22 : 0
-    e.set(tilt, p.yaw, down ? 0 : p.bank, 'YXZ')
+    e.set(p.wave !== undefined ? 0.07 : tilt, p.yaw, down ? 0 : p.bank, 'YXZ')
     q.setFromEuler(e)
     pp.set(p.x, p.y - 0.012 + fall * 0.1 * s, p.z)
     root.compose(pp, q, sc.setScalar(s * p.fade))
@@ -1052,11 +1103,11 @@ export class Pedestrians {
     const bare = !p.coat && !jacket && !long
     put(bare || kit !== undefined ? (F ? 'armsF' : 'armsM') : F || p.coat ? 'handsF' : 'handsM', skinC)
     if (!(p.hero && this.hideHead)) {
-      const old = !p.female && (p.gakgos || pick === 4)
+      const old = !p.female && (p.gakgos || p.old || pick === 4)
       const grey = old && !p.hairHex
       const hairC = grey ? '#8f857a' : (p.hairHex ?? HAIR[p.hair])
       const hs = p.hairStyle ?? 0
-      const face: PartName = p.female ? (pick % 2 ? 'headG' : 'headF') : p.hero ? 'headA' : old ? 'headC' : pick % 2 ? 'headB' : 'headA'
+      const face: PartName = p.female ? (p.old || pick % 2 ? 'headG' : 'headF') : p.hero ? 'headA' : old ? 'headC' : pick % 2 ? 'headB' : 'headA'
       put(face, skinC, mixC.set(hairC), p.female ? (p.scarf >= 0 ? -2 : -1) : p.beard ? 0.9 : 0.25 + 0.12 * pick)
       if (lv < 2) put('eyes', IRIS[(p.skin * 3 + p.hair + p.shirt) % IRIS.length])
       if (p.gakgos) {
