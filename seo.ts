@@ -17,8 +17,8 @@ interface Page {
 const PAGES: Record<string, Page> = {
   '/index.html': { url: '/', image: '/trailer/poster.jpg', alt: 'The Game Of Elazığ tanıtım filminden bir kare' },
   '/hakkinda.html': { url: '/hakkinda.html', image: '/shots/mosque.jpg', alt: 'Oyunda Harput ve tarihi camisi', crumb: 'Oyun Hakkında' },
-  '/galeri.html': { url: '/galeri.html', image: '/shots/finale.jpg', alt: 'Oyunda gün batımında Elazığ panoraması', crumb: 'Galeri' },
-  '/indir.html': { url: '/indir.html', image: '/shots/duskgtr.jpg', alt: 'Oyunda gün batımında sürüş', crumb: 'İndir' },
+  '/galeri.html': { url: '/galeri.html', image: '/shots/finale.jpg', alt: 'Oyunda Elazığ panoraması', crumb: 'Galeri' },
+  '/indir.html': { url: '/indir.html', image: '/shots/duskgtr.jpg', alt: 'Oyunda şehirde sürüş', crumb: 'İndir' },
   '/privacy.html': { url: '/privacy.html', image: '/trailer/poster.jpg', alt: 'The Game Of Elazığ', crumb: 'Gizlilik Politikası' },
   '/play/index.html': { url: '/play/', image: '/trailer/poster.jpg', alt: 'The Game Of Elazığ tanıtım filminden bir kare', crumb: 'Online Oyna' },
 }

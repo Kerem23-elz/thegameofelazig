@@ -5,6 +5,10 @@
  * who they are, what was said before, the hour, the weather, the match, the state of the player.
  */
 
+import { choose, clauses, hash, knows, learn, mi, mirror, sum, today, type Tense } from './language'
+import { SERIOUS, SMALLTALK, type Small } from './smalltalk'
+import { ASIDE, between, HALF } from './kintalk'
+
 export interface Scene {
   hour: number
   rain: boolean
@@ -59,6 +63,10 @@ export interface Mind {
   part: number
   riddle: number
   asked: Set<string>
+  /** the player's last words, folded */
+  heard: string
+  /** the last answer came out of real understanding */
+  sure: boolean
 }
 interface Memory {
   you: string
@@ -66,6 +74,12 @@ interface Memory {
   met: Record<Kin, number>
   gift: string
   facts: Record<string, string>
+  /** a few things the player told the grandparents, word for word */
+  said: string[]
+}
+export interface Line {
+  kin: Kin
+  text: string
 }
 
 const STORE = 'elazig:tanidik'
@@ -337,7 +351,7 @@ const TALES: Record<Kin, string[][]> = {
 const YES = ['evet', 'olur', 'tamam', 'tabii', 'tabi$', 'isterim', 'hadi', 'aynen', 'he$', 'hee$', 'ok$', 'anlat', 'devam', 'sor$', 'yerim', 'icerim', 'koy$', 'gittim', 'cok ac', 'acim', 'elbette', 'lutfen', 'getir', 'seve seve', 'olsun', 'sonra', 'ver$', 'e$', 'evt$']
 const NO = ['hayir', 'yok$', 'istemem', 'istemiyorum', 'sonra bak', 'tokum', 'olmaz', 'gitmedim', 'yo$', 'bosver', 'gerek yok', 'icmem', 'yemem', 'hic$', 'degilim', 'bilmiyorum', 'bilmem', 'pes$']
 const GOOD = ['iyi', 'super', 'harika', 'guzel', 'bomba', 'sukur', 'fena degil', 'mutlu', 'keyif', 'cok iyi']
-const BAD = ['kotu', 'uzgun', 'mutsuz', 'yorgun', 'berbat', 'iyi degil', 'fena$', 'bitkin', 'moral', 'canim sik', 'dertli', 'agla', 'yalniz']
+const BAD = ['kotu', 'uzgun', 'mutsuz', 'yorgun', 'berbat', 'iyi degil', 'fena$', 'bitkin', 'moral', 'canim sik', 'dertli', 'agla', 'yalniz', 'yorul', 'kavga', 'ayril', 'kovul', 'isten cik', 'isten at', 'uyuyami', 'carptim', 'kirdim', 'dustum', 'bozuldu', 'kaybet', 'korkuyor']
 const WAY = ['nerede', 'nerde', 'nasil gid', 'nasil var', 'yol tarif', 'tarif et', 'yolu goster', 'yolu', 'goster', 'ariyorum', 'en yakin', 'ne tarafta', 'ne tarafa', 'nereden', 'git', 'gotur', 'var mi', 'biliyor musun', 'bul$']
 const STOP = new Set('nerede nerde neresi nasil giderim gidilir gidebilirim gitmek gidecegim gidiyorum varirim yol yolu yolunu tarif tarifi et eder misin musun misiniz bana goster gosterir ariyorum en yakin yakinda yakinlarda ne tarafta tarafa nereden bir var mi biliyor musunuz bul istiyorum lazim burada buralarda bu su o acaba ben sen de da ya hangi kadar uzak mi mu soyle soyler lutfen git gotur iyi guzel'.split(' '))
 
@@ -347,13 +361,61 @@ const SMALL: Record<string, Lines> = {
   mehmet: ['“{soz}” dedin… Bizim zamanımızda yoktu bu {h}. Anlat da öğreneyim.', 'Onu bilmem {h}, ama yol sorarsan, araba sorarsan buradayım.', 'Dur gözlüğümü takayım, sanki öyle daha iyi duyuyorum. Bir daha söyle {h}.'],
 }
 
+/** an answer to something told in passing: shows it was understood, and asks on */
+const TOLD: Record<Tense, Lines> = {
+  now: ['Demek {ayna}. Nasıl gidiyor peki?|acik', '{ayna} ha? Anlat biraz, merak ettim.|acik', 'Hmm, {ayna} demek. Ne zamandır {h}?|acik'],
+  past: ['Ya, demek {ayna}. Sonra ne oldu?|acik', '{ayna} öyle mi? Anlatsana biraz.|acik', 'Bak sen, {ayna} ha! Memnun musun peki?|acik'],
+  next: ['{ayna} demek. Hayırlısı olsun {h}! Heyecanlı mısın?|acik', 'Ne güzel, {ayna}. Bir hazırlığın var mı?|acik'],
+  must: ['Madem {ayna}, erteleme {h}. Seni tutan ne?|acik', '{ayna} diyorsun. Bir ucundan başla, gerisi gelir.'],
+  often: ['Demek {ayna}. Ben de hep aynı şeyleri yaparım, insan alışıyor.', '{ayna} ha? Güzel huymuş {h}.'],
+  never: ['Demek {ayna}. Bir sebebi var mı {h}?|acik', '{ayna} öyle mi? Herkesin bir huyu var.'],
+}
+const OPEN: Record<'any' | Kin, Lines> = {
+  any: ['Anladım {h}. Ben olsam aynısını yapardım.', 'Haklısın, insan böyle şeyleri birine anlatmak istiyor.', 'Demek öyle. Hayırlısı neyse o olsun {h}.', 'Vallahi ilginçmiş. Bunu kimseye anlattın mı?|acik'],
+  suna: ['Dinliyorum {h}, anlat, ferahlarsın.', 'Oy {h}, ne güzel anlatıyorsun. Hep gel böyle anlat.', 'İçine sinen neyse onu yap {h}, ben arkandayım.', 'Bak bunu duyduğuma sevindim. Sen iyi ol yeter.'],
+  mehmet: ['Hmm. Ben senin yaşındayken de böyleydi {h}, dünya değişti insan aynı.', 'Doğrusunu sen bilirsin {h}. Ama acele etme, düşün.', 'Aferin {h}, anlatman iyi. İçine atan adam çabuk yaşlanır.', 'Dur, bunu not edeyim de babaannene ben anlatayım!'],
+}
+/** when somebody hears a new fact about the player */
+const NEWS: Record<string, Lines> = {
+  yas: ['{v} yaş ha? En güzel zamanın {h}, kıymetini bil.', '{v}… Göstermiyorsun {h}!'],
+  is: ['Demek {v}! Allah kolaylık versin {h}, zor mu?|acik', '{v} ha? Güzel iş {h}. Severek mi yapıyorsun?|acik'],
+  memleket: ['{v} ha? Başımızın üstünde yerin var {h}!', 'Demek {v}! Oranın insanı sıcak olur {h}.'],
+  sever: ['{v} ha? Zevkin yerinde {h}, aklımda tutarım.', 'Ben de severim aslında. {v} dedin ya, canım çekti şimdi.'],
+  sevmez: ['{v} yok o zaman, tamam. Herkesin damak tadı, huyu başka.', 'Sevmiyorsan zorlama {h}. Not ettim: {v} yok.'],
+  hayvan: ['Demek {v} besliyorsun. Ne güzel! Adı ne?|acik', 'Evde {v} olunca eve neşe gelir {h}. Yaramaz mı?|acik'],
+  ev: ['{v} demek. Hayırlısı neyse o olsun {h}.'],
+  sinav: ['Sınavın mı var? Bir gece önce erken yat, kahvaltını yap. Yaparsın sen {h}!', 'Sınav dediğin bir gün sürer {h}, telaş etme. Çalıştın mı?|acik'],
+}
+const FAV: [RegExp, Lines][] = [
+  [/renk/, ['bordo', 'lacivert', 'yeşil', 'beyaz']],
+  [/yemek/, ['içli köfte', 'Harput köftesi', 'sırın', 'kelecoş']],
+  [/tatli/, ['dolanger', 'orcik', 'baklava', 'sütlaç']],
+  [/takim/, ['Elazığspor']],
+  [/mevsim/, ['ilkbahar', 'sonbahar', 'yaz']],
+  [/sarki|turku|muzik/, ['“Yüksek minarede kandiller yanar”', 'eski Harput türküleri', 'uzun havalar']],
+  [/film|dizi/, ['eski Yeşilçam filmleri', '“Hababam Sınıfı”', '“Selvi Boylum Al Yazmalım”']],
+  [/yer|mekan/, ['Hazar Gölü’nün kıyısı', 'Harput’ta ikindi vakti', 'Köfteciler Sokağı']],
+  [/hayvan/, ['kedi', 'at', 'köpek']],
+  [/araba/, ['eski Şahin', 'dayanıklı ne varsa', 'kamyon']],
+]
+/** questions nobody has an answer ready for: at least the kind of question is understood */
+const KINDS: [RegExp, Lines][] = [
+  [/(^| )kac( |$)|ne kadar/, ['Tam sayısını bilmem {h}, uydurmayayım şimdi.', 'Valla saymadım {h}, ama az değildir.']],
+  [/(^| )kim(i|e|in|ler)?( |$)/, ['Onu tanımam {h}. Kimin nesidir?|acik', 'Bilmiyorum kim olduğunu. Sen nereden duydun?|acik']],
+  [/ne zaman/, ['Gününü bilmem {h}. Bir bilene sor da boşuna bekleme.', 'Onu ben de merak ediyorum {h}.']],
+  [/neden|niye|nicin/, ['İyi soru {h}. Bence her şeyin bir sebebi var ama bunun sebebini bilmiyorum.', 'Ben de düşündüm bunu, tam çözemedim. Sen ne dersin?|acik']],
+  [/nasil/, ['Ustasına sormak lazım {h}, ben yanlış anlatırım.', 'Yapmadım hiç, yalan olmasın. Sen denedin mi?|acik']],
+  [/(^| )(ne|nedir|neydi)( |$)/, ['Adını duydum ama ne olduğunu anlatacak kadar bilmem {h}. Sen biliyorsan anlat.|acik', 'Onu bilmiyorum {h}, açık söyleyeyim.']],
+  [/(^| )m[iu](sin|yim|yiz|siniz|dir|ydi)?( |$)/, []],
+]
+
 export class Brain {
   mem: Memory
   constructor() {
-    const d: Memory = { you: '', bond: { suna: 5, mehmet: 5 }, met: { suna: 0, mehmet: 0 }, gift: '', facts: {} }
+    const d: Memory = { you: '', bond: { suna: 5, mehmet: 5 }, met: { suna: 0, mehmet: 0 }, gift: '', facts: {}, said: [] }
     try {
       const s = JSON.parse(localStorage.getItem(STORE) || '{}')
-      this.mem = { ...d, ...s, bond: { ...d.bond, ...s.bond }, met: { ...d.met, ...s.met }, facts: { ...s.facts } }
+      this.mem = { ...d, ...s, bond: { ...d.bond, ...s.bond }, met: { ...d.met, ...s.met }, facts: { ...s.facts }, said: Array.isArray(s.said) ? s.said : [] }
     } catch {
       this.mem = d
     }
@@ -385,6 +447,8 @@ export class Brain {
       part: 0,
       riddle: -1,
       asked: new Set(),
+      heard: '',
+      sure: true,
     }
   }
 
@@ -405,7 +469,7 @@ export class Brain {
       .replace('{semt}', c.district || 'merkez')
       .replace('{arac}', c.car)
       .replace('{mac}', c.match)
-      .replace('{soz}', soz)
+      .replace('{soz}', () => soz)
     // every sentence starts with a capital
     return s.replace(/(^|[.!?…] )(\p{Ll})/gu, (_a, p: string, l: string) => p + l.toLocaleUpperCase('tr'))
   }
@@ -506,6 +570,147 @@ export class Brain {
   }
 
   hear(m: Mind, raw: string, c: Scene): Reply {
+    raw = raw.replace(/[|{}<>]+/g, ' ').trim()
+    const now = fold(raw)
+    if (now.length > 3 && now === m.heard && (!m.ask || m.ask === 'acik')) {
+      m.heard = ''
+      return this.say(m, c, m.kin ? ['Onu demin söyledin {h}, unutkan olan benim hani?', 'Duydum {h}, duydum. Başka?'] : ['Bunu az önce de söyledin {h}.', 'Aynı şeyi iki kere duydum, yoksa kulağım mı çınlıyor?'])
+    }
+    m.heard = now
+    const parts = clauses(raw).slice(0, 4)
+    if (parts.length < 2) return this.one(m, raw, c)
+    // several things at once: each is answered, as far as it is understood
+    const got: Reply[] = []
+    const ask0 = m.ask
+    for (const p of parts) {
+      const ask = m.ask
+      const r = this.one(m, p, c)
+      if (!m.sure) {
+        m.ask = ask
+        continue
+      }
+      got.push(r)
+      if (got.length === 2 || r.act?.t === 'bye' || r.act?.t === 'heal') break
+    }
+    if (!got.length) {
+      m.ask = ask0
+      return this.one(m, raw, c)
+    }
+    if (got.length === 1) return got[0]
+    // the first answer does not end in a question of its own
+    const first = got[0].text.replace(/([.!…]) [^.!?…]*\?$/, '$1')
+    return { text: first === got[1].text ? first : first + ' ' + got[1].text, act: got[1].act ?? got[0].act }
+  }
+  /** remembers what the player tells; the first thing that was not known yet */
+  private note(raw: string): { key: string; val: string } | null {
+    let fresh: { key: string; val: string } | null = null
+    for (const f of learn(raw)) {
+      if (this.mem.facts[f.key] !== f.val) fresh ??= f
+      this.mem.facts[f.key] = f.val
+    }
+    if (fresh) this.save()
+    return fresh
+  }
+  private recall(m: Mind, c: Scene, t: string): Reply | null {
+    const f = this.mem.facts
+    const not = () => this.say(m, c, ['Onu söylemedin ki {h}. Söyle de aklımda tutayım.', 'Bilmiyorum {h}, hiç anlatmadın.'])
+    if (/kac yasindayim|yasim kac/.test(t)) return f.yas ? this.say(m, c, [`${f.yas} demiştin {h}. Unutmadım.`]) : not()
+    if (/ne is yapiyorum|benim isim ne|meslegim ne/.test(t)) return f.is ? this.say(m, c, [`“${f.is}” demiştin {h}, unutur muyum?`]) : not()
+    if (/nereliyim|memleketim nere/.test(t)) return f.memleket ? this.say(m, c, [`${f.memleket[0].toLocaleUpperCase('tr') + f.memleket.slice(1)} değil misin {h}?`]) : not()
+    if (/(neyi|ne) sev(iyorum|erim|digimi)/.test(t)) return f.sever ? this.say(m, c, [`“${f.sever}” demiştin {h}, aklımda.`]) : not()
+    if (/hakkimda ne|beni ne kadar tani|ne hatirliyorsun|beni hatirliyor musun|beni taniyor musun/.test(t)) {
+      const yer = f.memleket && f.memleket[0].toLocaleUpperCase('tr') + f.memleket.slice(1)
+      const l = [this.mem.you && `adın ${this.mem.you}`, f.yas && `${f.yas} yaşındasın`, yer && `${yer} olduğunu söylemiştin`, f.is && `iş deyince “${f.is}” demiştin`, f.sever && `“${f.sever}” seversin`, f.hayvan && `evde ${f.hayvan} besliyorsun`].filter(Boolean)
+      return l.length ? this.say(m, c, [`Tabii ki {h}: ${l.join(', ')}. Bak, hepsi aklımda.`]) : this.say(m, c, ['Yüzünü biliyorum ama seni az tanıyorum {h}. Anlat: adın ne?|ad'])
+    }
+    return null
+  }
+  private one(m: Mind, raw: string, c: Scene): Reply {
+    m.sure = true
+    // "çok acıktım babaanne": the name of the one spoken to says nothing about the matter
+    raw = this.bare(m, raw)
+    const t = fold(raw)
+    const grave = this.small(m, c, t, SERIOUS)
+    if (grave) return grave
+    const r = this.recall(m, c, t)
+    if (r) return r
+    const n = sum(raw)
+    if (n) return this.say(m, c, m.old ? [`Dur, parmakla sayayım… ${n}. Bakkal defteri tuttum ben zamanında {h}!`, `${n} eder {h}. Hesap makinesi yokken böyle yapardık.`] : [`${n} eder {h}.`, `Kafadan yapayım… ${n}.`])
+    const k = today(t) ?? knows(t)
+    if (k) return this.say(m, c, [k])
+    const fav = /en (cok )?sev(digin|diginiz)/.test(t) && FAV.find(([re]) => re.test(t))
+    if (fav) {
+      const v = fav[1][hash(m.name) % fav[1].length]
+      return this.say(m, c, [`${v[0].toLocaleUpperCase('tr') + v.slice(1)} derim {h}, başkasına değişmem. Seninki ne?|acik`])
+    }
+    const one = choose(raw, m.name)
+    if (one) return this.say(m, c, [`Bana sorarsan ${one}, {h}.`, `${one} derim. Ama sen içinden geleni yap {h}.`])
+    const lk = /^(?:sen |siz )?(.{2,24}?) (?:sever mi|seviyor mu)s/.exec(raw.toLocaleLowerCase('tr').trim())
+    if (lk && !/^(ben|sen|siz)/.test(lk[1])) {
+      const v = lk[1]
+      return this.say(m, c, hash(m.name + v) % 3 ? [`${v} ${mi(v)}? Severim tabii {h}. Ya sen?|acik`, `Sevmez miyim! ${v} dedin mi akan sular durur.`] : [`${v} ${mi(v)}? Pek aram yoktur {h}. Sen seviyor musun?|acik`])
+    }
+    const news = m.ask === 'ad' ? null : this.note(raw)
+    if (news) {
+      this.feel(m, 1)
+      m.topic = news.key === 'is' ? 'is' : 'x'
+      return this.say(m, c, NEWS[news.key].map((l) => l.replace(/\{v\}/g, () => news.val)))
+    }
+    return this.small(m, c, t, SMALLTALK) ?? this.think(m, raw, c)
+  }
+  private small(m: Mind, c: Scene, t: string, list: Small[]): Reply | null {
+    const s = list.find((x) => x.re.test(t) && ((m.kin && x[m.kin]) || x.any))
+    if (!s) return null
+    m.topic = s.id ?? 'x'
+    if (list === SERIOUS && m.kin && s.id === 'dert') {
+      this.mem.facts.dert = t.slice(0, 40)
+      this.save()
+    }
+    return this.say(m, c, (m.kin && s[m.kin]) || s.any!)
+  }
+  /** what was said, without the name of the one it was said to */
+  private bare(m: Mind, raw: string): string {
+    if (!m.kin) return raw
+    const s = raw.replace(m.kin === 'suna' ? /(^|[\s,])(babaanne(m|ciğim|cim)?|suna)(?=[\s,.!?]*$)|^babaanne(m|ciğim|cim)?[\s,!]+/gi : /(^|[\s,])(dede(m|ciğim|cim)?|mehmet)(?=[\s,.!?]*$)|^dede(m|ciğim|cim)?[\s,!]+/gi, '').trim()
+    return fold(s) ? s : raw
+  }
+  /** the other one of the two listens, and now and then has a word to say */
+  overhear(to: Mind, other: Mind, raw: string, c: Scene): Line[] {
+    raw = this.bare(to, raw.replace(/[|{}<>]+/g, ' ').trim())
+    const me = other.kin!
+    // no remarks from the side when it is about life and death
+    if (to.topic === 'kriz') return []
+    const l = ASIDE[to.topic]?.[me]
+    const named = fold(raw).includes(me === 'suna' ? 'babaanne' : 'dede') || to.topic === me
+    if (Math.random() > (named ? 0.9 : l ? 0.5 : 0.22)) return []
+    const free = (l ?? HALF[me]).filter((p) => !other.used.has(p[0]))
+    if (!free.length) {
+      for (const p of l ?? HALF[me]) other.used.delete(p[0])
+      return []
+    }
+    const p = pick(free)
+    other.used.add(p[0])
+    const soz = this.short(raw)
+    const out: Line[] = [{ kin: me, text: this.fill(p[0], other, c, soz) }]
+    if (p[1]) out.push({ kin: to.kin!, text: this.fill(p[1], to, c, soz) })
+    return out
+  }
+  private aired = new Set<string>()
+  /** a talk between the two, without the player */
+  pair(c: Scene, live: boolean): Line[] {
+    // what was said a moment ago is not yet a memory
+    const said = live ? [] : this.mem.said
+    let l = between(c, this.mem.facts, said, this.mem.you)
+    for (let i = 0; i < 14 && this.aired.has(l[0][1]); i++) l = between(c, this.mem.facts, said, this.mem.you)
+    if (this.aired.has(l[0][1])) this.aired.clear()
+    this.aired.add(l[0][1])
+    return l.map(([kin, text]) => ({ kin, text }))
+  }
+  private short(raw: string): string {
+    const w = raw.trim().replace(/[?.!,“”"]+$/, '').split(/\s+/)
+    return w.slice(0, 5).join(' ') + (w.length > 5 ? '…' : '')
+  }
+  private think(m: Mind, raw: string, c: Scene): Reply {
     const text = fold(raw)
     const words = text.split(' ').filter(Boolean)
     const ask = m.ask
@@ -528,6 +733,33 @@ export class Brain {
     }
     if (/(adimi|ismimi|beni) (hatirl|bil|tani|unut)|adim ne/.test(text)) return this.say(m, c, this.mem.you ? [`${this.mem.you} değil misin sen? Unutur muyum hiç!`] : ['Adını söylemedin ki {h}. Neydi?|ad'])
 
+    if (/(annemi|babami|anneannemi|kardesimi|ailemi|sevgilimi|arkadasimi) \w*\s?ozle/.test(text)) return this.say(m, c, m.kin ? ['Özlersin tabii {h}. Ara, sesini duy. Biz de buradayız.', 'Özlemek sevmektendir {h}. Bir telefon et, olmaz mı?'] : ['Zor tabii {h}. Bir ara istersen, sesini duymak iyi gelir.'])
+    if (/(^| )asik|sevgilim|hoslaniyorum|kiz arkadas|erkek arkadas|(bir kiz|bir oglan) var/.test(text)) {
+      m.topic = 'ask'
+      return this.say(m, c, m.kin === 'suna' ? ['Oy {h}, gözlerin parlıyor zaten! O da seni seviyor mu?|acik', 'Getir de tanışalım {h}, sofraya bir tabak daha koyarım.'] : m.kin ? ['Sevda güzel şey {h}. Ben babaannene ilk gün bir mendil verdim, hâlâ saklar. Ona söyledin mi?|acik'] : ['Ooo {h}, hayırlı olsun! Söyledin mi kendisine?|acik', 'Aşk başa gelen çekilir {h}. Bir çay ısmarla, konuş.'])
+    }
+    if (/(elazigspor|takim|mac).*(yenildi|kaybett|maglup)|(yenildi|kaybett|maglup).*mac/.test(text)) {
+      m.topic = 'spor'
+      return this.say(m, c, ['Canları sağ olsun {h}, haftaya telafi ederiz. Bordo beyaz bırakılmaz!', 'Üzüldüm {h}. Ama iyi günde herkes taraftar, asıl kötü günde belli olur.'])
+    }
+    if (/ne yapmaliyim|ne yapayim|ne yapsam|akil ver|tavsiye|nasihat|ne onerirsin/.test(text)) {
+      const w = m.kin && this.mem.said.at(-1)
+      return this.say(m, c, m.kin === 'suna' ? ['Önce karnını doyur, sonra düşün {h}. Aç karna karar verilmez.', w ? `“${w}” demiştin, ondan mı bu? Kalbin ne diyorsa onu yap {h}.|acik` : 'Kalbin ne diyorsa onu yap {h}, ben duacınım.'] : m.kin ? ['Bir gece üstüne yat {h}. Sabah aynı şeyi istiyorsan doğrudur.', w ? `“${w}” dedin ya… Acele etme, önce artısını eksisini yaz.` : 'Kâğıdı ikiye böl, bir yana iyisini bir yana kötüsünü yaz {h}.'] : ['Ben olsam önce bir bilene sorardım {h}.', 'Küçük bir adım at {h}, gerisi gelir.'])
+    }
+    if (m.kin && /(babaanne|dede)\w* (sakin )?soyleme/.test(text)) {
+      m.topic = 'sir'
+      return this.say(m, c, ['Aramızda {h}, ağzım mühürlü. Ama bu evde sır durmaz, haberin olsun.', 'Tamam {h}, söylemem. Yavaş konuş, duyar şimdi!'])
+    }
+    const mir = mirror(raw)
+    const tell = (id: string): Reply => {
+      if (m.kin) {
+        this.mem.said = [...this.mem.said.filter((x) => x !== raw.trim()), raw.trim().replace(/[.!]+$/, '')].slice(-5)
+        this.save()
+      }
+      m.topic = id
+      return this.say(m, c, TOLD[mir!.tense].map((l) => l.replace('{ayna}', () => mir!.text)))
+    }
+
     // ---- the answer to what was asked ----
     let best: Intent | null = null,
       bs = 0
@@ -541,6 +773,12 @@ export class Brain {
     if (best?.id === 'hikaye') best = INTENTS.find((i) => (i.id === 'fikra' || i.id === 'bilmece') && fit(text, words, i.k) > 0) ?? best
     if (best?.id === 'selam' && m.turns > 2 && text.includes('iyi geceler')) best = INTENTS.find((i) => i.id === 'gorusuruz')!
     const strong = bs > 2.2 || (best?.id === 'kufur' && bs > 0)
+    // told about oneself: that counts more than a single word that sounds like a topic
+    if (mir && ask !== 'bilmece' && best?.id !== 'saglik' && fit(text, words, BAD) > 0) return this.comfort(m, c, raw)
+    if (mir && ask !== 'bilmece' && (!best || bs < 2.7)) {
+      const away = best?.id === 'gorusuruz' && words.filter((w) => !['ben', 'artik', 'simdi', 'hadi', 'eve', 'neyse'].includes(w)).length < 2
+      if (!away && !['selam', 'nasilsin', 'ac', 'cay', 'saglik', 'uyku', 'gorev', 'ozledim', 'ozur', 'kufur', 'tesekkur', 'ovgu', text.includes('olmak') ? '' : 'polis'].includes(best?.id ?? '-') && (best || !(ask && ask !== 'acik'))) return tell(best && best.id !== 'gorusuruz' ? best.id : 'anlat')
+    }
     if (ask && !strong) {
       const a = this.answer(m, c, ask, text, words, isYes, isNo)
       if (a) return a
@@ -565,17 +803,24 @@ export class Brain {
     const wayS = fit(text, words, WAY)
     const place = /nere|nerde|nasil g|nasil v|tarif|yakin|ariyor|goster|tarafta|yolu/.test(text)
     if (wayS > 0 && (place || bs < 1) && (!strong || wayS > 1.6) && !['kimsin', 'is', 'nasilsin', 'gorusuruz', 'kufur', 'suna', 'mehmet'].includes(best?.id ?? '')) {
-      const r = this.way(m, c, text, wayS > 1.5 && (bs < 1.4 || place))
+      const r = this.way(m, c, text, place && wayS > 1)
       if (r) return r
     }
     if (best && bs >= 1) return this.use(m, c, best)
+    // something was told: it is given back the way a listener does
+    if (mir && fit(text, words, BAD) === 0) return tell('anlat')
+    if (/^(ya |peki |peki ya )?(sen|siz|sizin|senin|seninki)( nasil\w*)?$/.test(text)) return this.say(m, c, m.old ? ['Ben mi? Yaş ilerledi ama keyfim yerinde {h}.', 'Bana bakma {h}, biz yaşayacağımızı yaşadık. Sen iyi ol.'] : ['Ben de öyle {h}, idare ediyoruz.', 'Bende değişen bir şey yok {h}, iş ev iş.'])
     if (isYes || isNo) return this.say(m, c, isYes ? ['Tamam {h}, iyi o zaman.', 'Güzel. Başka?', 'Anlaştık {h}.'] : ['Peki {h}, sen bilirsin.', 'Olsun, zorla değil ya {h}.'])
     if (fit(text, words, GOOD) > 0) return this.say(m, c, ['Ne güzel {h}, hep iyi olsun.', 'Sevindim {h}.'])
     if (fit(text, words, BAD) > 0) return this.comfort(m, c, raw)
     // no idea; perhaps it is a place
     const p = words.length <= 4 ? this.way(m, c, text, false) : null
     if (p) return p
-    const soz = raw.trim().split(/\s+/).slice(0, 4).join(' ').replace(/[?.!,“”"]+$/, '')
+    if (ask === 'acik' && !raw.includes('?')) return this.say(m, c, m.kin ? [...OPEN[m.kin], ...OPEN.any.slice(0, 2)] : OPEN.any)
+    m.sure = false
+    const kind = KINDS.find(([re]) => re.test(text))
+    if (kind) return this.say(m, c, kind[1].length ? kind[1] : hash(m.name + text) % 2 ? ['Bence evet {h}, ama yemin etmem.', 'Olabilir {h}, neden olmasın?'] : ['Sanmıyorum {h}, ama yanılabilirim.', 'Bana sorarsan hayır. Sen ne dersin?|acik'])
+    const soz = this.short(raw)
     return this.say(m, c, m.kin ? [...SMALL[m.kin], ...SMALL.unknown.slice(2, 4)] : SMALL.unknown, soz)
   }
   private use(m: Mind, c: Scene, i: Intent): Reply {
@@ -638,7 +883,7 @@ export class Brain {
         return this.say(m, c, ['Allah kolaylık versin {h}. Ekmek kolay kazanılmıyor.', 'Güzel iş {h}. Severek yapıyorsan ne âlâ.'])
       case 'hikaye':
         if (no) return this.say(m, c, ['Peki {h}, başka zamana kalsın.'])
-        return yes || words.length < 3 ? this.tale(m, c) : null
+        return yes || (words.length < 3 && fit(text, words, ['selam', 'merhaba', 'naber$', 'nasilsin']) === 0) ? this.tale(m, c) : null
       case 'bilmece?':
         return no ? this.say(m, c, ['Korktun mu yoksa {h}?']) : yes ? this.riddle(m, c) : null
       case 'bilmece': {
@@ -719,12 +964,3 @@ const SHOUT = {
   carpma: ['Önüne baksana!', 'Pardon kardeşim.', 'Yavaş yavaş…'],
 } as const
 export const shout = (k: keyof typeof SHOUT): string => pick(SHOUT[k])
-/** what the grandparents say to each other, or to themselves */
-export const HOMETALK: [Kin, string][][] = [
-  [['suna', 'Mehmet, sesini kıs şunun!'], ['mehmet', 'Kıstım ya hanım, duymuyorum ki.']],
-  [['mehmet', 'Suna, gözlüğüm nerede?'], ['suna', 'Burnunun üstünde Mehmet!']],
-  [['suna', 'İlacını içtin mi?'], ['mehmet', 'İçtim, içtim… İçtim mi acaba?']],
-  [['mehmet', 'Çay taze mi?'], ['suna', 'Şimdi demledim, bekle.']],
-  [['suna', 'Bu torun hiç yemek yemiyor.'], ['mehmet', 'Sen de bana yemediğimi söylüyorsun, on kilo aldım.']],
-  [['mehmet', 'Yarın hava açacakmış.'], ['suna', 'Halıları silkeleriz o zaman.']],
-]

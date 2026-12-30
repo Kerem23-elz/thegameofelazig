@@ -26,7 +26,7 @@ import { EXTRA_LANDMARKS } from './signature'
 import { CATALOG, GREET, type Item } from './shopdata'
 import type { Shop } from './shops'
 import { HOME, grandparentsAtHome } from './home'
-import { Brain, type Mind, type Scene } from './brain'
+import { Brain, type Line, type Mind, type Scene } from './brain'
 import { asleep, KIN_SOLID, KINROOM, KinHome } from './kinhome'
 import { Bubbles } from './bubbles'
 import { brandFor } from './signage'
@@ -99,7 +99,7 @@ export interface Hud {
   match: MatchView | null
   sleeping: boolean
   /** talking to somebody */
-  chat: { name: string; role: string; log: { me: boolean; text: string }[]; quick: string[]; typing: boolean } | null
+  chat: { name: string; role: string; log: { me: boolean; text: string; who?: string }[]; quick: string[]; typing: boolean } | null
   /** at the bells of Kaya Apartmanı */
   bell: boolean
   /** burglary in progress */
@@ -1315,7 +1315,6 @@ export class Game {
     if (!this.kin) {
       const [s, m] = grandparentsAtHome()
       this.kin = new KinHome(this.peds.person(s), this.peds.person(m))
-      this.kin.onSay = (p, t, n) => this.sayOver(p, t, n)
       this.scene.add(this.kin.group)
     }
     const k = this.kin
@@ -1408,6 +1407,8 @@ export class Game {
     if (this.locked) document.exitPointerLock()
     const h = this.peds.hero
     this.peds.moveHero(h.x, h.z, Math.atan2(t.x - h.x, t.z - h.z), 0)
+    this.kinLines = []
+    this.kinT = 22
     this.hud.chat = { name: m.name, role: m.kin ? (this.atKin ? '' : '1. kat penceresinde') : t.role || m.job, log: [], quick: [], typing: false }
     this.hear(this.brain.hello(m, this.scene4()), 0)
   }
@@ -1419,7 +1420,12 @@ export class Game {
     if (!s) return
     c.log = [...c.log, { me: true, text: s }].slice(-30)
     this.peds.hero.talk = 1.2
-    this.hear(this.brain.hear(this.mind, s, this.scene4()), 350 + Math.random() * 450)
+    const r = this.brain.hear(this.mind, s, this.scene4())
+    this.hear(r, 350 + Math.min(1100, r.text.length * 9) + Math.random() * 300)
+    // the other of the two has ears as well
+    const o = this.mind.kin && r.act?.t !== 'bye' ? this.kinPair().find((p) => p !== this.mate) : undefined
+    if (o && !o.doze) this.kinLines = this.brain.overhear(this.mind, this.mindOf(o), s, this.scene4())
+    this.kinT = 1.4 + Math.min(1.1, r.text.length * 0.009) + r.text.length * 0.02
   }
   private hear(r: ReturnType<Brain['hello']>, wait: number) {
     const c = this.hud.chat!
@@ -1459,8 +1465,42 @@ export class Game {
       setTimeout(() => this.hud.chat === c && this.closeChat(), 1700)
     }
   }
+  /** the two of them, wherever they are now: in the flat or at the window */
+  private kinPair(): Ped[] {
+    if (this.atKin) return this.kin?.people ?? []
+    return this.peds.npcList.filter((p) => p.active && p.old && (p.name === 'Suna babaanne' || p.name === 'Mehmet dede'))
+  }
+  private kinLines: Line[] = []
+  private kinT = 9
+  /** they put a word in, or talk to each other when nobody asks them anything */
+  private kinTalk(dt: number) {
+    this.kinT -= dt
+    const c = this.hud.chat
+    if (this.kinT > 0 || c?.typing) return
+    const two = this.kinPair(),
+      h = this.peds.hero
+    const mine = !!this.mind?.kin
+    if (two.length < 2 || two.some((p) => p.doze) || (c && !mine) || !this.onFoot || (!this.atKin && Math.hypot(two[0].x - h.x, two[0].z - h.z) > 16)) {
+      this.kinLines = []
+      this.kinT = 4
+      return
+    }
+    if (!this.kinLines.length) this.kinLines = this.brain.pair(this.scene4(), !!c)
+    const l = this.kinLines.shift()!
+    const p = two.find((q) => q.name!.startsWith(l.kin === 'suna' ? 'Suna' : 'Mehmet'))!
+    const secs = 2.2 + l.text.length * 0.045
+    this.sayOver(p, l.text, secs)
+    if (this.kin && this.atKin) this.kin.pair = secs + 0.6
+    if (c) {
+      c.log = [...c.log, { me: false, text: l.text, who: p.name }].slice(-30)
+      this.emit()
+    }
+    this.kinT = this.kinLines.length ? secs + 0.3 : (c ? 26 : 16) + Math.random() * 18
+  }
   closeChat() {
     if (!this.hud.chat) return
+    this.kinLines = []
+    this.kinT = 10
     this.hud.chat = null
     if (this.mate) {
       this.mate.hold = false
@@ -1474,6 +1514,7 @@ export class Game {
     const k = this.kin,
       h = this.peds.hero
     if (this.atKin && k && playing) k.update(dt, this.sky.hour, this.sky.night, h.x, h.z)
+    if (playing) this.kinTalk(dt)
     // nobody stands at the window while they are asleep or have the player with them
     this.peds.atWindow(!this.atKin && !asleep(this.sky.hour))
     const t = this.mate

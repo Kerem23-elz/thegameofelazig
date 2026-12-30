@@ -2,7 +2,7 @@
 // - navigations: network first (fresh index.html), cache fallback
 // - hashed /assets/*: cache first (immutable)
 // - everything else (map data, icons): stale-while-revalidate
-const V = 'elazig-v2'
+const V = 'elazig-v3'
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(V).then((c) => c.addAll(['/play/', '/manifest.webmanifest', '/icons/icon-192.png'])).then(() => self.skipWaiting()))
 })

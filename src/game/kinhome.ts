@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { Glow, Lamp } from '../graphics/lightPool'
-import { HOMETALK, type Kin } from './brain'
+import { type Kin } from './brain'
 import { Collector, plain } from './landmarkmodels'
 import type { Ped } from './pedestrians'
 
@@ -119,11 +119,9 @@ export class KinHome {
   private hand: THREE.Mesh[] = []
   private steam: THREE.Mesh[] = []
   private t = 0
-  private chat: [Kin, string][] = []
-  private chatT = 9
+  /** seconds for which the two are turned to each other */
+  pair = 0
   private bodies: Body[]
-  /** a line above somebody's head */
-  onSay: ((p: Ped, text: string, secs: number) => void) | null = null
 
   constructor(suna: Ped, mehmet: Ped) {
     this.build()
@@ -159,8 +157,7 @@ export class KinHome {
       s.path = route('ocak', 'kapi')
       s.stay = 9
     }
-    this.chat = []
-    this.chatT = 14
+    this.pair = 0
     this.group.visible = true
   }
   leave() {
@@ -179,6 +176,7 @@ export class KinHome {
   }
   update(dt: number, hour: number, night: number, hx: number, hz: number) {
     this.t += dt
+    if (this.pair > 0) this.pair -= dt
     this.pane.color.set('#cfe6f7').lerp(DARK, night)
     const f = Math.sin(this.t * 1.7) + Math.sin(this.t * 4.3) * 0.6
     this.tv.color.setHSL(0.56 + Math.sin(this.t * 0.31) * 0.12, 0.45, 0.42 + f * 0.06)
@@ -199,7 +197,8 @@ export class KinHome {
       const face = (yaw: number, k = 7) => {
         p.yaw += Math.atan2(Math.sin(yaw - p.yaw), Math.cos(yaw - p.yaw)) * Math.min(1, k * dt)
       }
-      const toHero = Math.atan2(hx - p.x, hz - p.z)
+      const o = this.bodies[b === this.bodies[0] ? 1 : 0].p
+      const toHero = this.pair > 0 && !p.hold ? Math.atan2(o.x - p.x, o.z - p.z) : Math.atan2(hx - p.x, hz - p.z)
       if (p.hold || (p.talk ?? 0) > 0) {
         p.move = 0
         if (p.sit) {
@@ -251,15 +250,6 @@ export class KinHome {
         b.path = route(b.at, to)
         b.stay = 14 + Math.random() * 22
       }
-    }
-    // a few words between the two
-    this.chatT -= dt
-    if (this.chatT <= 0 && !night0 && !this.bodies.some((b) => b.p.hold)) {
-      if (!this.chat.length) this.chat = [...HOMETALK[Math.floor(Math.random() * HOMETALK.length)]]
-      const [k, text] = this.chat.shift()!
-      const b = this.bodies.find((q) => q.kin === k)!
-      this.onSay?.(b.p, text, 3.4)
-      this.chatT = this.chat.length ? 3.6 : 20 + Math.random() * 20
     }
   }
 

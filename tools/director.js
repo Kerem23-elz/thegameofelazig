@@ -107,8 +107,8 @@ export async function run(opts = {}) {
         toCar(); keysOff(); g.lightsOn = false; g.lampsOn = () => false; g.setCar('ioniq6', { x: h.x - h.tx * 13.5 + h.tz * 0.8, z: h.z - h.tz * 13.5 - h.tx * 0.8, psi: Math.atan2(h.tx, h.tz) }); g.sky.setHour(13.5); g.sky.rain = g.sky.rainTarget = 1; g.sky.onThunder = () => {}; g.audio.splash = () => {} },
       cam(u) { const h = this.h, y = hf.at(h.x, h.z) + 0.2, v = g.player; g.sky.flash = 0; v.vx = h.tx * 13; v.vz = h.tz * 13; g.drone = { x: h.x + h.tx * lerp(7, 6.2, u) + h.tz * 4.6, y: y + 0.85, z: h.z + h.tz * lerp(7, 6.2, u) - h.tx * 4.6, tx: lerp(h.x, v.x, 0.35), ty: y + 0.6, tz: lerp(h.z, v.z, 0.35), fov: 44 } },
       slow(u) { return u > 0.36 && u < 0.86 ? 0.28 : 1 } },
-    { name: 'crash', dur: 5, label: ['GERÇEKÇİ HASAR', 'Ezilme · çatlak cam · kopan parçalar'], setup() { delete g.lampsOn; g.sky.rainTarget = 0; drive('camaro', 13.2, 2); g.orbitPitch = 0.2; g.orbitYaw = 0.6; g.orbitIdle = -999; this.hit = false },
-      cam(u) { const v = g.player; const a = 0.4 + u * 2.2, r = 9 - 3 * u; setCam(v.x + Math.sin(v.psi + a) * r, v.y + 2.6 - u * 0.8, v.z + Math.cos(v.psi + a) * r, v.x, v.y + 0.7, v.z, 48) },
+    { name: 'crash', dur: 5, stillAt: 0.86, label: ['GERÇEKÇİ HASAR', 'Ezilme · çatlak cam · kopan parçalar'], setup() { delete g.lampsOn; g.sky.rainTarget = 0; drive('camaro', 13.2, 2); g.orbitPitch = 0.2; g.orbitYaw = 0.6; g.orbitIdle = -999; this.hit = false },
+      cam(u) { const v = g.player; const a = opts.xa ?? 0.4 + u * 2.2, r = 9 - 3 * u; setCam(v.x + Math.sin(v.psi + a) * r, v.y + 2.6 - u * 0.8, v.z + Math.cos(v.psi + a) * r, v.x, v.y + 0.7, v.z, 48) },
       slow(u) { return u > 0.36 && u < 0.62 ? 0.2 : u >= 0.62 && u < 0.72 ? lerp(0.2, 1, (u - 0.62) / 0.1) : 1 },
       tick(u) { if (!this.hit && u > 0.36) { this.hit = true; const v = g.player; g.keys.delete('KeyW'); v.vx *= 0.08; v.vz *= 0.08; for (const [lx, lz, imp] of [[0.3, 2.2, 13], [-0.9, 1.9, 11], [0.9, 0.5, 10], [0, 2.3, 12]]) { v.lastHit.lx = lx; v.lastHit.lz = lz; g.crash(v, imp) } g.shake = 1; g.flashHit = 1 } } },
     { name: 'shop', dur: 4.2, label: ['DÜKKÂNLARA GİR', 'Market, eczane, fırın, kafe, banka'], setup() { g.drone = null; keysOff(); g.sky.setHour(13); g.setCar('sahin'); const s = g.world.shops.find((x) => /McDonald/.test(x.n)) ?? g.world.shops.find((x) => x.kind === 'market'); if (!g.onFoot) g.toggleFoot(); g.peds.moveHero(s.x, s.z, 0, 0); g.toggleFoot() }, cam() { if (g.inShop && !this.walked) { this.walked = true; g.keys.add('KeyW') } }, },
@@ -159,7 +159,20 @@ export async function run(opts = {}) {
     { name: 'finale', dur: 8, label: null, title: true, setup() { g.leaveShop(); g.closeShop(); keysOff(); park(0, 0); g.sky.setHour(16.6); g.drone = null }, cam(u) { const e = ease(u); const x = lerp(-700, -250, e), z = lerp(520, 330, e); setCam(x, hf.at(x, z) + lerp(240, 560, e), z, K.x - 600, K.y - 60, K.z + 500, 55, lerp(-0.03, 0.03, e)) } },
     // gallery stills only, never part of the film
     { name: 'museum', extra: true, dur: 2, setup() { park(A.x, A.z); g.sky.setHour(15.5) }, cam(u) { orbit(A.x, A.y ?? hf.at(A.x, A.z), A.z, 75, 70, opts.ca ?? 0.6, (opts.ca ?? 0.6) + 0.1, 24, 22, 7, u, 48) } },
-    { name: 'harput', extra: true, dur: 2, setup() { park(S.x, S.z); g.sky.setHour(16) }, cam(u) { orbit(S.x, S.y, S.z, 90, 80, opts.ca ?? 0.8, (opts.ca ?? 0.8) + 0.1, 30, 26, 4, u, 50) } },
+    { name: 'harput', extra: true, dur: 2, setup() { park(S.x, S.z); g.sky.setHour(11) }, cam(u) { orbit(S.x, S.y, S.z, 90, 80, opts.ca ?? 0.8, (opts.ca ?? 0.8) + 0.1, 30, 26, 4, u, 50) } },
+    { name: 'hirsiz', extra: true, dur: 2, setup() {
+        leave(); if (g.atKin) g.leaveHome(); g.setLook({ gakgos: false, kit: 0, shirt: '#6d1429' }); const k = { x: -985, z: -128, dx: 0.93, dz: 0.367 }; this.k = k; walk(k.x, k.z, 0); g.sky.setHour(14.5); this.p = null },
+      cam(u) { const k = this.k, a = Math.atan2(-k.dx, -k.dz), s = 14 - u * 6
+        this.p ??= g.peds.peds.find((q) => q.active) ?? g.peds.peds[0]; const p = this.p
+        Object.assign(p, { active: true, thief: true, fade: 1, down: -1, female: false, scarf: -1, coat: false, jacket: '#17181c', x: k.x + k.dx * s + 0.9 * k.dz, z: k.z + k.dz * s - 0.9 * k.dx, yaw: a, speed: 5, vx: -k.dx * 5, vz: -k.dz * 5, wait: 0, tx: k.x - k.dx * 60, tz: k.z - k.dz * 60 }); p.y = hf.at(p.x, p.z) + 0.1
+        g.peds.moveHero(k.x + k.dx * (s + 3.4) - 0.7 * k.dz, k.z + k.dz * (s + 3.4) + 0.7 * k.dx, a, 6)
+        for (const q of g.traffic.all()) if (Math.hypot(q.v.x - k.x, q.v.z - k.z) < 30) q.v.group.visible = false
+        setCam(k.x + k.dx * (s - 5.2) + 1.6 * k.dz, 0, k.z + k.dz * (s - 5.2) - 1.6 * k.dx, k.x + k.dx * (s + 3), hf.at(k.x, k.z) + 1.0, k.z + k.dz * (s + 3), 44) } },
+    { name: 'babaanne', extra: true, dur: 2, setup() {
+        leave(); const h = g.world.home; walk(h.exitX, h.exitZ, 0); g.sky.setHour(15); if (!g.atKin) g.enterKin(); g.kinTalk = () => {}
+        g.setLook({ gakgos: false, kit: 0, shirt: '#6d1429' }); const [s, m] = g.kin.people; g.kin.update = () => {}
+        const X = 7200, Z = 7000; Object.assign(s, { x: X + 0.35, z: Z - 1.15, yaw: 1.2, move: 0, sit: false, talk: 9, hold: true }); this.m = m; g.peds.moveHero(X + 1.75, Z - 1.5, -1.0, 0) },
+      cam(u) { const X = 7200, Z = 7000; g.drone = { x: X + (opts.kx ?? 2.9) - u * 0.2, y: opts.ky ?? 1.75, z: Z + (opts.kz ?? 2.6), tx: X + (opts.tx ?? -0.3), ty: 1.0, tz: Z + (opts.tz ?? -1.9), fov: opts.kf ?? 58 } } },
   ].filter((s) => (only ? only.includes(s.name) : !s.extra))
 
   // ---- HTML overlay (GSAP) rasterised via SVG foreignObject ----
