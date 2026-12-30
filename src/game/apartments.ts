@@ -120,7 +120,7 @@ function hipRoof(c: Collector, m: THREE.Material, W: number, L: number, y: numbe
 }
 
 /** the open window on the second floor (the ground floor not counted), left of the entrance as one faces it, where Suna babaanne and Mehmet dede wait for their grandchild */
-export const KIN = { f: 2, x: -3.6, w: 2.55, floor: 1.55 + 2 * 3.0 }
+export const KIN = { f: 1, x: -3.6, w: 2.55, floor: 1.55 + 1 * 3.0 }
 
 /**
  * Kaya Apartmanı (Huzurlu Sokak No: 7), the player's home. Eight storeys over a terracotta basement; off-white plaster, brown timber windows in terracotta

@@ -1730,3 +1730,29 @@ html.portrait .pause-card, html.portrait .poi-card { max-width: 94vw; }
 .menu-load { display: flex; align-items: center; gap: 14px; font-size: 13px; color: #dbe6f2; text-shadow: 0 1px 4px #000; }
 .menu-load .progress { width: min(320px, 40vw); background: rgba(255, 255, 255, 0.25); }
 .menu-nav button:disabled { opacity: 0.45; }
+
+/* ---- talking to people ---- */
+.bubble{position:absolute;left:0;top:0;max-width:230px;padding:6px 11px;border-radius:12px 12px 12px 3px;background:rgba(250,247,240,.94);color:#1d2026;font:600 13px/1.3 inherit;font-family:inherit;box-shadow:0 3px 12px rgba(0,0,0,.35);pointer-events:none;will-change:transform;z-index:2}
+.bubble[hidden]{display:none}
+.talk{position:absolute;left:50%;bottom:max(22px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(560px,calc(100vw - 24px));padding:12px 14px;display:flex;flex-direction:column;gap:9px;background:rgba(14,18,26,.93);border:1px solid rgba(255,255,255,.14);border-radius:16px;color:#eef2f7;box-shadow:0 18px 50px rgba(0,0,0,.55);pointer-events:auto;z-index:31}
+.talk-head{display:flex;align-items:baseline;gap:9px}
+.talk-head b{font-size:16px}
+.talk-head small{color:#9fb0c3;flex:1}
+.talk-log{display:flex;flex-direction:column;gap:6px;max-height:min(210px,30vh);overflow-y:auto;overscroll-behavior:contain}
+.talk-log p{margin:0;max-width:86%;padding:7px 11px;border-radius:12px 12px 12px 3px;background:rgba(255,255,255,.1);font-size:15px;line-height:1.4;overflow-wrap:anywhere}
+.talk-log p.me{align-self:flex-end;border-radius:12px 12px 3px 12px;background:#7a1a33}
+.talk-log .dots{display:flex;gap:4px;padding:12px}
+.dots i{width:6px;height:6px;border-radius:50%;background:#c9d3de;animation:dot 1s infinite}
+.dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
+@keyframes dot{0%,60%,100%{opacity:.3}30%{opacity:1}}
+.talk-quick{display:flex;flex-wrap:wrap;gap:6px}
+.talk-quick button{padding:8px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.06);color:inherit;font:inherit;font-size:13px;cursor:pointer}
+.talk-quick button:hover:not(:disabled),.talk-quick button:focus-visible{background:rgba(255,255,255,.18)}
+.talk-quick button:disabled{opacity:.45}
+.talk form{display:flex;gap:8px}
+.talk input{flex:1;min-width:0;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.35);color:inherit;font:inherit;font-size:16px}
+.talk form button{padding:0 16px;border:0;border-radius:10px;background:#a3213f;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+.talk form button:disabled{opacity:.45;cursor:default}
+.bells .shop-item em{color:#9fb0c3}
+@media (max-height:520px){.talk{bottom:8px;padding:8px 10px;gap:6px}.talk-log{max-height:26vh}.talk-quick{flex-wrap:nowrap;overflow-x:auto}.talk-quick button{white-space:nowrap;padding:6px 10px}}
+@media (prefers-reduced-motion:reduce){.dots i{animation:none;opacity:.8}}

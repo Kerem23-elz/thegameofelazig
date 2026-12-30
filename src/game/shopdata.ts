@@ -157,18 +157,5 @@ export const GREET: Record<ShopKind, string[]> = {
   fence: ['Nereden geldi diye sormam. Göster bakalım.', 'Temiz mal alırım, temiz para veririm.'],
 }
 
-export const TALK = [
-  'Merhaba! Elazığ’a hoş geldin.',
-  'Harput’a çıktın mı hiç? Manzarası müthiş.',
-  'Bugün hava güzel, değil mi?',
-  'Fırat Üniversitesi şu tarafta, yolu sorarsan tarif ederim.',
-  'Şehir merkezi bugün çok kalabalık.',
-  'Köfte yemeden gitme, Elazığ köftesi meşhurdur.',
-  'Kış gelmeden Hazar Gölü’ne git, değer.',
-  'Arabayı yavaş sür, yaya geçidi var.',
-  'Eczane tam şurada, nöbetçi olanı sor.',
-  'Çay içtin mi? Demlik hep hazır.',
-]
-
 export const FIRST = ['Ahmet', 'Mehmet', 'Mustafa', 'Ali', 'Hasan', 'Hüseyin', 'Emre', 'Burak', 'Ayşe', 'Fatma', 'Zeynep', 'Elif', 'Esra', 'Merve', 'Selin', 'Büşra', 'Yusuf', 'Kerem', 'Can', 'Deniz']
 export const LAST = ['Yılmaz', 'Kaya', 'Demir', 'Çelik', 'Şahin', 'Yıldız', 'Aydın', 'Öztürk', 'Arslan', 'Doğan', 'Kılıç', 'Aslan', 'Çetin', 'Koç', 'Kurt']

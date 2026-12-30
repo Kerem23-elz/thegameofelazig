@@ -63,6 +63,7 @@ function Play() {
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || game?.hud.chat || game?.hud.bell) return
       if (e.code === 'KeyM' && game?.hud.mode === 'play' && !map) setMap(true)
       if (e.code === 'KeyK' && game?.hud.mode === 'play' && !phone) setPhone(true)
     }
@@ -85,7 +86,7 @@ function Play() {
         <>
           {hud.mode === 'menu' && <Menu game={game} hud={hud} />}
           {(hud.mode === 'play' || hud.mode === 'pause') && <HudView game={game} hud={hud} />}
-          {hud.mode === 'play' && touch && <TouchControls game={game} foot={hud.foot} onMap={() => setMap(true)} onPhone={() => setPhone(true)} />}
+          {hud.mode === 'play' && touch && !hud.chat && !hud.bell && <TouchControls game={game} foot={hud.foot} onMap={() => setMap(true)} onPhone={() => setPhone(true)} />}
           {hud.mode === 'pause' && !overlay && <Pause game={game} hud={hud} />}
           {phone && <Phone game={game} hud={hud} onClose={() => setPhone(false)} />}
           {map && <FullMap game={game} onClose={() => setMap(false)} />}
