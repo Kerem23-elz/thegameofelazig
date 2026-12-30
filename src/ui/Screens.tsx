@@ -213,7 +213,7 @@ export function Menu({ game, hud }: { game: Game; hud: Hud }) {
   const sp = SPECS[c.id]
   return (
     <div className={'screen menu' + (wait ? ' waiting' : '')}>
-      <div className="menu-photo" style={{ backgroundImage: `url(${import.meta.env.BASE_URL.replace(/play\/$/, '')}shots/menu.jpg)` }} />
+      <div className="menu-photo" style={{ backgroundImage: `url(${import.meta.env.BASE_URL.replace(/play\/$/, '')}shots/menu.jpg?v=3)` }} />
       <div className="menu-title">
         <small>Açık dünya · gerçek harita · 38.67°K 39.22°D</small>
         <h1>

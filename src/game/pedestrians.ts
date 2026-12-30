@@ -167,7 +167,7 @@ export class Pedestrians {
   /** moves a walker out of parked cars */
   avoid: ((x: number, z: number) => [number, number]) | null = null
   groundY: number | null = null
-  private npcList: Ped[] = []
+  npcList: Ped[] = []
   private visNpcs: Ped[] = []
   private fx = 0
   private fz = 0

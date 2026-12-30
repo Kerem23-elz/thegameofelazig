@@ -262,7 +262,7 @@ dialog.film .round { position: absolute; top: -56px; right: 0; }
 /* reveal */
 .rv { opacity: 0; transform: translateY(26px); transition: opacity 0.8s var(--ease), transform 0.8s var(--ease); }
 .rv.in { opacity: 1; transform: none; }
-@media (prefers-reduced-motion: reduce) { .rv { opacity: 1; transform: none; transition: none; } html { scroll-behavior: auto; } .hero video { display: none; } .hero { background: url(/trailer/poster.jpg) center/cover; } }
+@media (prefers-reduced-motion: reduce) { .rv { opacity: 1; transform: none; transition: none; } html { scroll-behavior: auto; } .hero video { display: none; } .hero { background: url(/trailer/poster.jpg?v=3) center/cover; } }
 [hidden] { display: none !important; }
 
 /* legal pages */
