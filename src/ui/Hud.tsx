@@ -225,7 +225,7 @@ export function HudView({ game, hud }: { game: Game; hud: Hud }) {
       </div>
       {hud.picking && <LockPick game={game} />}
       {hud.job && (
-        <div className="job">
+        <div className="heist">
           <div><span>Süre</span><b>{fmtTime(hud.job.time)}</b><span>Çanta</span><b>{hud.job.got} parça · ₺{hud.job.value.toLocaleString('tr-TR')}</b></div>
           <div className={hud.job.noise > 0.7 ? 'noise hot' : 'noise'}><span>Ses</span><i><em style={{ width: `${hud.job.noise * 100}%` }} /></i></div>
         </div>

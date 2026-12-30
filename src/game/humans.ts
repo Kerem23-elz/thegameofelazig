@@ -42,6 +42,7 @@ export interface Look {
   shoe: string
   female: boolean
   height: number
+  scarf?: number
 }
 export const DEFAULT_LOOK: Look = { skin: '#d9a47b', hair: '#2b1d14', style: 0, beard: false, shirt: '#33373d', pants: '#34435a', shoe: '#1c1b1b', female: false, height: 1.02 }
 
@@ -68,7 +69,7 @@ function bustGeometry(rnd: () => number, female?: boolean, look?: Look): THREE.B
   const shirt = look?.shirt ?? pick(SHIRTS),
     skin = look?.skin ?? pick(SKIN),
     hair = look?.hair ?? pick(HAIR)
-  const f = female && !look ? 1 : 0
+  const f = look ? (look.female ? 1 : 0) : female ? 1 : 0
   const lv = look ? 1 : 2 // strangers are only ever seen through the glass
   const pose = restPose(!!f)
   pose.sit = true
@@ -82,7 +83,8 @@ function bustGeometry(rnd: () => number, female?: boolean, look?: Look): THREE.B
     [f ? 'handsF' : 'handsM', lv, skin],
     [f ? 'headF' : pick<BodyMesh>(['headA', 'headB', 'headC']), 1, skin],
   ]
-  if (!look && f && rnd() < 0.55) parts.push(['scarf', lv, pick(SCARF)])
+  if (look?.scarf !== undefined) parts.push(['scarf', lv, SCARF[look.scarf]])
+  else if (!look && f && rnd() < 0.55) parts.push(['scarf', lv, pick(SCARF)])
   else if (look?.style !== 2) parts.push([f ? pick<BodyMesh>(['hairL', 'hairT']) : pick<BodyMesh>(['hairA', 'hairB', 'hairC']), 1, hair])
   if (look?.beard) parts.push(['beard', 1, look.hair])
   // the seat takes the hips at 0.55 m; the seats of the cars are measured for that

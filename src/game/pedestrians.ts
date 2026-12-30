@@ -8,6 +8,7 @@ import { bodyMaterial } from '../graphics/bodyMaterials'
 import { Crowd, joints, restPose, solve, type PartName } from './people'
 import { BONE, BONES, SHOULDER, SHOULDER_F } from './skeleton'
 import { gossip, shout, type Mind } from './brain'
+import type { Who } from './pals'
 import { HAIR, JACKETS, PANTS, PART, SCARF, SHIRTS, SKIN } from './humans'
 import { bodyPart } from './body'
 import type { NpcDef } from './shops'
@@ -95,6 +96,10 @@ export interface Ped {
   hop?: { x: number; y: number } // off the spot: to the own left and up
   wave?: 0 | 1 // at a window, waving with this arm
   waving?: number
+  /** one of the player's own people (company.ts) */
+  who?: Who
+  path0?: boolean
+  seed?: number
   reach?: number
   spoke?: number
   lines?: string[]
@@ -175,7 +180,7 @@ export class Pedestrians {
   onHit: ((x: number, z: number) => void) | null = null
 
   constructor(
-    private hf: Heightfield,
+    readonly hf: Heightfield,
     private graph: NavGraph,
     private roads: RoadData[],
     private plazas: Plaza[],
@@ -211,8 +216,8 @@ export class Pedestrians {
   setNpcs(defs: NpcDef[]) {
     this.npcList = defs.map((d) => this.person(d))
   }
-  atWindow(on: boolean) {
-    for (const p of this.npcList) if (p.wave !== undefined) p.active = on
+  atWindow(on: (p: Ped) => boolean) {
+    for (const p of this.npcList) if (p.wave !== undefined) p.active = on(p)
   }
   /** somebody with a fixed look */
   person(d: NpcDef): Ped {
@@ -323,10 +328,10 @@ export class Pedestrians {
   /** the hero was run over: speed of the car */
   onHeroHit: ((sp: number) => void) | null = null
   /** nearest pedestrian or shop worker within r metres that can be talked to */
-  nearestTalker(x: number, z: number, r: number): Ped | null {
+  nearestTalker(x: number, z: number, r: number, own = false): Ped | null {
     let best: Ped | null = null,
       bd = r
-    const pool = [...this.peds.slice(0, this.count), ...this.visNpcs, ...this.indoor]
+    const pool = [...this.peds.slice(0, this.count), ...this.visNpcs, ...this.indoor, ...(own ? this.buddies : [])]
     for (const p of pool) {
       if (!p.active || p.down >= 0 || p.mode) continue
       const d = Math.hypot(p.x - x, p.z - z)
@@ -349,6 +354,8 @@ export class Pedestrians {
   extras: Ped[] = []
   /** people in the room the player is in */
   indoor: Ped[] = []
+  /** those who go along with the player */
+  buddies: Ped[] = []
   /** on match days the streets round the stadium fill with supporters */
   fanZone: { x: number; z: number; r: number } | null = null
   stranger(): Ped {
@@ -997,7 +1004,7 @@ export class Pedestrians {
     for (const k of Object.keys(this.meshes) as Names[]) this.n[k] = 0
     const crowd = this.people
     crowd.begin()
-    const list = [...this.peds.slice(0, Math.min(this.count, this.peds.length)), ...this.visNpcs, ...this.cops, ...this.guests, ...this.extras, ...this.indoor, this.hero]
+    const list = [...this.peds.slice(0, Math.min(this.count, this.peds.length)), ...this.visNpcs, ...this.cops, ...this.guests, ...this.extras, ...this.indoor, ...this.buddies, this.hero]
     // the nearest few get the finest bodies
     const near = list
       .filter((p) => p.active && !p.hero && (p.x - this.eye.x) ** 2 + (p.z - this.eye.z) ** 2 < NEAR * NEAR)
@@ -1053,7 +1060,7 @@ export class Pedestrians {
     p.cyc = ((p.cyc ?? p.phase / 6.283) + dt * (spd > 0.05 ? spd / stride : Math.min(1, Math.abs(spin) * 0.3))) % 1
     o.cyc = p.cyc
     o.short = p.coat
-    const seed = (p.skin * 1.7 + p.shirt * 0.9 + p.pants * 2.3 + (p.npc ? p.x : 0)) % 6.28
+    const seed = (p.skin * 1.7 + p.shirt * 0.9 + p.pants * 2.3 + (p.npc ? (p.seed ??= p.x) : 0)) % 6.28
     const t = this.clock
     const still = down ? 0 : 1 - o.walk
     const talk = !down && (p.talk ?? 0) > 0

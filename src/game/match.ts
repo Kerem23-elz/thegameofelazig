@@ -874,7 +874,7 @@ export class MatchDay {
 
     const seen = on && dist < 260
     const showQ = on && (this.state === 'doors' || this.state === 'play') && dist < 260
-    this.d.peds.extras = seen ? [...this.actors, ...(showQ ? this.queue : []), ...(this.ticket ? this.mates : [])] : []
+    this.d.peds.extras = seen ? [...this.actors, ...(showQ ? this.queue : []), ...(this.ticket ? this.mates.slice(0, Math.max(0, 4 - this.own)) : [])] : []
     this.d.peds.fanZone = on ? { x: STADIUM.x, z: STADIUM.z, r: 420 } : null
     if (!this.bowl.visible) return
     this.time.value += dt
@@ -885,10 +885,20 @@ export class MatchDay {
     if (Math.floor(this.time.value * 2) % 2 === 0) this.paint()
   }
   /** the four beside the hero feel and sing with the rest */
+  /** the player's own people stand next to them, the strangers further along */
+  friends(l: Ped[], dt: number) {
+    this.own = l.length
+    this.row(l, 0, dt)
+  }
+  private own = 0
   private beside(dt: number) {
+    this.row(this.mates.slice(0, Math.max(0, 4 - this.own)), this.own, dt)
+  }
+  private row(l: Ped[], from: number, dt: number) {
     const s = this.spot(),
-      hug = !!this.song?.c.hug
-    this.mates.forEach((p, i) => {
+      hug = this.linked || !!this.song?.c.hug
+    l.forEach((p, n) => {
+      const i = n + from
       const k = [-1, 1, -2, 2][i] * 0.56
       const along = this.ticket === 'mar'
       p.x = s.x + (along ? 0 : k)

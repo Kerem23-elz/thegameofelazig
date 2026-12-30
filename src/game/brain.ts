@@ -10,6 +10,7 @@ import { SERIOUS, SMALLTALK, type Small } from './smalltalk'
 import { SENSE } from './sense'
 import { Learned, STUDY, subject, wonders, type Found } from './learn'
 import { ASIDE, between, HALF } from './kintalk'
+import { ABOUT, about, agree, FOLK, HELLO, NAMED, OWN, together, wish, type Folk, type Kin, type Pal, type Plan, type Who } from './pals'
 
 export interface Scene {
   hour: number
@@ -31,6 +32,8 @@ export interface Scene {
   match: string
   mission: string
   find(q: string): Place | null
+  /** where the family and the friends are */
+  folk?: Folk
 }
 export interface Place {
   name: string
@@ -39,7 +42,7 @@ export interface Place {
   dist: number
   dir: string
 }
-export type Act = { t: 'way'; p: Place } | { t: 'heal'; v: number; food: string } | { t: 'money'; v: number } | { t: 'flee' } | { t: 'bye' } | { t: 'cheer' }
+export type Act = { t: 'way'; p: Place } | { t: 'heal'; v: number; food: string } | { t: 'money'; v: number } | { t: 'flee' } | { t: 'bye' } | { t: 'cheer' } | { t: 'come' } | { t: 'stay' } | { t: 'plan'; what: Plan; p?: Place }
 export interface Reply {
   text: string
   act?: Act
@@ -47,11 +50,13 @@ export interface Reply {
   look?: string
   src?: { title: string; url: string }
 }
-export type Kin = 'suna' | 'mehmet'
+export type { Kin }
 type Trait = 'neseli' | 'huysuz' | 'sakin' | 'konuskan'
 export interface Mind {
   name: string
   kin?: Kin
+  /** one of the player's own family or friends */
+  pal?: Pal
   female: boolean
   old: boolean
   job: string
@@ -90,7 +95,7 @@ interface Memory {
   said: string[]
 }
 export interface Line {
-  kin: Kin
+  kin: Who
   text: string
 }
 
@@ -457,10 +462,11 @@ export class Brain {
       /* ignore */
     }
   }
-  mind(o: { female: boolean; old?: boolean; name?: string; role?: string; kin?: Kin }): Mind {
+  mind(o: { female: boolean; old?: boolean; name?: string; role?: string; kin?: Kin; pal?: Pal }): Mind {
     return {
       name: o.name ?? pick(o.female ? WOMEN : MEN) + ' ' + pick(LAST),
       kin: o.kin,
+      pal: o.pal,
       female: o.female,
       old: !!o.old,
       job: o.role ? o.role.toLocaleLowerCase('tr') : o.old ? 'emekli' : pick(JOBS),
@@ -489,6 +495,7 @@ export class Brain {
   private call(m: Mind): string {
     const you = this.mem.you
     if (you && Math.random() < 0.4) return you
+    if (m.pal) return pick(FOLK[m.pal].call)
     return m.kin === 'suna' ? pick(['yavrum', 'kuzum', 'evladım', 'canım']) : m.kin === 'mehmet' ? pick(['torunum', 'evlat', 'aslanım']) : m.old ? pick(['evladım', 'yavrum']) : m.bond < -1 ? 'arkadaşım' : pick(['kardeşim', 'hemşerim', 'gakgo', 'canım kardeşim'])
   }
   private fill(t: string, m: Mind, c: Scene, soz = ''): string {
@@ -499,6 +506,7 @@ export class Brain {
       .replace('{gun}', c.hour < 5 ? 'gecen hayırlı olsun' : c.hour < 11 ? 'günaydın' : c.hour < 18 ? 'iyi günler' : 'iyi akşamlar')
       .replace('{saat}', `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`)
       .replace('{ad}', m.name)
+      .replace('{rel}', m.pal ? FOLK[m.pal].rel : '')
       .replace('{is}', m.job)
       .replace('{semt}', c.district || 'merkez')
       .replace('{arac}', c.car)
@@ -557,8 +565,12 @@ export class Brain {
       this.mem.met[m.kin] = m.met
       this.save()
     }
-    if (c.armed && !m.kin) return this.say(m, c, ['Aman {h}, indir şunu elinden! Ne istiyorsan söyle.', 'Silahla konuşulmaz {h}, korkutma insanı.'])
+    if (c.armed && !m.kin && !m.pal) return this.say(m, c, ['Aman {h}, indir şunu elinden! Ne istiyorsan söyle.', 'Silahla konuşulmaz {h}, korkutma insanı.'])
     if (m.bond < -3 && !m.kin) return this.say(m, c, ['Yine mi sen? Önce bir özür dile.', 'Seninle konuşacak bir şeyim yok.'])
+    if (m.pal) {
+      const l = HELLO[FOLK[m.pal].group as keyof typeof HELLO]
+      return this.say(m, c, c.folk?.party.includes(m.pal) ? l.party : c.flat ? l.flat : l.any)
+    }
     if (m.kin === 'suna') {
       if (c.stars > 0) return this.say(m, c, ['Dışarıda sirenler çalıyor {h}, senin için mi yoksa?', 'Beti benzin atmış {h}! Peşinde polis mi var?'])
       if (c.armed) return this.say(m, c, ['O elindeki ne {h}! Evime silah sokma, ayağını çıkardığın yere bırak.'])
@@ -609,6 +621,8 @@ export class Brain {
     const grave = this.grave(raw)
     if (WRONG.test(now) && !grave) return this.corrected(m, c)
     const was = m.ask
+    const out = grave ? null : this.outing(m, c, now)
+    if (out) return out
     // the people around the player: who is who
     const only = was === 'ogret' ? /^(\p{L}+) (?:kim|kimdir)\W*$/u.exec(m.q.toLocaleLowerCase('tr').trim())?.[1] : undefined
     const rel = grave || raw.includes('?') ? null : relation(raw) ?? (only ? relation(only + ' ' + raw.replace(/^benim /i, '')) : null)
@@ -624,7 +638,7 @@ export class Brain {
       if (m.kin && rel.rel === 'babam') return this.say(m, c, m.kin === 'suna' ? [`${N} benim oğlan ya {h}! Adını kulağına ben fısıldadım. Nasıl, iyi mi?|acik`] : [`${N}, benim oğlan! Bilmez miyim {h}. İşleri nasıl gidiyor?|acik`])
       return this.say(m, c, [`${N}, ${yours} demek. Aklıma yazdım {h}. İyi anlaşıyor musunuz?|acik`, `Tamam {h}, ${N} deyince ${yours} gelecek aklıma. Nasıl biri?|acik`])
     }
-    if (was === 'ogret' && m.q && !grave && !raw.includes('?') && !EMPTY.test(now) && !wonders(raw) && !mirror(raw) && now.length > 2) {
+    if (was === 'ogret' && m.q && !grave && !raw.includes('?') && !/(^| )(kim(ler|dir)?|ne|nedir|nerede|nerde|nasil|neden|niye|kac|m[iu])$/.test(now) && !EMPTY.test(now) && !wonders(raw) && !mirror(raw) && now.length > 2) {
       this.learned.teach(m.q, raw)
       m.q = ''
       m.heard = now
@@ -649,6 +663,56 @@ export class Brain {
     m.prev = raw
     m.took = m.sure ? m.topic : ''
     return q && m.sure && !r.look ? { ...r, text: this.fill('Ha, şimdi anladım! ', m, c) + r.text } : r
+  }
+  /** "gel benimle", "maça gidelim": only those who know the player go out with them */
+  private outing(m: Mind, c: Scene, t: string): Reply | null {
+    const me = m.pal ?? m.kin
+    if (!me || !c.folk) return null
+    const yes = m.ask === 'cikalim' && fit(t, t.split(' '), YES, false) > 0
+    const w = (m.ask === 'plan' && t.split(' ').length < 4 ? wish(t + ' gidelim') : null) ?? wish(t) ?? (yes ? { what: m.topic === 'harput' ? ('harput' as const) : ('gez' as const) } : null)
+    if (!w) return null
+    const party = c.folk.party.includes(me)
+    if (w.what === 'kal' && !party) return null
+    // at her own table nobody has to go out for a meal
+    if (w.what === 'yemek' && m.kin && c.flat && !/disari|lokanta|kofteci|restoran/.test(t)) return null
+    m.sure = true
+    m.topic = 'x'
+    m.heard = t
+    m.miss = ''
+    if (w.what === 'kal') return this.say(m, c, agree(me, 'kal'), '', { t: 'stay' })
+    if (c.stars > 1) return this.say(m, c, agree(me, 'polis'))
+    if (!party && c.folk.full) return this.say(m, c, agree(me, 'dolu'))
+    if (w.what === 'gel') return party ? this.say(m, c, ['Yanındayım ya {h}, yürü!', 'Hadi {h}, sen önden git.']) : this.say(m, c, agree(me, 'gel'), '', { t: 'come' })
+    if (w.what !== 'yer') return this.say(m, c, agree(me, w.what), '', { t: 'plan', what: w.what })
+    const p = c.find(w.place!)
+    if (p) return this.say(m, c, agree(me, 'yer'), '', { t: 'plan', what: 'yer', p })
+    return this.say(m, c, party ? ['Orayı bilmiyorum {h}, ama sen sür, gelirim.'] : agree(me, 'gel'), '', party ? undefined : { t: 'come' })
+  }
+  /** Volkan, Tuba, Eymen, Ömer, Egemen, Ceyhun: who they are, where they are, when they come */
+  private folk(m: Mind, c: Scene, t: string): Reply | null {
+    const me = m.pal ?? m.kin
+    if (!me) return null
+    const f = c.folk ?? { visit: [], party: [], full: false }
+    let n = NAMED.exec(t)?.[2] as Pal | undefined
+    const told = n && this.mem.facts['kisi:' + n]
+    // somebody else of the same name whom the player has told about
+    if (told && told !== { volkan: 'babam', tuba: 'annem', eymen: 'kuzenim', omer: 'kuzenim', egemen: 'arkadaşım', ceyhun: 'arkadaşım' }[n!]) return null
+    const own = /(^| )(babamin|annemin|babam|annem|kuzen\w*|arkadas\w*|annemler|babamlar|bizimkiler|ailem)( |$)/.exec(t)?.[2]
+    if (!n && own) {
+      if (/^kuzen/.test(own) && /kim|ad[iu]|isim|ism|var m/.test(t)) return this.say(m, c, m.kin ? ['Eymen ile Ömer senin kuzenlerin {h}. İkisi bir araya gelince ev yıkılır!'] : ['Eymen ile Ömer {h}, kuzenlerin.'])
+      if (/^arkadas/.test(own) && /kim(ler)?( |$)|ad[iu]( |$)|ad[ln]ar|isim/.test(t)) return this.say(m, c, ['Egemen ile Ceyhun var ya {h}! Çağır, beraber gezin.'])
+      if (/^babam/.test(own)) n = 'volkan'
+      else if (/^annem/.test(own) || own === 'bizimkiler' || own === 'ailem') n = 'tuba'
+      else if (/^kuzen/.test(own)) n = 'eymen'
+      if (!n) return null
+      if (/(adi|ismi) (ne|neydi|nedir)$/.test(t)) return this.say(m, c, [`${FOLK[n].name} ya {h}, unutur muyum hiç!`])
+      if (!/nerede|nerde|ne zaman|gelecek|geliyor|gelir|geldi mi|nasil(dir|lar)?$|ne yap|napiyo|iyi mi|ozle/.test(t)) return null
+    }
+    if (!n) return null
+    const topic = /ozle/.test(t) ? 'ozle' : /nerede|nerde/.test(t) ? 'nerede' : /ne zaman|gelecek|geliyor|gelir|gelmis|geldi mi/.test(t) ? 'nezaman' : /nasil|ne yap|napiyo|iyi mi/.test(t) ? 'nasil' : /(^| )kim|taniyor|tanir|hatirl|biliyor|bilir/.test(t) || t.split(' ').length < 3 ? 'kim' : null
+    if (!topic) return null
+    m.topic = 'aile'
+    return this.say(m, c, about(n, me, topic, f))
   }
   /** the player says it was taken the wrong way: that reading is dropped, and asked what was meant */
   private corrected(m: Mind, c: Scene): Reply {
@@ -772,7 +836,7 @@ export class Brain {
     const t = fold(raw)
     const grave = this.small(m, c, this.plain(raw), SERIOUS)
     if (grave) return grave
-    const r = this.recall(m, c, t)
+    const r = this.folk(m, c, t) ?? this.recall(m, c, t)
     if (r) {
       if (m.ask === 'ogret') m.q = raw
       return r
@@ -781,6 +845,8 @@ export class Brain {
       const home = this.way(m, c, 'kaya apartmani', false)
       if (home) return home
     }
+    const ab = m.pal && ABOUT.find((x) => x.re.test(t))?.by[FOLK[m.pal].group as keyof typeof OWN]
+    if (ab) return this.say(m, c, ab)
     if (m.ask !== 'bilmece' && m.ask !== 'ad') {
       const ask = m.ask
       const s = this.small(m, c, t, SENSE.filter((x) => (!x.id || x.id !== ask) && !(x.id && this.learned.wrong(raw).includes(x.id))))
@@ -825,7 +891,11 @@ export class Brain {
       this.mem.facts.dert = t.slice(0, 40)
       this.save()
     }
-    return this.say(m, c, (m.kin && s[m.kin]) || s.any!)
+    const own = m.pal && s.id && ['kimsin', 'is', 'ozledim'].includes(s.id) ? this.own(m, s.id) : undefined
+    return this.say(m, c, own ?? ((m.kin && s[m.kin]) || s.any!))
+  }
+  private own(m: Mind, id: string): Lines | undefined {
+    return m.pal && OWN[FOLK[m.pal].group as keyof typeof OWN][id]
   }
   /** what was said, without the name of the one it was said to */
   private bare(m: Mind, raw: string): string {
@@ -839,6 +909,7 @@ export class Brain {
     const me = other.kin!
     // no remarks from the side when it is about life and death
     if (to.topic === 'kriz') return []
+    if (!to.kin) return []
     const l = ASIDE[to.topic]?.[me]
     const named = fold(raw).includes(me === 'suna' ? 'babaanne' : 'dede') || to.topic === me
     if (Math.random() > (named ? 0.9 : l ? 0.5 : 0.22)) return []
@@ -857,6 +928,14 @@ export class Brain {
   private aired = new Set<string>()
   /** a talk between the two, without the player */
   pair(c: Scene, live: boolean): Line[] {
+    const f = c.folk
+    if (f && c.flat && f.visit.length + f.party.length && Math.random() < 0.6) {
+      const v = together(f, true, c)
+      if (v && !this.aired.has(v[0][1])) {
+        this.aired.add(v[0][1])
+        return v.map(([kin, text]) => ({ kin, text }))
+      }
+    }
     // what was said a moment ago is not yet a memory
     const said = live ? [] : this.mem.said
     // now and then one of them tells what they have read
@@ -1008,7 +1087,7 @@ export class Brain {
       const act: Act | undefined = m.bond <= -5 ? { t: 'bye' } : undefined
       return this.say(m, c, i.any as Lines, '', act)
     }
-    const l = (m.kin && i[m.kin]) || i.any
+    const l = this.own(m, i.id) ?? ((m.kin && i[m.kin]) || i.any)
     let act: Act | undefined
     if (i.id === 'gorusuruz') act = { t: 'bye' }
     if (i.id === 'spor' && m.fan) act = { t: 'cheer' }
@@ -1020,6 +1099,7 @@ export class Brain {
       this.save()
     }
     this.feel(m, 1)
+    if (m.pal) return this.say(m, c, FOLK[m.pal].group === 'anababa' ? ['Gel yanıma {h}. Ne olduysa beraber çözeriz, anlat.|acik', 'Biz hep arkandayız {h}. İçinde tutma, konuşalım.|acik'] : ['Anlat {h}, dinliyorum. Yalnız değilsin.|acik', 'Sıkma canını {h}, yanındayım. Biraz yürüyelim mi?|cikalim'])
     return this.say(m, c, m.kin === 'suna' ? ['Gel dizimin dibine otur {h}. Her gecenin sabahı var. Bir tabak yemek koyayım mı?|ac', 'Üzülme {h}, ben dua ederim, geçer. Anlat, içinde kalmasın.'] : m.kin === 'mehmet' ? ['Yokuş çıkmadan manzara görünmez {h}. Geçer. Çay içelim mi?|cay', 'Dert dediğin lastik gibi {h}: patlar, değiştirir, yoluna gidersin.'] : ['Canını sıkma {h}, geçer. Hazar’a git, suya bak, iyi gelir.', 'Üzüldüm {h}. Bir çay iç, bir büyüğünle konuş; iyi gelir.'])
   }
   private answer(m: Mind, c: Scene, ask: string, text: string, words: string[], yes: boolean, no: boolean): Reply | null {
@@ -1088,7 +1168,11 @@ export class Brain {
 
   /** what the player might want to say next */
   quick(m: Mind, c: Scene): string[] {
+    const me = m.pal ?? m.kin
+    const with0 = !!me && !!c.folk?.party.includes(me)
     switch (m.ask) {
+      case 'plan': return ['Maça gidelim', 'Harput’a çıkalım', 'Yemek yiyelim', 'Şehri gezelim']
+      case 'cikalim': return ['Olur, gidelim', 'Sonra gideriz']
       case 'ac': return ['Evet, çok açım', 'Sağ ol, tokum']
       case 'cay': return ['Olur, demli olsun', 'Hayır, sağ ol']
       case 'nasil': return ['İyiyim, sen nasılsın?', 'Pek iyi değilim']
@@ -1102,6 +1186,7 @@ export class Brain {
       case 'lokanta':
       case 'eczane': return ['Evet, göster', 'Gerek yok']
     }
+    if (m.pal) return [...(with0 ? [] : ['Gel benimle']), ...['Maça gidelim', 'Harput’a çıkalım', 'Yemek yiyelim', 'Şehri gezelim'].slice(0, with0 ? 4 : 3), with0 ? 'Artık eve dönebilirsin' : 'Nasılsın?', 'Görüşürüz']
     const all: [string, string][] = m.kin
       ? [['hikaye', 'Eskileri anlat'], ['ac', 'Karnım aç'], ['x', 'Harçlık verir misin?'], ['cay', 'Çay var mı?'], m.kin === 'suna' ? ['mehmet', 'Dedem nasıl?'] : ['suna', 'Babaannem nasıl?'], ['bilmece', 'Bilmece sor'], ['araba', 'Arabam nasıl?'], ['spor', 'Maç ne zaman?'], ['ozledim', 'Seni seviyorum'], ['harput', 'Harput’u anlat']]
       : [['nasilsin', 'Nasılsın?'], ['kimsin', 'Adın ne?'], ['harput', 'Nereyi gezeyim?'], ['ac', 'Ne yenir burada?'], ['spor', 'Maç ne zaman?'], ['is', 'Ne iş yapıyorsun?'], ['fikra', 'Fıkra anlat'], ['gorev', 'Canım sıkıldı'], ['hikaye', 'Eskiden nasıldı?'], ['hava', 'Hava nasıl?']]
@@ -1110,6 +1195,7 @@ export class Brain {
     if (l.length < 2) m.asked.clear()
     const out = l.map((x) => x[1])
     if (!m.kin) out.splice(1, 0, 'En yakın eczane nerede?')
+    if (m.kin && c.folk) out.splice(1, 0, with0 ? pick(['Artık eve dönebilirsin', 'Yemeğe lokantaya gidelim']) : pick(['Hadi gezelim', 'Harput’a çıkalım', 'Maça gidelim']))
     out.push('Görüşürüz')
     return out
   }

@@ -7,9 +7,11 @@ export interface Stats {
   buys: number
   carsBought: number
   km: number
+  /** days out with family or friends */
+  outings: number
 }
 
-export const newStats = (): Stats => ({ missions: 0, trips: 0, sleeps: 0, homeVisits: 0, talks: 0, buys: 0, carsBought: 0, km: 0 })
+export const newStats = (): Stats => ({ missions: 0, trips: 0, sleeps: 0, homeVisits: 0, talks: 0, buys: 0, carsBought: 0, km: 0, outings: 0 })
 
 export interface Chapter {
   title: string
@@ -56,5 +58,6 @@ export const GOALS: Goal[] = [
   { id: 'taxi50', name: '50 taksi yolculuğu', need: 50, value: (c) => c.trips, reward: 4000 },
   { id: 'km200', name: '200 km sür', need: 200, value: (c) => Math.floor(c.stats.km), reward: 3000 },
   { id: 'shop30', name: 'Esnaftan 30 alışveriş yap', need: 30, value: (c) => c.stats.buys, reward: 1500 },
+  { id: 'outing5', name: 'Ailenle, arkadaşlarınla 5 kez gez', need: 5, value: (c) => c.stats.outings, reward: 1500 },
   { id: 'sleep10', name: '10 gece uyu', need: 10, value: (c) => c.stats.sleeps, reward: 1000 },
 ]

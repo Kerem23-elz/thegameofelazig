@@ -6,7 +6,7 @@ import { Icon } from './Icon'
 const fmtD = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`)
 const KIND: Record<string, string> = {'restaurant': 'food', 'cafe': 'coffee', 'fast_food': 'burger', 'hotel': 'hotel', 'university': 'school', 'hospital': 'health', 'supermarket': 'cart', 'bakery': 'bread', 'pharmacy': 'pill', 'fuel': 'fuel', 'bank': 'bank', 'school': 'school', 'museum': 'gov', 'mall': 'bag', 'castle': 'castle'}
 
-type Tab = 'jobs' | 'story' | 'nav' | 'radio' | 'world'
+type Tab = 'folk' | 'jobs' | 'story' | 'nav' | 'radio' | 'world'
 
 export function Phone({ game, hud, onClose }: { game: Game; hud: Hud; onClose: () => void }) {
   const [tab, setTab] = useState<Tab>('jobs')
@@ -117,6 +117,49 @@ export function Phone({ game, hud, onClose }: { game: Game; hud: Hud; onClose: (
                 </>
               )
             })()}
+          {tab === 'folk' && (
+            <>
+              <h3>Birlikte ne yapalım?</h3>
+              {!game.folkList().some((p) => p.with) && <small>Önce birini çağır, yanına gelince seç.</small>}
+              <div className="folk-plans">
+                {(
+                  [
+                    ['mac', 'sport', 'Maça git'],
+                    ['harput', 'castle', 'Harput’a çık'],
+                    ['gez', 'map', 'Şehri gez'],
+                    ['yemek', 'food', 'Yemek ye'],
+                    ['ev', 'home', 'Eve dön'],
+                  ] as const
+                ).map(([k, ic, l]) => (
+                  <button
+                    key={k}
+                    className="wide"
+                    disabled={!game.folkList().some((p) => p.with)}
+                    onClick={() => {
+                      game.outing(k)
+                      onClose()
+                    }}
+                  >
+                    <Icon name={ic} size={16} /> {l}
+                  </button>
+                ))}
+              </div>
+              <h3>Kişiler</h3>
+              {game.folkList().map((p) => (
+                <div className="job folk" key={p.id}>
+                  <b>
+                    <Icon name="user" size={16} /> {p.name}
+                  </b>
+                  <small>
+                    {p.rel} · {p.status}
+                  </small>
+                  <button disabled={p.coming} onClick={() => (game.callFolk(p.id), force((n) => n + 1))}>
+                    {p.with ? 'Eve yolla' : p.coming ? 'Geliyor' : 'Çağır'}
+                  </button>
+                </div>
+              ))}
+            </>
+          )}
           {tab === 'nav' && (
             <>
               <h3>Navigasyon</h3>
@@ -169,6 +212,7 @@ export function Phone({ game, hud, onClose }: { game: Game; hud: Hud; onClose: (
           {(
             [
               ['jobs', 'clipboard', 'Görev'],
+              ['folk', 'user', 'Kişiler'],
               ['story', 'book', 'Hikaye'],
               ['nav', 'pin', 'Yer'],
               ['radio', 'radio', 'Radyo'],
