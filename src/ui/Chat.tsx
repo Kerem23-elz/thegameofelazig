@@ -32,7 +32,7 @@ export function ChatView({ game, chat }: { game: Game; chat: NonNullable<Hud['ch
       </div>
       <div className="talk-log" aria-live="polite">
         {chat.log.map((l, i) => (
-          <p key={i} className={l.me ? 'me' : undefined}>{l.who && <b>{l.who}</b>}{l.text}</p>
+          <p key={i} className={l.me ? 'me' : undefined}>{l.who && <b>{l.who}</b>}{l.text}{l.src && <a href={l.src.url} target="_blank" rel="noopener noreferrer">Kaynak: {l.src.title}</a>}</p>
         ))}
         {chat.typing && <p className="dots"><i /><i /><i /></p>}
         <div ref={end} />

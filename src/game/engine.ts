@@ -27,6 +27,7 @@ import { CATALOG, GREET, type Item } from './shopdata'
 import type { Shop } from './shops'
 import { HOME, grandparentsAtHome } from './home'
 import { Brain, type Line, type Mind, type Scene } from './brain'
+import { lookUp } from './learn'
 import { asleep, KIN_SOLID, KINROOM, KinHome } from './kinhome'
 import { Bubbles } from './bubbles'
 import { brandFor } from './signage'
@@ -99,7 +100,7 @@ export interface Hud {
   match: MatchView | null
   sleeping: boolean
   /** talking to somebody */
-  chat: { name: string; role: string; log: { me: boolean; text: string; who?: string }[]; quick: string[]; typing: boolean } | null
+  chat: { name: string; role: string; log: { me: boolean; text: string; who?: string; src?: { title: string; url: string } }[]; quick: string[]; typing: boolean } | null
   /** at the bells of Kaya Apartmanı */
   bell: boolean
   /** burglary in progress */
@@ -115,6 +116,8 @@ export interface Settings {
   units: 'kmh' | 'mph'
   showFps: boolean
   showHints: boolean
+  /** may the people one talks to look things up in Wikipedia? */
+  lookUp: boolean
   motionFx: boolean
   /** soft background in normal play as well, not only in the cinematic cameras */
   dof: boolean
@@ -199,7 +202,7 @@ export class Game {
     chat: null,
     bell: false, job: null, picking: false,
   }
-  settings: Settings = { quality: 'medium', traffic: 45, volume: 0.7, fov: 62, units: 'kmh', showFps: false, showHints: true, motionFx: true, dof: false, grain: true, radioStart: 0, touchSize: 1, steerMode: 'stick', sens: 1, tiltInvert: false, autoPerf: true }
+  settings: Settings = { quality: 'medium', traffic: 45, volume: 0.7, fov: 62, units: 'kmh', showFps: false, showHints: true, lookUp: true, motionFx: true, dof: false, grain: true, radioStart: 0, touchSize: 1, steerMode: 'stick', sens: 1, tiltInvert: false, autoPerf: true }
   private listeners = new Set<() => void>()
   renderer: THREE.WebGLRenderer
   scene = skipHiddenMatrices(new THREE.Scene())
@@ -1420,7 +1423,19 @@ export class Game {
     if (!s) return
     c.log = [...c.log, { me: true, text: s }].slice(-30)
     this.peds.hero.talk = 1.2
-    const r = this.brain.hear(this.mind, s, this.scene4())
+    const m = this.mind
+    const r = this.brain.hear(m, s, this.scene4())
+    if (!r.look || !this.settings.lookUp || !navigator.onLine) return this.replyTo(s, r)
+    // a question about the world: the answer comes from the encyclopedia, or it is admitted that nobody knows
+    c.typing = true
+    this.emit()
+    void lookUp(r.look).then((f) => {
+      if (this.hud.chat !== c || this.mind !== m) return
+      this.replyTo(s, f ? this.brain.found(m, this.scene4(), r.look!, f) : r)
+    })
+  }
+  private replyTo(s: string, r: ReturnType<Brain['hello']>) {
+    if (!this.mind) return
     this.hear(r, 350 + Math.min(1100, r.text.length * 9) + Math.random() * 300)
     // the other of the two has ears as well
     const o = this.mind.kin && r.act?.t !== 'bye' ? this.kinPair().find((p) => p !== this.mate) : undefined
@@ -1434,7 +1449,7 @@ export class Game {
       // walked off or closed in the meantime
       if (this.hud.chat !== c || this.mate !== t) return
       c.typing = false
-      c.log = [...c.log, { me: false, text: r.text }].slice(-30)
+      c.log = [...c.log, { me: false, text: r.text, src: r.src }].slice(-30)
       c.quick = this.brain.quick(this.mind!, this.scene4())
       t.talk = Math.min(6, 1 + r.text.length * 0.045)
       this.deed(r.act, t)
@@ -1471,6 +1486,15 @@ export class Game {
     return this.peds.npcList.filter((p) => p.active && p.old && (p.name === 'Suna babaanne' || p.name === 'Mehmet dede'))
   }
   private kinLines: Line[] = []
+  private read = 0
+  /** left to themselves the two read a page of the encyclopedia now and then, and talk about it later */
+  private study() {
+    const now = performance.now()
+    if (!this.settings.lookUp || !navigator.onLine || (this.read && now - this.read < 420000)) return
+    this.read = now
+    const what = this.brain.homework()
+    if (what) void lookUp(what + ' nedir').then((f) => f && this.brain.learned.reads(what + ' nedir', f))
+  }
   private kinT = 9
   /** they put a word in, or talk to each other when nobody asks them anything */
   private kinTalk(dt: number) {
@@ -1485,7 +1509,10 @@ export class Game {
       this.kinT = 4
       return
     }
-    if (!this.kinLines.length) this.kinLines = this.brain.pair(this.scene4(), !!c)
+    if (!this.kinLines.length) {
+      this.kinLines = this.brain.pair(this.scene4(), !!c)
+      this.study()
+    }
     const l = this.kinLines.shift()!
     const p = two.find((q) => q.name!.startsWith(l.kin === 'suna' ? 'Suna' : 'Mehmet'))!
     const secs = 2.2 + l.text.length * 0.045

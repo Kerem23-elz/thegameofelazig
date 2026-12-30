@@ -23,7 +23,7 @@ export const SERIOUS: Small[] = [
     mehmet: ['Başın sağ olsun {h}. Acı söze sığmaz. Yanındayım, istersen susarız, istersen anlatırsın.|acik'],
   },
   {
-    re: /hastane|ameliyat|kanser|yogun bakim|agir hasta|kaza gecirdi/,
+    re: /hastane(?!\w* (nere|nerde|yolu|nasil|ne tarafta|var))|ameliyat|kanser|yogun bakim|agir hasta|kaza gecirdi/,
     id: 'dert',
     any: ['Geçmiş olsun {h}, Allah şifa versin. Şimdi durum nasıl?|acik', 'Çok geçmiş olsun {h}. Yanında ol, sesini duyması bile iyi gelir.'],
     suna: ['Geçmiş olsun {h}! Hemen dua edeyim. Şimdi nasıl, doktor ne dedi?|acik'],
@@ -60,7 +60,7 @@ export const SMALLTALK: Small[] = [
   { re: /uzayli|ufo/, any: ['Gelseler önce orcik ikram ederiz {h}, sonra konuşuruz.', 'Görmedim {h}, ama Harput’ta gece yıldızlara bakınca insan düşünüyor.'] },
   { re: /hayalet|cin var|peri/, any: ['Eskiler Harput’ta neler anlatır neler {h}. Ben görmedim, görmek de istemem.'], suna: ['Geceleyin öyle şeyler konuşulmaz {h}!'] },
   { re: /siyaset|secim|cumhurbaskan|parti(ye|si)|oy ver/, any: ['Siyaset konuşunca çay soğuyor {h}, başka şey konuşalım.'], suna: ['Bu evde siyaset yasak {h}, geçen bayram az kalsın sofra dağılıyordu.'] },
-  { re: /zengin ol|piyango|milyoner/, any: ['Zengin olsan ne alırdın {h}? Ben Hazar’da küçük bir ev.|acik'], mehmet: ['Bizim zenginliğimiz torun {h}. Ama piyango çıkarsa Karakız’ı geri alırım.'] },
+  { re: /zengin ol|piyango|milyoner/, any: ['Zengin olsan ne alırdın {h}? Ben Hazar’da küçük bir ev.|acik'], mehmet: ['Bizim zenginliğimiz sizsiniz {h}. Ama piyango çıkarsa Karakız’ı geri alırım.'] },
   { re: /en buyuk hayal|hayalin ne|hayalin var/, any: ['Küçük bir dükkân, önünde iki sandalye {h}. Senin hayalin ne?|acik'], suna: ['Hepinizi bir sofrada görmek {h}. Senin hayalin ne?|acik'], mehmet: ['Karakız’la bir kere daha Keban yolu {h}. Ya seninki?|acik'] },
   { re: /pisman/, any: ['Söyleyemediğim sözlere pişmanım {h}, söylediklerime değil. Sen?|acik'], mehmet: ['Karakız’ı satmak {h}. Bir de fotoğraflarını az çekmek.'], suna: ['Okuyamadığıma {h}. O yüzden sen oku diye dilimde tüy bitiyor.'] },
   { re: /yalan soyle|bana yalan|dogru mu soyl/, any: ['Yalanım yok {h}, bilmediğimi de bilmiyorum derim.'] },

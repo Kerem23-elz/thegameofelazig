@@ -52,14 +52,18 @@ export function sum(raw: string): string | null {
 const CAPITAL: Record<string, string> = { turkiye: 'Ankara', almanya: 'Berlin', fransa: 'Paris', italya: 'Roma', ispanya: 'Madrid', ingiltere: 'Londra', yunanistan: 'Atina', bulgaristan: 'Sofya', azerbaycan: 'Bakü', gurcistan: 'Tiflis', iran: 'Tahran', irak: 'Bağdat', suriye: 'Şam', misir: 'Kahire', japonya: 'Tokyo', cin: 'Pekin', rusya: 'Moskova', ukrayna: 'Kiev', amerika: 'Washington', abd: 'Washington', kanada: 'Ottawa', brezilya: 'Brasília', arjantin: 'Buenos Aires', hollanda: 'Amsterdam', belcika: 'Brüksel', isvicre: 'Bern', avusturya: 'Viyana', portekiz: 'Lizbon', isvec: 'Stockholm', norvec: 'Oslo', polonya: 'Varşova', romanya: 'Bükreş', hindistan: 'Yeni Delhi', avustralya: 'Canberra', 'guney kore': 'Seul', katar: 'Doha', kibris: 'Lefkoşa' }
 const KNOW: [RegExp, string][] = [
   [/plaka/, 'Elazığ’ın plakası 23. Nerede 23 görsem korna çalarım.'],
-  [/nufus/, 'Altı yüz bine yakınız, ama herkes birbirini tanır gibi.'],
-  [/rakim|yuksekli/, 'Şehir bin metreden biraz yüksektedir, Harput daha da yukarıda.'],
+  [/^((bu )?sehrin |elazigin |buranin |elazig )?nufus/, 'Altı yüz bine yakınız, ama herkes birbirini tanır gibi.'],
+  [/^((bu )?sehrin |elazigin |buranin |elazig )?(rakim|yuksekli)/, 'Şehir bin metreden biraz yüksektedir, Harput daha da yukarıda.'],
   [/ilce/, 'On bir ilçemiz var: Merkez, Ağın, Alacakaya, Arıcak, Baskil, Karakoçan, Keban, Kovancılar, Maden, Palu ve Sivrice.'],
   [/dunyanin en yuksek|everest/, 'Everest derler ama bence Harput’tan güzel değildir.'],
-  [/ataturk kim|ataturk ne zaman/, '1881’de Selanik’te doğdu, 1938’de aramızdan ayrıldı. Cumhuriyeti kuran adam; yerini kimse dolduramaz.'],
+  [/ataturk.*kac yasinda|kac yasinda.*ataturk/, '57 yaşında, 10 Kasım 1938’de aramızdan ayrıldı. O gün dokuzu beş geçe herkes durur.'],
+  [/ataturk kim(di|dir)?$|ataturk ne zaman (dogdu|oldu)/, '1881’de Selanik’te doğdu, 1938’de aramızdan ayrıldı. Cumhuriyeti kuran adam; yerini kimse dolduramaz.'],
   [/cumhuriyet ne zaman|cumhuriyet kac/, '29 Ekim 1923. O günü her sene bayraklarla kutlarız.'],
   [/(kac|ne kadar) (gun|gunde).*yil|yilda kac gun/, '365 gün, dört senede bir 366.'],
   [/gunes.*(neden|niye)|gok.*mavi/, 'Işık havada dağılırken en çok mavisi saçılırmış. Bizim oğlan okulda öğrenmişti.'],
+  [/su(yun)? (kac derecede|kaynama).*(kayna|nokta)|su kacta kaynar/, 'Deniz kıyısında 100 derecede. Elazığ yüksekte olduğundan burada biraz daha erken kaynar, 96–97 derecede.'],
+  [/su kac derecede don/, 'Sıfır derecede donar.'],
+  [/firat.*(nereden|nerde|nerede) (dogar|dogu|cikar)/, 'Karasu ile Murat, Keban’da birleşir, Fırat olur. Yani bizim buralarda!'],
   [/dunya (yuvarlak|duz)/, 'Yuvarlak tabii! Düz olsa Hazar’ın suyu dökülürdü.'],
 ]
 export function knows(t: string): string | null {
