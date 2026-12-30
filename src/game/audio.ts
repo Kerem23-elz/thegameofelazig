@@ -215,6 +215,15 @@ export class GameAudio {
     if (this.ready) this.radioBus.gain.setTargetAtTime(n ? 1 : 0, this.ctx.currentTime, 0.2)
   }
 
+  private sent = new Map<AudioParam, number>()
+  /** moves a control to a value; one that is as good as there already is left alone (some twenty of them, sixty times a second) */
+  private glide(p: AudioParam, v: number, t: number, secs: number) {
+    const w = this.sent.get(p)
+    if (w !== undefined && Math.abs(v - w) <= Math.abs(w) * 0.004) return
+    this.sent.set(p, v)
+    p.setTargetAtTime(v, t, secs)
+  }
+
   update(s: AudioState, dt: number) {
     if (!this.ready) return
     const t = this.ctx.currentTime
@@ -222,23 +231,23 @@ export class GameAudio {
     // an electric car only hums and whistles a little, rising with speed
     const ev = s.note <= 0
     const base = ev ? 95 + s.speed * 11 : (s.rpm / 60) * 2
-    this.engOsc.forEach((o) => o.frequency.setTargetAtTime(base * (o as unknown as { _m: number })._m * (s.note > 1.5 ? 0.62 : 1), t, 0.04))
-    this.engFilter.frequency.setTargetAtTime(ev ? 260 + s.speed * 26 : 380 + s.rpm * 0.45 + s.throttle * 700, t, 0.06)
-    this.intake.gain.setTargetAtTime(on * (0.01 + s.throttle * 0.05) * (ev ? 0.25 : 1), t, 0.06)
-    this.intakeF.frequency.setTargetAtTime(ev ? 900 + s.speed * 40 : 300 + s.rpm * 0.25, t, 0.08)
-    this.engGain.gain.setTargetAtTime(on * (ev ? Math.min(1, s.speed / 4) * 0.02 + s.throttle * 0.035 : 0.09 + s.throttle * 0.12 + (s.rpm / 8000) * 0.04), t, 0.05)
+    this.engOsc.forEach((o) => this.glide(o.frequency, base * (o as unknown as { _m: number })._m * (s.note > 1.5 ? 0.62 : 1), t, 0.04))
+    this.glide(this.engFilter.frequency, ev ? 260 + s.speed * 26 : 380 + s.rpm * 0.45 + s.throttle * 700, t, 0.06)
+    this.glide(this.intake.gain, on * (0.01 + s.throttle * 0.05) * (ev ? 0.25 : 1), t, 0.06)
+    this.glide(this.intakeF.frequency, ev ? 900 + s.speed * 40 : 300 + s.rpm * 0.25, t, 0.08)
+    this.glide(this.engGain.gain, on * (ev ? Math.min(1, s.speed / 4) * 0.02 + s.throttle * 0.035 : 0.09 + s.throttle * 0.12 + (s.rpm / 8000) * 0.04), t, 0.05)
     const v = Math.min(1, s.speed / 55)
-    this.wind.gain.setTargetAtTime(v * v * 0.35, t, 0.1)
-    this.windF.frequency.setTargetAtTime(350 + v * 1600, t, 0.1)
+    this.glide(this.wind.gain, v * v * 0.35, t, 0.1)
+    this.glide(this.windF.frequency, 350 + v * 1600, t, 0.1)
     const sk = Math.max(0, Math.min(1, (s.slip - 0.16) * 2.4)) * Math.min(1, s.speed / 8)
-    this.skid.gain.setTargetAtTime(sk * (s.offroad ? 0.06 : 0.12), t, 0.04)
-    this.skidF.frequency.setTargetAtTime(s.offroad ? 700 : 1300 + s.speed * 18, t, 0.1)
+    this.glide(this.skid.gain, sk * (s.offroad ? 0.06 : 0.12), t, 0.04)
+    this.glide(this.skidF.frequency, s.offroad ? 700 : 1300 + s.speed * 18, t, 0.1)
     this.mixRain(s, t)
     const sweep = 780 + 360 * Math.sin(t * 5.2)
-    this.sirenOsc.frequency.setTargetAtTime(sweep, t, 0.02)
-    this.siren.gain.setTargetAtTime(s.sirenGain * 0.09, t, 0.1)
+    this.glide(this.sirenOsc.frequency, sweep, t, 0.02)
+    this.glide(this.siren.gain, s.sirenGain * 0.09, t, 0.1)
     if (s.crash && s.crash > 0.5) this.thud(Math.min(1, s.crash / 14))
-    this.radioGain.gain.setTargetAtTime(0.5, t, 0.3)
+    this.glide(this.radioGain.gain, 0.5, t, 0.3)
     void dt
   }
 
@@ -293,14 +302,21 @@ export class GameAudio {
   }
 
   /** a seamless loop of thousands of separate drops, each a tiny damped note: this is what makes rain sound like rain and not like a radio between stations */
-  private dropLoop(sec: number, n: number, f0: number, f1: number, decay: number, click: number): AudioBuffer {
+  private async dropLoop(sec: number, n: number, f0: number, f1: number, decay: number, click: number): Promise<AudioBuffer> {
     const c = this.ctx,
       sr = c.sampleRate,
       N = Math.floor(sec * sr)
     const b = c.createBuffer(2, N, sr)
     const L = b.getChannelData(0),
       R = b.getChannelData(1)
+    const snap = Math.exp(-1 / (sr * 0.0012))
+    let slice = performance.now()
     for (let i = 0; i < n; i++) {
+      // a few drops at a time, between two pictures
+      if (performance.now() - slice > 3) {
+        await new Promise((f) => setTimeout(f, 20))
+        slice = performance.now()
+      }
       const at = Math.floor(Math.random() * N)
       const f = f0 * Math.pow(f1 / f0, Math.random())
       const loud = Math.pow(Math.random(), 3) * 0.55 + 0.06 // few near drops, many far ones
@@ -308,11 +324,17 @@ export class GameAudio {
       const len = Math.min(N, Math.floor(d * 6 * sr))
       const pan = Math.random()
       const rise = 1 + Math.random() * 0.5 // the bubble under a drop shrinks, its note climbs
-      let ph = 0
+      const fade = Math.exp(-1 / (sr * d)),
+        w = (f / sr) * Math.PI * 2,
+        climb = (rise - 1) / (d * 3 * sr)
+      let ph = 0,
+        ring = 1,
+        hit = click
       for (let k = 0; k < len; k++) {
-        const t = k / sr
-        ph += ((f * (1 + (rise - 1) * Math.min(1, t / (d * 3)))) / sr) * Math.PI * 2
-        const v = (Math.sin(ph) * Math.exp(-t / d) + (Math.random() * 2 - 1) * click * Math.exp(-t / 0.0012)) * loud * Math.min(1, k / 12)
+        ph += w * Math.min(rise, 1 + climb * k)
+        const v = (Math.sin(ph) * ring + (Math.random() * 2 - 1) * hit) * loud * Math.min(1, k / 12)
+        ring *= fade
+        hit *= snap
         const o = (at + k) % N
         L[o] += v * (1 - pan * 0.8)
         R[o] += v * (0.2 + pan * 0.8)
@@ -321,6 +343,7 @@ export class GameAudio {
     return b
   }
 
+  private pour: (() => Promise<void>) | null = null
   private buildRain(noise: () => AudioBufferSourceNode) {
     const c = this.ctx
     const bus = c.createGain()
@@ -339,40 +362,50 @@ export class GameAudio {
       noise().connect(fl).connect(g).connect(to)
       return [g, fl] as const
     }
-    const loop = (b: AudioBuffer, to: AudioNode) => {
-      const s = c.createBufferSource()
-      s.buffer = b
-      s.loop = true
+    // thousands of drops take a while to work out: that starts with the first rain, not with the first click
+    const later: (() => Promise<void>)[] = []
+    const loop = (make: () => Promise<AudioBuffer>, to: AudioNode) => {
       const g = c.createGain()
       g.gain.value = 0
-      s.connect(g).connect(to)
-      s.start()
+      g.connect(to)
+      later.push(async () => {
+        const s = c.createBufferSource()
+        s.buffer = await make()
+        s.loop = true
+        s.connect(g)
+        s.start()
+      })
       return g
+    }
+    this.pour = async () => {
+      this.pour = null
+      for (const f of later) await f()
     }
     const [hiss] = band('highpass', 4200, 0.4, bus)
     const [body] = band('bandpass', 1100, 0.35, bus)
     const [low] = band('lowpass', 260, 0.4, bus)
     const [tyre, tyreF] = band('bandpass', 2600, 0.5, this.master)
     // drops on stone and puddles; drumming on sheet metal and window panes
-    const drops = loop(this.dropLoop(5.3, 900, 1400, 6200, 0.006, 0.5), bus)
-    const roof = loop(this.dropLoop(4.1, 1300, 170, 900, 0.011, 0.35), this.master)
+    const drops = loop(() => this.dropLoop(5.3, 900, 1400, 6200, 0.006, 0.5), bus)
+    const roof = loop(() => this.dropLoop(4.1, 1300, 170, 900, 0.011, 0.35), this.master)
     this.rain = { hiss, body, low, drops, roof, tyre, tyreF, out, bus }
   }
 
   private mixRain(s: AudioState, t: number) {
     const r = this.rain
     const k = s.rain
+    if (k > 0 && this.pour) void this.pour()
     // gusts: the shower swells and eases, never a constant hiss
     const gust = 0.84 + 0.1 * Math.sin(t * 0.43) + 0.06 * Math.sin(t * 1.13 + 2)
     const open = s.cover >= 2 ? 0.4 : 1 - 0.45 * s.cover
-    r.hiss.gain.setTargetAtTime(k * k * 0.035 * gust * open, t, 0.4)
-    r.body.gain.setTargetAtTime(k * 0.045 * gust * open, t, 0.4)
-    r.low.gain.setTargetAtTime(k * k * 0.09 * gust * open, t, 0.4)
-    r.drops.gain.setTargetAtTime(Math.sqrt(k) * 0.42 * open, t, 0.4)
-    r.out.frequency.setTargetAtTime(s.cover >= 2 ? 480 : 16000 * Math.pow(0.09, s.cover), t, 0.25)
-    r.roof.gain.setTargetAtTime(Math.sqrt(k) * (s.cover >= 2 ? 0.05 : s.cover * 0.5), t, 0.25)
-    r.tyre.gain.setTargetAtTime(s.wet * Math.min(1, s.speed / 28) * (s.offroad ? 0.03 : 0.11), t, 0.12)
-    r.tyreF.frequency.setTargetAtTime(1500 + s.speed * 55, t, 0.15)
+    this.glide(r.hiss.gain, k * k * 0.035 * gust * open, t, 0.4)
+    this.glide(r.body.gain, k * 0.045 * gust * open, t, 0.4)
+    this.glide(r.low.gain, k * k * 0.09 * gust * open, t, 0.4)
+    this.glide(r.drops.gain, Math.sqrt(k) * 0.42 * open, t, 0.4)
+    this.glide(r.out.frequency, s.cover >= 2 ? 480 : 16000 * Math.pow(0.09, s.cover), t, 0.25)
+    this.glide(r.roof.gain, Math.sqrt(k) * (s.cover >= 2 ? 0.05 : s.cover * 0.5), t, 0.25)
+    this.glide(r.tyre.gain, s.wet * Math.min(1, s.speed / 28) * (s.offroad ? 0.03 : 0.11), t, 0.12)
+    this.glide(r.tyreF.frequency, 1500 + s.speed * 55, t, 0.15)
   }
 
   /** a wheel hits standing water: a slap, then the sheet falling back */

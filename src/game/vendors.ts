@@ -1,3 +1,4 @@
+import { rest as pause } from './util'
 import * as THREE from 'three'
 import { mulberry, type Heightfield } from './data'
 import type { BuildingIndex, RoadIndex } from './roadnet'
@@ -27,7 +28,7 @@ const STALLS: Stall[] = [
 ]
 
 /** glass-topped barrows with umbrellas: regional food sellers on every square */
-export function buildVendors(plazas: Plaza[], hf: Heightfield, roads: RoadIndex, bIndex: BuildingIndex) {
+export async function buildVendors(plazas: Plaza[], hf: Heightfield, roads: RoadIndex, bIndex: BuildingIndex) {
   const group = new THREE.Group()
   group.name = 'st:vendors'
   const shops: Shop[] = []
@@ -103,10 +104,12 @@ export function buildVendors(plazas: Plaza[], hf: Heightfield, roads: RoadIndex,
   }
 
   let id = 230000
-  plazas.forEach((p, pi) => {
+  for (let pi = 0; pi < plazas.length; pi++) {
+    const p = plazas[pi]
     const rnd = mulberry(700 + pi)
     let made = 0
     for (let k = 0; k < 40 && made < STALLS.length; k++) {
+      await pause()
       const a = k * 1.09 + pi
       const r = p.r * 0.68
       const x = p.x + Math.cos(a) * r,
@@ -156,7 +159,7 @@ export function buildVendors(plazas: Plaza[], hf: Heightfield, roads: RoadIndex,
       solids.push({ x, z, r: 1.0 })
       made++
     }
-  })
+  }
   return { group, shops, npcs, solids }
 }
 

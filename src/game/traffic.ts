@@ -3,7 +3,7 @@ import { lampOf } from './junctions'
 import type { NavGraph } from './roadnet'
 import { carProxy, SPECS, type CarSpec } from './carmodel'
 import { Vehicle, type PhysicsCtx } from './vehicle'
-import { clamp, makeCanvas, wrapAngle } from './util'
+import { clamp, makeCanvas, rest, wrapAngle } from './util'
 import { shared } from './shared'
 import { populateCar } from './humans'
 import { carGloss } from '../graphics/carMaterials'
@@ -75,8 +75,13 @@ class FarCars {
   }
   constructor() {
     for (const m of this.mats) m.userData.noOv = true
-    // every model stands ready, so that none has to be made while driving
-    for (const id of new Set(TRAFFIC_MIX.map((t) => t[0]))) this.set(id)
+  }
+  /** every model stands ready, so that none has to be made while driving */
+  async prepare() {
+    for (const id of new Set(TRAFFIC_MIX.map((t) => t[0]))) {
+      this.set(id)
+      await rest()
+    }
   }
   private set(id: string) {
     let s = this.sets.get(id)
@@ -283,12 +288,14 @@ export class TrafficManager {
     return false
   }
 
-  init(px: number, pz: number) {
+  async init(px: number, pz: number) {
+    await this.far.prepare()
     for (let i = 0; i < this.count; i++) {
       const a = new AICar(this.pickSpec(), false, PAINTS[Math.floor(this.rnd() * PAINTS.length)])
       this.cars.push(a)
       this.group.add(a.v.group)
       this.respawn(a, px, pz, 40, 420)
+      await rest()
     }
   }
 

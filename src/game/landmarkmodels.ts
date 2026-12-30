@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { mulberry, polyArea, type Heightfield, type WorldData } from './data'
 import type { BuildingIndex, RoadIndex } from './roadnet'
-import { makeCanvas } from './util'
+import { makeCanvas, rest } from './util'
 import { displace, heightOf } from '../graphics/surfaces'
 import { signMaterial } from './signage'
 import { EXTRA_LANDMARKS, sigFor } from './signature'
@@ -1085,7 +1085,7 @@ export interface LMResult {
   count: number
 }
 
-export function buildLandmarkModels(targets: LMTarget[], hf: Heightfield): LMResult {
+export async function buildLandmarkModels(targets: LMTarget[], hf: Heightfield): Promise<LMResult> {
   const group = new THREE.Group()
   let count = 0
   for (const t of targets) {
@@ -1131,7 +1131,11 @@ export function buildLandmarkModels(targets: LMTarget[], hf: Heightfield): LMRes
     t.y = g.position.y
     into.add(g)
     }
-    if (eager) raise(group)
+    if (eager) {
+      await rest()
+      raise(group)
+      await rest()
+    }
     else later(group, { kind: 'landmarks', x: t.cx, z: t.cz, r: Math.hypot(t.w, t.l) / 2 + 5, make: raise })
     count++
   }

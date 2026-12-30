@@ -1,3 +1,4 @@
+import { due, rest as pause } from './util'
 import * as THREE from 'three'
 import { showCopies, tinted } from '../graphics/instances'
 import { carProxy, SPECS } from './carmodel'
@@ -38,28 +39,41 @@ export class KerbCars {
 
   /** no parking around entrances and stalls */
   clear(x: number, z: number, r: number) {
-    for (const [k, l] of this.cells) {
-      const n = l.filter((c) => Math.hypot(c.x - x, c.z - z) > r)
-      this.total -= l.length - n.length
-      if (n.length !== l.length) this.cells.set(k, n)
-    }
+    for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++)
+      for (let j = Math.floor((z - r) / CELL); j <= Math.floor((z + r) / CELL); j++) {
+        const k = i + ',' + j,
+          l = this.cells.get(k)
+        if (!l) continue
+        const n = l.filter((c) => Math.hypot(c.x - x, c.z - z) > r)
+        this.total -= l.length - n.length
+        if (n.length !== l.length) this.cells.set(k, n)
+      }
   }
-  constructor(roads: RoadData[], hf: Heightfield, graph: NavGraph, roadIndex: RoadIndex, bIndex: BuildingIndex) {
+  static async build(roads: RoadData[], hf: Heightfield, graph: NavGraph, roadIndex: RoadIndex, bIndex: BuildingIndex) {
+    const k = new KerbCars()
+    await k.fill(roads, hf, graph, roadIndex, bIndex)
+    await k.models()
+    return k
+  }
+  private async fill(roads: RoadData[], hf: Heightfield, graph: NavGraph, roadIndex: RoadIndex, bIndex: BuildingIndex) {
     const rnd = mulberry(4242)
     // keep junctions clear
-    const nodes = new Map<string, [number, number]>()
-    for (let i = 0; i < graph.xs.length; i++) if (new Set(graph.adj[i].map((e) => e.to)).size > 2) nodes.set(Math.round(graph.xs[i] / 12) + ',' + Math.round(graph.zs[i] / 12), [graph.xs[i], graph.zs[i]])
+    const nodes = new Map<number, [number, number]>()
+    const key = (a: number, b: number) => (a + 5000) * 10000 + b + 5000
+    for (let i = 0; i < graph.xs.length; i++) if (new Set(graph.adj[i].map((e) => e.to)).size > 2) nodes.set(key(Math.round(graph.xs[i] / 12), Math.round(graph.zs[i] / 12)), [graph.xs[i], graph.zs[i]])
     const junction = (x: number, z: number) => {
       const a = Math.round(x / 12),
         b = Math.round(z / 12)
       for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
-        const n = nodes.get(a + i + ',' + (b + j))
+        const n = nodes.get(key(a + i, b + j))
         if (n && Math.hypot(n[0] - x, n[1] - z) < 8.5) return true
       }
       return false
     }
-    roads.forEach((r, ri) => {
-      if (r.b || r.u || r.c < 3 || r.c > 4) return
+    for (let ri = 0; ri < roads.length; ri++) {
+      const r = roads[ri]
+      if (r.b || r.u || r.c < 3 || r.c > 4) continue
+      if (due()) await pause()
       const off = r.w / 2 + 0.3
       const lift = 0.125 + (5 - r.c) * 0.02 // two wheels on the kerb
       const main = rnd() < 0.5 ? 1 : -1
@@ -107,15 +121,25 @@ export class KerbCars {
           }
         }
       }
-    })
+    }
+  }
+  private async models() {
     const paint = carGloss(new THREE.MeshPhysicalMaterial({ metalness: 0.42, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.03 }), 'paint')
     paint.userData.noOv = true
     const glass = carGloss(new THREE.MeshStandardMaterial({ color: '#0b0f13', metalness: 0.55, roughness: 0.05 }), 'glass')
     glass.userData.noOv = true
     const rest = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.3 })
     rest.userData.noOv = true
-    const full = KINDS.map((id) => carProxy(id))
-    const far = full.map((g) => ({ paint: simplify(g.paint, 0.15), glass: simplify(g.glass, 0.15), rest: simplify(g.rest, 0.16) }))
+    const full: ReturnType<typeof carProxy>[] = []
+    for (const id of KINDS) {
+      full.push(carProxy(id))
+      await pause()
+    }
+    const far: typeof full = []
+    for (const g of full) {
+      far.push({ paint: simplify(g.paint, 0.15), glass: simplify(g.glass, 0.15), rest: simplify(g.rest, 0.16) })
+      await pause()
+    }
     for (const g of [...full, ...far]) {
       this.meshes.push(
         [g.paint, g.glass, g.rest].map((geo, i) => {

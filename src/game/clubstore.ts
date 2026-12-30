@@ -1,12 +1,12 @@
 import * as THREE from 'three'
 import { Collector, plain } from './landmarkmodels'
-import { bodyPart } from './body'
+import { bodyPart, prepareBody } from './body'
 import { KIT_CODE, crest, kitMaterial, kitPoster } from './kit'
 import { bodyMaterial } from '../graphics/bodyMaterials'
 import { FAN_ITEMS } from './shopdata'
 import type { Heightfield } from './data'
 import type { Shop } from './shops'
-import { makeCanvas } from './util'
+import { makeCanvas, rest } from './util'
 
 /** a place for a store: the middle of the wall it leans on, the way it faces, its width and height */
 export interface StoreSpot {
@@ -111,11 +111,15 @@ function storefront(W: number, H: number): THREE.Group {
 }
 
 /** the club's shops: under the stadium's south stand facing Stadyum Meydanı, and at the two malls */
-export function buildClubStores(spots: StoreSpot[], hf: Heightfield): { group: THREE.Group; shops: Shop[] } {
+export async function buildClubStores(spots: StoreSpot[], hf: Heightfield): Promise<{ group: THREE.Group; shops: Shop[] }> {
   const group = new THREE.Group()
   group.name = 'clubstores'
   const shops: Shop[] = []
-  spots.forEach((s, i) => {
+  // the bodies of the mannequins are carved here for the first time
+  await prepareBody(['torso', 'sleeve', 'head', 'pelvis', 'bareArm', 'thigh'], true)
+  for (let i = 0; i < spots.length; i++) {
+    const s = spots[i]
+    await rest()
     const g = storefront(s.w, s.h)
     const ground = hf.at(s.x + s.nx * 3, s.z + s.nz * 3)
     const y = s.y ?? ground + 0.02
@@ -137,6 +141,6 @@ export function buildClubStores(spots: StoreSpot[], hf: Heightfield): { group: T
       z = s.z + s.nz * 3.1,
       id = 220000 + i
     shops.push({ id, n: s.n, kind: 'fan', x, z, fuel: false, items: FAN_ITEMS, npc: { x, z, yaw: 0, name: 'Gakgoş Murat', role: 'Mağaza görevlisi', shopId: id, shirt: '#6d1429', coat: false, female: false, scarf: false, skin: 1, hair: 1 } })
-  })
+  }
   return { group, shops }
 }

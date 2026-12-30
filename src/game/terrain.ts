@@ -1,7 +1,7 @@
 import { later } from './streaming'
 import * as THREE from 'three'
 import { mulberry, type Heightfield, type WorldData } from './data'
-import { fbm2, makeCanvas, noiseTexture, smoothstep } from './util'
+import { due, fbm2, makeCanvas, noiseTexture, rest, smoothstep } from './util'
 import { shared } from './shared'
 
 const TILE = 500
@@ -57,14 +57,19 @@ const bboxOf = (p: number[]): Rect => {
 const hits = (a: Rect, b: Rect) => a.x0 <= b.x1 && a.x1 >= b.x0 && a.z0 <= b.z1 && a.z1 >= b.z0
 
 /** paints the flat colour map of one region (rect) into a canvas CW px wide; `fine` adds roads and building footprints */
-function paintGround(world: WorldData, rect: Rect, CW: number, fine: boolean): GroundTex {
+async function paintGround(world: WorldData, rect: Rect, CW: number, fine: boolean): Promise<GroundTex> {
   const { x0, x1, z0, z1 } = rect
   const W = x1 - x0,
     H = z1 - z0
   const CH = Math.round((CW * H) / W)
-  const [canvas, ctx] = makeCanvas(CW, CH)
+  const [canvas, ctx] = makeCanvas(CW, CH, true)
   const sx = CW / W,
     sz = CH / H
+  // the strokes are only noted down until somebody looks: have them drawn now, a few at a time
+  const settle = async () => {
+    ctx.getImageData(0, 0, 1, 1)
+    await rest()
+  }
   const toPx = (x: number, z: number): [number, number] => [(x - x0) * sx, (z - z0) * sz]
   ctx.fillStyle = '#66733c'
   ctx.fillRect(0, 0, CW, CH)
@@ -72,6 +77,7 @@ function paintGround(world: WorldData, rect: Rect, CW: number, fine: boolean): G
   const cols = ['#5d7036', '#74793f', '#546a33', '#858048', '#697b3c']
   const blobs = fine ? 1400 : 500
   for (let i = 0; i < blobs; i++) {
+    if (i % 60 === 59) await settle()
     ctx.globalAlpha = 0.18
     ctx.fillStyle = cols[Math.floor(rnd() * cols.length)]
     ctx.beginPath()
@@ -94,6 +100,8 @@ function paintGround(world: WorldData, rect: Rect, CW: number, fine: boolean): G
   for (const t of order) {
     ctx.fillStyle = AREA_COLORS[t]
     for (const a of areas) if (a.t === t) {
+      if (due()) await settle()
+      ctx.fillStyle = AREA_COLORS[t]
       poly(a.p)
       ctx.fill()
     }
@@ -126,6 +134,7 @@ function paintGround(world: WorldData, rect: Rect, CW: number, fine: boolean): G
       poly(b.p)
       ctx.fill()
       ctx.stroke()
+      if (due()) await settle()
     }
   }
   // dirt tracks / shoulders under roads
@@ -138,6 +147,7 @@ function paintGround(world: WorldData, rect: Rect, CW: number, fine: boolean): G
     ctx.lineJoin = 'round'
     poly(r.p, false)
     ctx.stroke()
+    if (due()) await settle()
   }
   const texture = new THREE.CanvasTexture(canvas)
   texture.colorSpace = THREE.SRGBColorSpace
@@ -147,13 +157,14 @@ function paintGround(world: WorldData, rect: Rect, CW: number, fine: boolean): G
   texture.minFilter = THREE.LinearMipmapLinearFilter
   const pw = Math.min(2048, CW >> 1),
     ph = Math.round((pw * CH) / CW)
-  const [, small] = makeCanvas(pw, ph)
+  await settle()
+  const [, small] = makeCanvas(pw, ph, true)
   small.drawImage(canvas, 0, 0, pw, ph)
   return { texture, toPx, pixels: { w: pw, h: ph, d: small.getImageData(0, 0, pw, ph).data } }
 }
 
 /** turf seen from above: soil, short blades and dry stalks (tileable, mean brightness about one half) */
-function turfTexture(): THREE.CanvasTexture {
+async function turfTexture(): Promise<THREE.CanvasTexture> {
   const S = 1024
   const [cv, g] = makeCanvas(S, S)
   const rnd = mulberry(91)
@@ -161,6 +172,7 @@ function turfTexture(): THREE.CanvasTexture {
   g.fillRect(0, 0, S, S)
   g.lineCap = 'round'
   for (let i = 0; i < 26000; i++) {
+    if (i % 200 === 0) await rest()
     const x = rnd() * S,
       y = rnd() * S,
       a = rnd() * Math.PI * 2,
@@ -186,12 +198,12 @@ function turfTexture(): THREE.CanvasTexture {
   return t
 }
 
-export function buildTerrain(world: WorldData, hf: Heightfield): THREE.Group {
+export async function buildTerrain(world: WorldData, hf: Heightfield): Promise<THREE.Group> {
   const group = new THREE.Group()
   const { x0, x1, z0, z1 } = world.bounds
   const detail = noiseTexture(256, 3)
   const detail2 = noiseTexture(256, 11)
-  const turf = turfTexture()
+  const turf = await turfTexture()
 
   const makeMat = (map: THREE.Texture) => {
     const mat = new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: 0.96, metalness: 0 })
@@ -240,25 +252,25 @@ export function buildTerrain(world: WorldData, hf: Heightfield): THREE.Group {
     px: GroundTex['pixels']
     cell: number
   }
-  const region = (rect: Rect, fine: Rect, CW: number, cell: number): Region => {
-    const p = paintGround(world, rect, CW, true)
+  const region = async (rect: Rect, fine: Rect, CW: number, cell: number): Promise<Region> => {
+    const p = await paintGround(world, rect, CW, true)
     return { rect, fine, mat: makeMat(p.texture), px: p.pixels, cell }
   }
   const regions: Region[] = []
   const mk = world.merkez
   if (mk) {
     const tr = { x0: mk.x0 - 500, x1: mk.x1 + 500, z0: mk.z0 - 500, z1: mk.z1 + 500 }
-    regions.push(region(tr, { x0: mk.x0 - 200, x1: mk.x1 + 200, z0: mk.z0 - 200, z1: mk.z1 + 200 }, 4096, CELL))
+    regions.push(await region(tr, { x0: mk.x0 - 200, x1: mk.x1 + 200, z0: mk.z0 - 200, z1: mk.z1 + 200 }, 4096, CELL))
     for (const d of world.districts ?? []) {
       const r = { x0: d.x - d.h - 700, x1: d.x + d.h + 700, z0: d.z - d.h - 700, z1: d.z + d.h + 700 }
-      regions.push(region(r, { x0: d.x - d.h - 350, x1: d.x + d.h + 350, z0: d.z - d.h - 350, z1: d.z + d.h + 350 }, 1024, 25))
+      regions.push(await region(r, { x0: d.x - d.h - 350, x1: d.x + d.h + 350, z0: d.z - d.h - 350, z1: d.z + d.h + 350 }, 1024, 25))
     }
   } else {
     const tr = world.bounds
-    regions.push(region(tr, tr, 4096, CELL))
+    regions.push(await region(tr, tr, 4096, CELL))
   }
   const bgRect: Rect = { x0, x1, z0, z1 }
-  const bg = mk ? paintGround(world, bgRect, 2048, false) : null
+  const bg = mk ? await paintGround(world, bgRect, 2048, false) : null
   const bgMat = bg ? makeMat(bg.texture) : null
 
   const W = x1 - x0,
@@ -368,6 +380,7 @@ export function buildTerrain(world: WorldData, hf: Heightfield): THREE.Group {
       later(group, { kind: 'terrain', x: mx, z: mz, r: Math.hypot(nx, nz) / 2, make })
     }
 
+  await rest()
   group.add(buildFarTerrain(world, hf))
   const regionAt = (x: number, z: number) => {
     const ox = x0 + Math.floor((x - x0) / TILE) * TILE,

@@ -43,7 +43,7 @@ import { Multi } from './multi'
 import { skipHiddenMatrices } from '../graphics/matrices'
 import { FLAT, buildFlat, type FlatInfo, type HouseDoor, type Loot } from './burglary'
 import { MapRenderer, type MapMarkers } from './map'
-import { clamp, damp, lerp } from './util'
+import { clamp, damp, lerp, rest } from './util'
 import type { Ped } from './pedestrians'
 import { KIT_SLEEVE } from './kit'
 import { WALK_UP, asphaltLift } from './roads'
@@ -503,6 +503,7 @@ export class Game {
     report(0.92, 'Gökyüzü, hava durumu ve ışıklar')
     this.scene.add(w.group)
     this.streamer = new WorldStreamer(w.group)
+    await this.streamer.sort()
     this.streamer.occluder = w.occluder
     this.streamer.setQuality(this.settings.quality, this.reach())
     ;(window as unknown as { __stream?: WorldStreamer }).__stream = this.streamer
@@ -629,8 +630,10 @@ export class Game {
       this.spawn = { x: kerb.x - kerb.tz * off, z: kerb.z + kerb.tx * off, psi: Math.atan2(kerb.tx * s, kerb.tz * s) }
       w.kerbCars.clear(this.spawn.x, this.spawn.z, 8)
     }
+    await rest()
     this.setCar(this.carId)
-    this.traffic.init(this.spawn.x, this.spawn.z)
+    await rest()
+    await this.traffic.init(this.spawn.x, this.spawn.z)
     for (const a of this.traffic.cars) a.v.sync(0.016, this.ctx)
 
     // only the streets around the player are made now; the rest of the province follows as the player moves
@@ -656,7 +659,7 @@ export class Game {
     // the materials around the player are translated while the loading screen is still up, not in the first second of play
     report(0.99, 'Malzemeler hazırlanıyor')
     this.sky.update(0, this.camera, this.player.group.position)
-    await Promise.race([compile(this.scene), new Promise((r) => setTimeout(r, 15000))])
+    await this.warm(performance.now() + 12000)
     if (this.disposed) throw new Error('closed')
     this.camPos.set(this.spawn.x + 14, 7, this.spawn.z + 14)
     this.hud.ready = true
@@ -669,6 +672,122 @@ export class Game {
     }
     loop()
     if (this.hud.starting) this.startRun()
+  }
+
+  /** has the graphics card translate every material of the scene, a few at a time so that the page never stands still */
+  private async warm(until: number) {
+    const r = this.renderer,
+      seen = new Set<string>(),
+      list: THREE.Object3D[] = []
+    this.scene.traverse((o) => {
+      const m = o as THREE.InstancedMesh & THREE.SkinnedMesh
+      if (!m.material || !m.geometry) return
+      // the program depends on the material and on these traits of what wears it
+      const key = [m.isInstancedMesh, !!m.instanceColor, m.isSkinnedMesh, m.receiveShadow, Object.keys(m.geometry.attributes), Object.keys(m.geometry.morphAttributes)].join()
+      let fresh = false
+      for (const q of Array.isArray(m.material) ? m.material : [m.material]) {
+        const k = q.id + key
+        if (!seen.has(k)) fresh = !!seen.add(k)
+      }
+      if (fresh) list.push(o)
+    })
+    const jobs: Promise<unknown>[] = []
+    performance.mark('ısıtma: derle')
+    for (let i = 0; i < list.length; i += 6) {
+      const some = list.slice(i, i + 6)
+      // stands in for the scene; its lights are counted once, as part of the real one
+      const part = new THREE.Object3D()
+      part.traverse = (f) => some.forEach(f)
+      part.traverseVisible = () => undefined
+      const was = r.getRenderTarget()
+      r.setRenderTarget(this.post.composer.readBuffer)
+      jobs.push(r.compileAsync(part, this.camera, this.scene))
+      r.setRenderTarget(was)
+      await rest()
+    }
+    await Promise.race([Promise.all(jobs), new Promise((f) => setTimeout(f, Math.max(0, until - performance.now())))])
+    until = performance.now() + 7000
+    performance.mark('ısıtma: girdiler')
+    // asking a program for its inputs waits for the card: better here than all at once in the first picture
+    for (const p of [...(r.info.programs ?? [])] as unknown as { getUniforms(): unknown; getAttributes(): unknown }[]) {
+      if (performance.now() > until) return
+      p.getUniforms()
+      p.getAttributes()
+      await rest()
+    }
+    // what the shadows and the picture effects need is only known by drawing: small rehearsals behind the loading screen
+    const cam = this.camera,
+      layers = cam.layers.mask,
+      lights: THREE.Object3D[] = []
+    this.scene.traverse((o) => void ((o as THREE.Light).isLight && lights.push(o)))
+    const REHEARSE = 30
+    performance.mark('ısıtma: prova')
+    for (const l of lights) l.layers.enable(REHEARSE)
+    cam.layers.set(REHEARSE)
+    const shown = list.filter((o) => {
+      for (let q: THREE.Object3D | null = o; q; q = q.parent) if (!q.visible) return false
+      return true
+    })
+    // a stamp-sized picture with the traits of the real one: it is about the programs, not the pixels
+    const stamp = this.post.composer.readBuffer.clone()
+    stamp.setSize(64, 64)
+    const snap = () => {
+      const was = r.getRenderTarget()
+      r.setRenderTarget(stamp)
+      r.render(this.scene, cam)
+      r.setRenderTarget(was)
+    }
+    try {
+      this.post.render(0.016)
+      await rest()
+      for (let i = 0; i < shown.length && !this.disposed && performance.now() < until; i += 6) {
+        const some = shown.slice(i, i + 6),
+          culled = some.map((o) => o.frustumCulled)
+        for (const o of some) {
+          o.layers.enable(REHEARSE)
+          o.frustumCulled = false
+        }
+        for (const l of lights) if (l.castShadow) (l as THREE.DirectionalLight).shadow.needsUpdate = true
+        r.shadowMap.needsUpdate = true
+        snap()
+        some.forEach((o, k) => {
+          o.layers.disable(REHEARSE)
+          o.frustumCulled = culled[k]
+        })
+        await rest()
+      }
+      // and everything around the player is handed to the card in small parcels, so that the first picture finds it there
+      cam.position.set(this.spawn.x + 14, this.player.y + 7, this.spawn.z + 14)
+      cam.lookAt(this.player.group.position)
+      cam.updateMatrixWorld()
+      this.streamer!.setHaze(2.25 / ((this.scene.fog as THREE.FogExp2 | null)?.density || 0.001))
+      this.streamer!.update(1, cam.position)
+      for (const m of [this.world.kerbCars, this.world.street, this.world.balconies, this.world.doors, this.world.grass]) {
+        m.update(cam.position)
+        await rest()
+      }
+      performance.mark('ısıtma: çevre')
+      const all: THREE.Object3D[] = []
+      this.scene.traverseVisible((o) => void ((o as THREE.Mesh).geometry && all.push(o)))
+      for (let i = 0; i < all.length && !this.disposed && performance.now() < until; i += 40) {
+        const some = all.slice(i, i + 40)
+        const culled = some.map((o) => o.frustumCulled)
+        for (const o of some) {
+          o.layers.enable(REHEARSE)
+          o.frustumCulled = false
+        }
+        snap()
+        some.forEach((o, k) => {
+          o.layers.disable(REHEARSE)
+          o.frustumCulled = culled[k]
+        })
+        await rest()
+      }
+    } finally {
+      stamp.dispose()
+      cam.layers.mask = layers
+      for (const l of lights) l.layers.disable(REHEARSE)
+    }
   }
 
   touchFire(on: boolean) {

@@ -1,3 +1,4 @@
+import { rest as pause } from './util'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { buildSignals } from './signals'
@@ -276,7 +277,7 @@ function leafMaterial(map: THREE.Texture): THREE.MeshStandardMaterial {
   return m
 }
 
-export function buildProps(world: WorldData, hf: Heightfield, graph: NavGraph, roadIndex: RoadIndex, bIndex: BuildingIndex, bHeights: number[], bBase: number[], keepOut?: (x: number, z: number) => boolean, skipPois?: Set<PoiData>): PropsResult {
+export async function buildProps(world: WorldData, hf: Heightfield, graph: NavGraph, roadIndex: RoadIndex, bIndex: BuildingIndex, bHeights: number[], bBase: number[], keepOut?: (x: number, z: number) => boolean, skipPois?: Set<PoiData>): Promise<PropsResult> {
   const group = new THREE.Group()
   const rnd = mulberry(99)
   const lakeOrIn = (x: number, z: number, m: number) => hf.inLake(x, z, 8) || bIndex.insideAny(x, z, m)
@@ -308,6 +309,7 @@ export function buildProps(world: WorldData, hf: Heightfield, graph: NavGraph, r
   }
   const dens: Record<string, number> = { forest: 1 / 110, park: 1 / 75, cemetery: 1 / 220, grass: 1 / 2400, farm: 1 / 2600, scrub: 1 / 600 }
   for (const a of world.areas) {
+    await pause()
     const d = dens[a.t]
     if (!d) continue
     let x0 = 1e9,
@@ -333,6 +335,7 @@ export function buildProps(world: WorldData, hf: Heightfield, graph: NavGraph, r
     }
   }
   for (const r of world.roads) {
+    await pause()
     if (r.c < 2 || r.c > 4 || r.u) continue
     const step = r.c === 4 ? 21 : 15
     let carry = rnd() * step
@@ -378,10 +381,14 @@ export function buildProps(world: WorldData, hf: Heightfield, graph: NavGraph, r
       transformed.z += sway * 0.6 * position.y * 0.5;`,
     )
   }
+  await pause()
   group.add(chunked(trunks, new THREE.CylinderGeometry(0.16, 0.26, 2, 6).translate(0, 1, 0), trunkMat, false))
   // trunk geometry is 2 tall -> sy = h*0.5 gives height h
+  await pause()
   group.add(chunked(round, crownRound, leaf))
+  await pause()
   group.add(chunked(pine, crownPine, leafPine))
+  await pause()
   group.add(chunked(popl, crownPopl, leaf))
 
   // ---------- street lamps + glow ----------
@@ -390,6 +397,7 @@ export function buildProps(world: WorldData, hf: Heightfield, graph: NavGraph, r
     glows: Inst[] = []
   const lamps: number[] = []
   for (const r of world.roads) {
+    await pause()
     if (r.c > 4 || r.u || (r.c === 4 && !r.n)) continue
     const step = r.c <= 1 ? 20 : r.c <= 3 ? 24 : 32
     let side = 1
@@ -425,6 +433,7 @@ export function buildProps(world: WorldData, hf: Heightfield, graph: NavGraph, r
     }
   }
   const poleMat = new THREE.MeshStandardMaterial({ color: '#4a4e55', roughness: 0.6, metalness: 0.5 })
+  await pause()
   group.add(chunked(poles, new THREE.CylinderGeometry(0.07, 0.12, 1, 6).translate(0, 0.5, 0), poleMat, false))
   const headGeo = new THREE.BoxGeometry(0.5, 0.18, 1.5).translate(0, 0.05, 0.6)
   const headMat = new THREE.MeshStandardMaterial({ color: '#cccccc', roughness: 0.5 })
@@ -434,6 +443,7 @@ export function buildProps(world: WorldData, hf: Heightfield, graph: NavGraph, r
       .replace('#include <common>', '#include <common>\nuniform float uNight;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = vec3(1.0, 0.8, 0.5) * uNight * 6.0;')
   }
+  await pause()
   group.add(chunked(heads, headGeo, headMat, false))
   const [gc, gx] = makeCanvas(128, 128)
   // the pattern a street lamp really throws: two wide wings from the ribbed glass, a darker foot below it, uneven rings
@@ -463,6 +473,7 @@ export function buildProps(world: WorldData, hf: Heightfield, graph: NavGraph, r
   const platePoles: Inst[] = []
   const seen = new Map<string, { x: number; z: number }[]>()
   for (const r of world.roads) {
+    await pause()
     if (!r.n || r.c > 4 || r.u) continue
     for (let i = 0; i + 3 < r.p.length; i += 2) {
       const x0 = r.p[i],
@@ -489,6 +500,7 @@ export function buildProps(world: WorldData, hf: Heightfield, graph: NavGraph, r
       plates.push({ mesh: null, x, y: y + 3.1, z, ry: Math.atan2(tx, tz), n: r.n })
     }
   }
+  await pause()
   group.add(chunked(platePoles, new THREE.CylinderGeometry(0.05, 0.05, 1, 5).translate(0, 0.5, 0), poleMat, false))
 
   // ---------- traffic signals ----------
@@ -564,6 +576,7 @@ export function buildProps(world: WorldData, hf: Heightfield, graph: NavGraph, r
   }
 
   for (const poi of world.pois) {
+    await pause()
     if (skipPois?.has(poi)) continue
     const br = brandFor(poi.n, poi.k)
     if ((poi.k === 'fuel' || br.fuel) && addFuel(poi)) continue
@@ -696,6 +709,7 @@ export function buildProps(world: WorldData, hf: Heightfield, graph: NavGraph, r
   const labelled = new Set<string>()
   const labels: { s: THREE.Sprite; x: number; z: number }[] = []
   for (const p of world.pois) {
+    await pause()
     if (!notable.has(p.k) && !/üniversite|kale|hastane|stadyum|müze|kule|meydan|anıt|avm/i.test(p.n)) continue
     if (labelled.has(p.n)) continue
     labelled.add(p.n)

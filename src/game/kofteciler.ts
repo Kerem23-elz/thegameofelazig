@@ -1,3 +1,4 @@
+import { rest as pause } from './util'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import * as THREE from 'three'
 import { mulberry, type Heightfield, type WorldData } from './data'
@@ -220,7 +221,7 @@ function signTexture(n: string, bg: string, fg: string) {
   return tex(cv)
 }
 
-export function buildKofteciler(data: WorldData, hf: Heightfield) {
+export async function buildKofteciler(data: WorldData, hf: Heightfield) {
   const group = new THREE.Group()
   group.name = 'st:kofteciler'
   const shops: Shop[] = [],
@@ -274,7 +275,9 @@ export function buildKofteciler(data: WorldData, hf: Heightfield) {
     }
     return m
   }
-  all.forEach((l, i) => {
+  for (let i = 0; i < all.length; i++) {
+    const l = all[i]
+    await pause()
     const [n, bg, fg] = NAMES[i % NAMES.length]
     const rnd = mulberry(900 + i)
     const c = new Collector()
@@ -369,7 +372,7 @@ export function buildKofteciler(data: WorldData, hf: Heightfield) {
       greet: ['Köfteciler Sokağı’na hoş geldin gakgoş! Közde yeni pişti.', 'Salçalı mı olsun, porsiyon mu?', 'Otur hele, ayranın benden!'],
     })
     fronts.push({ x: l.x, z: l.z })
-  })
+  }
 
   // ---- the arch over the mouth of the lane and strings of lamps along it ----
   const r = lane(data)

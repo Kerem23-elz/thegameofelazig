@@ -1,3 +1,4 @@
+import { due, rest } from './util'
 import { mulberry, pointInPoly, type BuildingData, type Heightfield, type PoiData, type WorldData } from './data'
 import { BuildingIndex, type RoadIndex } from './roadnet'
 
@@ -27,7 +28,7 @@ const LOCAL: [string, string][] = [
   ['Tarihi Çarşı Lokantası', 'restaurant'],
 ]
 
-export function fillLots(data: WorldData, hf: Heightfield, roadIndex: RoadIndex, cap = 8500, avoid: { x: number; z: number; r: number }[] = []): { buildings: BuildingData[]; shops: PoiData[] } {
+export async function fillLots(data: WorldData, hf: Heightfield, roadIndex: RoadIndex, cap = 8500, avoid: { x: number; z: number; r: number }[] = []): Promise<{ buildings: BuildingData[]; shops: PoiData[] }> {
   const existing = new BuildingIndex(data.buildings)
   const rnd = mulberry(777)
   // coarse density grid of the real buildings, so we only densify already urban land
@@ -182,7 +183,10 @@ export function fillLots(data: WorldData, hf: Heightfield, roadIndex: RoadIndex,
       }
     }
   }
-  for (const r of roads) line(r)
+  for (const r of roads) {
+    line(r)
+    if (due()) await rest()
+  }
 
   // neighbourhoods at the edge of the city that OpenStreetMap shows as streets without houses
   const streets = data.roads.filter((r) => r.c >= 2 && r.c <= 5 && !r.b && !r.u && r.p.length >= 4)
@@ -192,6 +196,7 @@ export function fillLots(data: WorldData, hf: Heightfield, roadIndex: RoadIndex,
     const near = (x: number, z: number) => Math.hypot(x - p.x, z - p.z)
     const row: Row = { cap: out.length + 110, step: 19, w: [12, 5], d: [10.5, 4], gap: 5, ok: (x, z) => near(x, z) < 620, levels: () => (rnd() < 0.35 ? 2 + Math.floor(rnd() * 2) : 3 + Math.floor(rnd() * 3)) }
     for (const r of streets) if (reach(r, p.x, p.z, 700)) line(r, row)
+    await rest()
   }
   // district towns: blocks of flats round the square, then houses with gardens
   for (const d of data.districts ?? []) {
@@ -209,7 +214,10 @@ export function fillLots(data: WorldData, hf: Heightfield, roadIndex: RoadIndex,
         return k < 260 ? 3 + Math.floor(rnd() * 3) : k < 560 ? 2 + Math.floor(rnd() * 2) : 1 + Math.floor(rnd() * 2)
       },
     }
-    for (const r of inTown) line(r, row)
+    for (const r of inTown) {
+      line(r, row)
+      if (due()) await rest()
+    }
   }
   return { buildings: out, shops }
 }
