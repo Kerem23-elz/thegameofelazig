@@ -1,3 +1,4 @@
+import { rest } from './util'
 import * as THREE from 'three'
 import { Batcher, type Slot } from '../graphics/batcher'
 import type { Occluder } from './occluder'
@@ -146,12 +147,20 @@ export class WorldStreamer {
       const show = () => void (m.visible = true)
       void this.compile(m).then(show, show)
     }
-    root.updateMatrixWorld(true)
-    for (const g of root.children) {
+    this.root = root
+  }
+  private root: THREE.Object3D
+  /** sorts everything that is always there into pieces that can be switched off */
+  async sort() {
+    this.root.updateMatrixWorld(true)
+    for (const g of [...this.root.children]) {
       const cap = CAPS[g.name]
       if (!cap) continue
-      this.pool = g.name === 'st:parks' || g.name === 'st:plazas' ? g : null
-      for (const c of [...g.children]) this.add(c, cap, 0)
+      for (const c of [...g.children]) {
+        this.pool = g.name === 'st:parks' || g.name === 'st:plazas' ? g : null
+        this.add(c, cap, 0)
+        await rest()
+      }
     }
     this.stats.total = this.units.length
   }
@@ -332,9 +341,9 @@ export class WorldStreamer {
     this.survey(x, z)
     this.want = this.want.filter((p) => Math.hypot(p.x - x, p.z - z) - p.r < r)
     const n = this.want.length || 1
-    while (this.work(60)) {
+    while (this.work(24)) {
       report(1 - this.want.length / n)
-      await new Promise((f) => setTimeout(f))
+      await rest()
     }
   }
 

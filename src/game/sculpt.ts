@@ -27,6 +27,14 @@ export const cone = (x: number, y: number, z: number, a: number[], b: number[], 
 }
 
 export function sculpt(f: Sdf, lo: number[], hi: number[], cell: number, tint?: Tint): THREE.BufferGeometry {
+  const work = carve(f, lo, hi, cell, tint)
+  for (;;) {
+    const r = work.next()
+    if (r.done) return r.value
+  }
+}
+/** the same in small steps, for a loading in which the page has to keep moving */
+export function* carve(f: Sdf, lo: number[], hi: number[], cell: number, tint?: Tint): Generator<undefined, THREE.BufferGeometry> {
   const nx = Math.ceil((hi[0] - lo[0]) / cell) + 1,
     ny = Math.ceil((hi[1] - lo[1]) / cell) + 1,
     nz = Math.ceil((hi[2] - lo[2]) / cell) + 1
@@ -35,7 +43,8 @@ export function sculpt(f: Sdf, lo: number[], hi: number[], cell: number, tint?: 
   // coarse blocks far from the surface are filled with one sample
   const B = 4
   for (let k0 = 0; k0 < nz; k0 += B)
-    for (let j0 = 0; j0 < ny; j0 += B)
+    for (let j0 = 0; j0 < ny; j0 += B) {
+      yield
       for (let i0 = 0; i0 < nx; i0 += B) {
         const d = f(lo[0] + (i0 + B / 2) * cell, lo[1] + (j0 + B / 2) * cell, lo[2] + (k0 + B / 2) * cell)
         const far = Math.abs(d) > cell * B * 1.5
@@ -43,6 +52,7 @@ export function sculpt(f: Sdf, lo: number[], hi: number[], cell: number, tint?: 
           for (let j = j0; j < Math.min(ny, j0 + B); j++)
             for (let i = i0; i < Math.min(nx, i0 + B); i++) val[at(i, j, k)] = far ? d : f(lo[0] + i * cell, lo[1] + j * cell, lo[2] + k * cell)
       }
+    }
   const vid = new Int32Array(nx * ny * nz).fill(-1)
   const pos: number[] = []
   const idx: number[] = []
@@ -88,6 +98,7 @@ export function sculpt(f: Sdf, lo: number[], hi: number[], cell: number, tint?: 
     col: number[] = []
   const h = cell * 0.5
   for (let v = 0; v < pos.length; v += 3) {
+    if (v % 600 === 0) yield
     const x = pos[v],
       y = pos[v + 1],
       z = pos[v + 2]

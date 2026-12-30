@@ -1,3 +1,4 @@
+import { rest as pause } from './util'
 import * as THREE from 'three'
 import type { Heightfield, WorldData } from './data'
 import type { BuildingIndex, RoadIndex } from './roadnet'
@@ -52,10 +53,11 @@ function stopSign(name: string): THREE.MeshBasicMaterial {
 }
 
 /** every OSM platform that is a bus stop gets a shelter, a pole sign and a bench at the kerb */
-export function buildBusStops(data: WorldData, hf: Heightfield, roads: RoadIndex, bIndex: BuildingIndex): { group: THREE.Group; stops: BusStop[]; update(night: number): void } {
+export async function buildBusStops(data: WorldData, hf: Heightfield, roads: RoadIndex, bIndex: BuildingIndex): Promise<{ group: THREE.Group; stops: BusStop[]; update(night: number): void }> {
   const group = new THREE.Group()
   const stops: BusStop[] = []
   for (const p of data.pois) {
+    await pause()
     if (p.k !== 'platform' && p.k !== 'bus_station') continue
     if (/demiryolu|^gar\b|gar alt/i.test(p.n)) continue
     if (stops.some((s) => Math.hypot(s.x - p.x, s.z - p.z) < 22)) continue
@@ -91,6 +93,7 @@ export function buildBusStops(data: WorldData, hf: Heightfield, roads: RoadIndex
   const lights: THREE.Mesh[] = []
   void lights
   for (const s of stops) {
+    await pause()
     const c1 = new Collector()
     // shelter (local +z faces the road)
     const m = c1.place(0, 0, 0)

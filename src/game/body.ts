@@ -1,6 +1,7 @@
+import { rest as pause } from './util'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { cone, ell, sculpt, smax, smin, type Sdf, type Tint } from './sculpt'
+import { carve, cone, ell, sculpt, smax, smin, type Sdf, type Tint } from './sculpt'
 
 /** Sculpted human body parts. Same joints as before: every part has its origin at the joint it hangs from. */
 
@@ -450,6 +451,21 @@ export function bodyPart(n: SculptName, hi: boolean): THREE.BufferGeometry {
     cache.set(k, g)
   }
   return g
+}
+/** carves parts ahead of time without holding up the page */
+export async function prepareBody(names: SculptName[], hi: boolean) {
+  for (const n of names) {
+    const k = n + (hi ? '#' : '')
+    if (cache.has(k) || n === 'face') continue
+    const [f, lo, up, ch, cl, t] = DEF[n]
+    const work = carve(f, lo, up, hi ? ch : cl, t)
+    let r = work.next()
+    while (!r.done) {
+      await pause()
+      r = work.next()
+    }
+    cache.set(k, r.value)
+  }
 }
 /** the raw shapes, for scripts/people: the skinned bodies are sculpted from them ahead of time */
 export const RAW = { torso, torsoF, jacket, yelek, kusak, coat, pelvis, upArm, sleeve, bareArm, foreArm, cuff, handOf, thigh, shin, shoe, scarf, kasket, cap, topTint, jacketTint, yelekTint, kusakTint, coatTint, clothTint, kasketTint, shoeTint }

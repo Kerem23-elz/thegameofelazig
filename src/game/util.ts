@@ -39,11 +39,12 @@ export function fbm2(x: number, y: number, oct = 4) {
   return s
 }
 
-export function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+/** `read`: kept in main memory, for pictures whose pixels are read again */
+export function makeCanvas(w: number, h: number, read = false): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas')
   c.width = w
   c.height = h
-  return [c, c.getContext('2d')!]
+  return [c, c.getContext('2d', read ? { willReadFrequently: true } : undefined)!]
 }
 
 export function noiseTexture(size = 256, seed = 1): THREE.CanvasTexture {
@@ -87,3 +88,21 @@ export function noiseTexture(size = 256, seed = 1): THREE.CanvasTexture {
 }
 
 export const tick = () => new Promise<void>((r) => setTimeout(r, 0))
+
+const door = typeof MessageChannel === 'undefined' ? null : new MessageChannel()
+const waiting: (() => void)[] = []
+if (door) door.port1.onmessage = () => waiting.shift()?.()
+let rested = 0
+/** true when the work on this thread has gone on long enough for the page to feel stuck */
+export const due = () => performance.now() - rested > 24
+/** a pause in the long loading in which the page draws and answers; costs nothing while no pause is due */
+export async function rest() {
+  if (!due()) return
+  // unlike a timer this is not slowed down to once a second in a tab that lies in the background
+  await new Promise<void>((r) => {
+    if (!door) return void setTimeout(r)
+    waiting.push(r)
+    door.port2.postMessage(0)
+  })
+  rested = performance.now()
+}

@@ -36,7 +36,9 @@ import { buildShops, type Shop, type NpcDef } from './shops'
 import { blocksOnLandmarks, buildLandmarkModels, levelGround, replacedBuildings, resolveLandmarks } from './landmarkmodels'
 import type * as THREE_T from 'three'
 import { buildProps, type FuelStop, type Landmark, type PropsResult } from './props'
-import { tick } from './util'
+import { surface } from '../graphics/surfaces'
+import { prepareBody } from './body'
+import { rest, tick } from './util'
 
 export class World {
   group = new THREE.Group()
@@ -75,7 +77,7 @@ export class World {
   shopNpcs: NpcDef[] = []
   shopUpdate: (night: number, x: number, z: number) => void = () => undefined
 
-  kofteUpdate: ReturnType<typeof buildKofteciler>['update'] = () => undefined
+  kofteUpdate: Awaited<ReturnType<typeof buildKofteciler>>['update'] = () => undefined
 
   constructor(public data: WorldData) {}
 
@@ -98,22 +100,29 @@ export class World {
     data.pois.push({ n: 'Keban Barajı', k: 'attraction', x: -9540, z: -3800 })
     applyCorrections(data)
     await step(0.12, 'Yol ağı kuruluyor · ' + data.roads.length.toLocaleString('tr-TR') + ' gerçek yol')
+    await rest()
     w.graph = new NavGraph(data.roads)
+    await rest()
     w.roadIndex = new RoadIndex(data.roads)
+    await rest()
     w.graph.setJunctions(findJunctions(w.graph, w.roadIndex))
 
     await step(0.2, 'Bina izleri indeksleniyor · ' + data.buildings.length.toLocaleString('tr-TR') + ' bina')
-    const extra = fillLots(data, w.hf, w.roadIndex, 8500, EXTRA_LANDMARKS.filter((e) => e.w).map((e) => ({ x: e.x, z: e.z, r: e.a === 'nature' ? 68 : Math.max(e.w!, e.l ?? 0) / 2 + 12 })))
+    const extra = await fillLots(data, w.hf, w.roadIndex, 8500, EXTRA_LANDMARKS.filter((e) => e.w).map((e) => ({ x: e.x, z: e.z, r: e.a === 'nature' ? 68 : Math.max(e.w!, e.l ?? 0) / 2 + 12 })))
     // none of them may stand in a landmark (the stadium, a mosque, a school…)
     const real = data.buildings.length
     data.buildings = data.buildings.concat(extra.buildings)
+    await rest()
     const onSite = blocksOnLandmarks(resolveLandmarks(data, new BuildingIndex(data.buildings), w.roadIndex), data.buildings, real)
     const gone = [...onSite].map((i) => data.buildings[i].p)
     data.buildings = data.buildings.filter((_, i) => !onSite.has(i))
     data.pois = data.pois.concat(extra.shops.filter((s) => !gone.some((p) => pointInPoly(p, s.x, s.z))))
+    await rest()
     const gp = planGarages(data, w.hf, w.roadIndex, data.buildings)
     data.buildings = data.buildings.concat(gp.footprints)
+    await rest()
     w.bIndex = new BuildingIndex(data.buildings)
+    await rest()
     const lmTargets = resolveLandmarks(data, w.bIndex, w.roadIndex)
     levelGround(lmTargets, w.hf)
     const mosquePoly = new Set<number>()
@@ -125,15 +134,19 @@ export class World {
     }
 
     await step(0.3, 'Arazi kaplanıyor · Harput yamaçları')
-    const terrainG = buildTerrain(data, w.hf)
+    const terrainG = await buildTerrain(data, w.hf)
     terrainG.name = 'st:terrain'
     w.group.add(terrainG)
+    await rest()
     w.lake = buildLake(w.hf)
     w.group.add(w.lake)
+    await rest()
     w.group.add(buildRivers(w.hf.rivers, w.hf))
+    await rest()
     const dam = buildKeban(w.hf, keban)
     dam.group.name = 'st:keban'
     w.group.add(dam.group)
+    await rest()
     const wel = buildWelcome(data, w.hf, w.roadIndex)
     wel.name = 'st:welcome'
     w.group.add(wel)
@@ -144,11 +157,13 @@ export class World {
     w.group.add(roadsG)
 
     await step(0.62, 'Binalar yükseliyor · cepheler, pencereler')
+    await rest()
     const sh = buildShops(data, w.hf, w.roadIndex, w.bIndex)
     sh.group.name = 'st:shops'
     w.group.add(sh.group)
     w.shops = sh.shops
     w.shopNpcs = sh.npcs
+    await rest()
     const ga = buildGarages(gp.plans, w.hf)
     w.group.add(ga.group)
     w.shops = w.shops.concat(ga.shops)
@@ -171,58 +186,72 @@ export class World {
       const i = p.k === 'mall' ? mallBuilding(data, p) : -1
       if (i >= 0) data.buildings[i].t = 5
     }
+    await rest()
     const b = buildBuildings(data.buildings, w.hf, mosquePoly, skipB)
     b.group.name = 'st:buildings'
     w.group.add(b.group)
     w.mosques = b.mosques
     w.heights = b.heights
+    await rest()
     w.balconies = new Balconies(b.apts, w.bIndex)
+    await rest()
     w.occluder = new Occluder(data.buildings, skipB, b.heights, b.baseY)
+    await rest()
     w.group.add(buildGraffiti(w.bIndex, w.roadIndex, w.hf, data.buildings, skipB))
     w.group.add(w.balconies.group)
+    await rest()
     w.street = new StreetShops(b.shopWalls, w.hf, w.bIndex)
     w.group.add(w.street.group)
+    await rest()
     w.facades = new MapillaryFacades(data, skipB, data.buildings, b.heights, w.hf, w.roadIndex, w.bIndex, w.balconies)
     w.group.add(w.facades.group)
 
     await step(0.78, 'Camiler ve minareler dikiliyor · ' + b.mosques.length)
     w.group.add(buildMosques(b.mosques))
 
+    await rest()
     const pk = buildParks(data, w.hf, w.roadIndex, w.bIndex)
     pk.group.name = 'st:parks'
     w.group.add(pk.group)
     w.parkUpdate = pk.update
 
     await step(0.86, 'Ağaçlar, sokak lambaları, tabelalar yerleştiriliyor')
-    w.props = buildProps(data, w.hf, w.graph, w.roadIndex, w.bIndex, b.heights, b.baseY, pk.blocked, sh.handled)
+    await rest()
+    w.props = await buildProps(data, w.hf, w.graph, w.roadIndex, w.bIndex, b.heights, b.baseY, pk.blocked, sh.handled)
     w.props.group.name = 'st:props'
     w.group.add(w.props.group)
     w.fuelStops = [...w.props.fuelStops, ...sh.fuelStops]
     w.landmarks = w.props.landmarks
 
-    const bs = buildBusStops(data, w.hf, w.roadIndex, w.bIndex)
+    await rest()
+    const bs = await buildBusStops(data, w.hf, w.roadIndex, w.bIndex)
     bs.group.name = 'st:busstops'
     w.group.add(bs.group)
     w.busStops = bs.stops
     w.busUpdate = bs.update
 
-    w.kerbCars = new KerbCars(data.roads, w.hf, w.graph, w.roadIndex, w.bIndex)
+    await rest()
+    w.kerbCars = await KerbCars.build(data.roads, w.hf, w.graph, w.roadIndex, w.bIndex)
     w.group.add(w.kerbCars.group)
 
+    await rest()
     const gs = buildGunShops(w.hf, w.roadIndex, w.bIndex)
     w.group.add(gs.group)
     w.shops.push(...gs.shops)
 
+    await rest()
     const pz = buildPlazas(data, w.hf, w.roadIndex, w.bIndex)
     pz.group.name = 'st:plazas'
     w.group.add(pz.group)
     w.plazas = pz.plazas
     w.plazaUpdate = pz.update
-    const vd = buildVendors(w.plazas, w.hf, w.roadIndex, w.bIndex)
+    await rest()
+    const vd = await buildVendors(w.plazas, w.hf, w.roadIndex, w.bIndex)
     w.group.add(vd.group)
     w.shops.push(...vd.shops)
     w.shopNpcs.push(...vd.npcs)
-    const kf = buildKofteciler(data, w.hf)
+    await rest()
+    const kf = await buildKofteciler(data, w.hf)
     w.group.add(kf.group)
     w.shops.push(...kf.shops)
     w.shopNpcs.push(...kf.npcs)
@@ -233,7 +262,11 @@ export class World {
     w.kofteUpdate = kf.update
     w.solids = vd.solids.concat(dam.solids, kf.solids)
 
-    const lmm = buildLandmarkModels(lmTargets, w.hf)
+    for (const k of ['plaster', 'wood', 'paving', 'tile'] as const) {
+      surface(k, '#ffffff')
+      await rest()
+    }
+    const lmm = await buildLandmarkModels(lmTargets, w.hf)
     lmm.group.name = 'st:landmarks'
     w.group.add(lmm.group)
     w.lmUpdate = lmm.update
@@ -253,11 +286,13 @@ export class World {
       }
     }
 
+    await rest()
     const lm = buildLandmarks(data, w.hf, w.roadIndex)
     lm.mallDoors.forEach((d, i) => {
       w.shops.push({ id: 200000 + i, n: d.n, kind: 'mall', x: d.x, z: d.z, poly: d.poly, fuel: false, npc: { x: d.x, z: d.z, yaw: 0, name: 'Güvenlik', role: 'Güvenlik görevlisi', shopId: 200000 + i, shirt: '#1b3a6b', coat: false, female: false, scarf: false, skin: 0, hair: 0 } })
     })
-    const cs = buildClubStores([...lm.stores, { n: 'Elazığspor Store · Stadyum', x: -2396, z: 456.6, nx: 0, nz: 1, w: 24, h: 3.95, y: w.hf.at(-2414, 382) }], w.hf)
+    await rest()
+    const cs = await buildClubStores([...lm.stores, { n: 'Elazığspor Store · Stadyum', x: -2396, z: 456.6, nx: 0, nz: 1, w: 24, h: 3.95, y: w.hf.at(-2414, 382) }], w.hf)
     cs.group.name = 'st:clubstores'
     w.group.add(cs.group)
     w.shops.push(...cs.shops)
@@ -267,6 +302,7 @@ export class World {
     w.group.add(lm.group)
     w.flags = lm.flags
 
+    await rest()
     const bb = buildBillboards(
       data,
       w.hf,
@@ -288,6 +324,7 @@ export class World {
 
     // shops with a modelled front keep their piece of wall to themselves
     for (const s of w.shops) if (!s.poly) w.street.block(s.x, s.z, 7)
+    await rest()
     w.doors = new HouseDoors(b.apts, w.hf, w.roadIndex, w.bIndex, [...w.shops, ...(w.home ? [{ x: w.home.doorX, z: w.home.doorZ }] : [])])
     w.doors.onDoor = (x, z) => w.street.block(x, z, 4.6)
     w.group.add(w.doors.group)
@@ -312,6 +349,7 @@ export class World {
           if (l) l.push(d)
           else dg.set(k, [d])
         }
+    await rest()
     w.grass = new Grass(terrainG.userData.ground as GroundInfo, (x, z) => {
       const r = w.roadIndex.nearest(x, z, 14)
       if (r && r.d < r.hw + 0.62) return true
@@ -321,6 +359,8 @@ export class World {
     })
     w.group.add(w.grass.group)
 
+    // the limbs people are made of
+    await prepareBody(['fist', 'foreArm', 'upArm', 'shin', 'shoe'], true)
     await step(0.98, 'Son rötuşlar')
     return w
   }
