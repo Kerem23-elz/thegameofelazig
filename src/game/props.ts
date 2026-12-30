@@ -226,8 +226,18 @@ export function crownGeometry(kind: 'round' | 'pine' | 'popl', lite: boolean): T
   return b.build()
 }
 
+const leafMats: THREE.MeshStandardMaterial[] = []
+/** alpha to coverage: edges of leaves are smoothed by the samples of the picture buffer, which has to have some */
+export function smoothLeaves(on: boolean) {
+  for (const m of leafMats)
+    if (m.alphaToCoverage !== on) {
+      m.alphaToCoverage = on
+      m.needsUpdate = true
+    }
+}
 function leafMaterial(map: THREE.Texture): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ map, roughness: 0.85, vertexColors: true, side: THREE.DoubleSide, alphaTest: 0.42 })
+  leafMats.push(m)
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = shared.uTime
     sh.vertexShader = sh.vertexShader
@@ -245,8 +255,21 @@ function leafMaterial(map: THREE.Texture): THREE.MeshStandardMaterial {
       )
     // cards are double sided but the baked crown normals are right from both sides: do not flip them
     sh.uniforms.uNight = shared.uNight
+    sh.uniforms.uLfSunD = shared.uSunDir
+    sh.uniforms.uLfSunC = shared.uSunCol
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uNight;')
+      .replace('#include <common>', '#include <common>\nuniform float uNight; uniform vec3 uLfSunD, uLfSunC;')
+      // a leaf is thin: with the sun behind it the light comes through, yellower than it went in
+      .replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+        { float lfB = max(dot(-normalize(vViewPosition), (viewMatrix * vec4(uLfSunD, 0.0)).xyz), 0.0);
+          float lfS = 0.6;
+        #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS == 3
+          lfS = 0.3 + 0.7 * csmLit;
+        #endif
+          reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.25, 1.2, 0.45) * uLfSunC * (0.05 + 0.35 * lfB * lfB * lfB) * lfS; }`,
+      )
       .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'))
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uNight * vec3(0.16, 0.22, 0.34);')
   }
@@ -413,12 +436,20 @@ export function buildProps(world: WorldData, hf: Heightfield, graph: NavGraph, r
   }
   group.add(chunked(heads, headGeo, headMat, false))
   const [gc, gx] = makeCanvas(128, 128)
-  const grad = gx.createRadialGradient(64, 64, 2, 64, 64, 64)
-  grad.addColorStop(0, 'rgba(255,214,150,0.9)')
-  grad.addColorStop(0.35, 'rgba(255,190,110,0.35)')
-  grad.addColorStop(1, 'rgba(255,170,90,0)')
-  gx.fillStyle = grad
-  gx.fillRect(0, 0, 128, 128)
+  // the pattern a street lamp really throws: two wide wings from the ribbed glass, a darker foot below it, uneven rings
+  const cookie = gx.createImageData(128, 128)
+  for (let j = 0; j < 128; j++)
+    for (let i = 0; i < 128; i++) {
+      const u = i / 63.5 - 1,
+        v = j / 63.5 - 1,
+        r = Math.hypot(u, v),
+        a = Math.atan2(v, u)
+      const wing = Math.exp(-(((Math.abs(u) - 0.3) / 0.34) ** 2) - (v / 0.42) ** 2)
+      const rings = 1 + 0.1 * Math.sin(r * 34) + 0.07 * Math.sin(a * 18 + r * 5)
+      const l = (0.62 * Math.exp(-r * r * 5) + 0.55 * wing) * rings * Math.max(0, 1 - r) ** 0.6
+      cookie.data.set([255, 196 + 20 * (1 - r), 120 + 34 * (1 - r), 255 * Math.min(0.92, l)], (j * 128 + i) * 4)
+    }
+  gx.putImageData(cookie, 0, 0)
   const glowTex = new THREE.CanvasTexture(gc)
   const glowMat = new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })
   const glowGroup = chunked(glows, new THREE.PlaneGeometry(15, 15).rotateX(-Math.PI / 2), glowMat, false)

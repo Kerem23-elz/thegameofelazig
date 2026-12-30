@@ -9,6 +9,8 @@ import { animateFlags } from './landmarks'
 import { SkySystem } from './sky'
 import { Particles } from './effects'
 import { PostFX } from '../graphics/postProcessing'
+import { ReflectionProbe } from '../graphics/reflectionProbe'
+import { smoothLeaves } from './props'
 import { Graphics, isTouch, pixelRatioFor, screenRatio } from '../graphics'
 import { WorldVisualOverhaul } from './overhaul'
 import { WorldStreamer } from './streaming'
@@ -109,6 +111,7 @@ export interface Settings {
   motionFx: boolean
   /** soft background in normal play as well, not only in the cinematic cameras */
   dof: boolean
+  grain: boolean
   radioStart: number
   touchSize: number
   steerMode: 'stick' | 'wheel' | 'tilt' | 'buttons'
@@ -187,7 +190,7 @@ export class Game {
     match: null,
     sleeping: false, job: null, picking: false,
   }
-  settings: Settings = { quality: 'medium', traffic: 45, volume: 0.7, fov: 62, units: 'kmh', showFps: false, showHints: true, motionFx: true, dof: false, radioStart: 0, touchSize: 1, steerMode: 'stick', sens: 1, tiltInvert: false, autoPerf: true }
+  settings: Settings = { quality: 'medium', traffic: 45, volume: 0.7, fov: 62, units: 'kmh', showFps: false, showHints: true, motionFx: true, dof: false, grain: true, radioStart: 0, touchSize: 1, steerMode: 'stick', sens: 1, tiltInvert: false, autoPerf: true }
   private listeners = new Set<() => void>()
   renderer: THREE.WebGLRenderer
   scene = skipHiddenMatrices(new THREE.Scene())
@@ -197,6 +200,7 @@ export class Game {
   post!: PostFX
   overhaul?: WorldVisualOverhaul
   graphics?: Graphics
+  probe?: ReflectionProbe
   streamer?: WorldStreamer
   audio = new GameAudio()
   player!: Vehicle
@@ -475,6 +479,7 @@ export class Game {
     report(0.92, 'Gökyüzü, hava durumu ve ışıklar')
     this.scene.add(w.group)
     this.streamer = new WorldStreamer(w.group)
+    this.streamer.occluder = w.occluder
     this.streamer.setQuality(this.settings.quality, this.reach())
     ;(window as unknown as { __stream?: WorldStreamer }).__stream = this.streamer
     this.lamps = new LightPool(this.scene)
@@ -596,6 +601,7 @@ export class Game {
     this.onResize()
     this.applyQuality()
     this.overhaul = new WorldVisualOverhaul({ scene: this.scene, camera: this.camera, renderer: this.renderer, post: this.post, sky: this.sky, worldRoot: this.world.group, hf: this.world.hf, lamps: this.world.props.lamps, player: () => this.player, vehicles: () => [this.player, ...this.traffic.all().map((a) => a.v)], quality: () => this.settings.quality, active: () => !this.inShop && !this.inHome })
+    this.probe = new ReflectionProbe(this.renderer, this.scene, w.group)
     this.graphics = new Graphics({ scene: this.scene, renderer: this.renderer, camera: this.camera, sky: this.sky, post: this.post, overhaul: this.overhaul, streamer: this.streamer })
     const ov = this.overhaul
     this.streamer.onBuilt = (g) => ov.adoptIn(g)
@@ -832,6 +838,7 @@ export class Game {
     const touch = isTouch()
     this.sky.shadows.setQuality(q, touch)
     this.post.setSamples(this.samples())
+    smoothLeaves(q !== 'low' && this.samples() > 1)
     this.overhaul?.applyQuality()
     this.streamer?.setQuality(q, this.reach())
     this.post.bloom.enabled = q !== 'low'
@@ -2566,6 +2573,7 @@ export class Game {
     g.uDamage.value = clamp(1 - v.hp / 40, 0, 1) * (0.7 + 0.3 * Math.sin(performance.now() / 180))
     g.uFlash.value = this.sky.flash * 0.6
     shared.uIn.value = this.inShop || this.inHome ? 1 : 0
+    if (this.overhaul) this.overhaul.settings.grain = this.settings.grain ? 1 : 0
     this.graphics?.updateGraphics(dt, performance.now() / 1000, {
       paused: mode === 'pause',
       indoors: !!(this.inShop || this.inHome),
@@ -2581,9 +2589,18 @@ export class Game {
       cam.updateProjectionMatrix()
     }
     this.lamps.update(this.camera.position)
-    this.streamer?.cull(cam, this.renderer.shadowMap.needsUpdate ? this.sky.shadows.frusta() : [])
+    this.streamer?.cull(cam, this.renderer.shadowMap.needsUpdate ? this.sky.shadows.frusta() : [], !this.inShop && !this.inHome, this.traffic.cars.filter((a) => !a.v.model.headLights.length).map((a) => a.v.group))
     this.post.render(dt)
     this.streamer?.uncull()
+    const q = this.settings.quality
+    this.probe?.update(
+      dt,
+      this.onFoot ? this.tmp.set(this.peds.hero.x, this.peds.hero.y, this.peds.hero.z) : v.group.position,
+      this.sky.hour,
+      (q === 'high' || q === 'ultra') && this.strained < 1 && !isTouch() && !this.inShop && !this.inHome,
+      (c) => this.streamer?.cull(c, []),
+      () => this.streamer?.uncull(),
+    )
     if (cam.fov !== baseFov) {
       cam.fov = baseFov
       cam.updateProjectionMatrix()
@@ -3628,6 +3645,7 @@ export class Game {
     window.removeEventListener('pointerup', this.onPointerUp)
     window.removeEventListener('wheel', this.onWheel)
     document.removeEventListener('pointerlockchange', this.onLock)
+    this.probe?.dispose()
     this.renderer.dispose()
   }
 }

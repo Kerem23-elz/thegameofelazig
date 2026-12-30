@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { Batcher, type Slot } from '../graphics/batcher'
+import type { Occluder } from './occluder'
 
 /**
  * Distance streaming for the static world. Every terrain tile, road chunk, building chunk, park and prop chunk is a
@@ -279,6 +280,15 @@ export class WorldStreamer {
     return all
   }
   private balls = new Map<THREE.Object3D, THREE.Sphere>()
+  private boxes = new WeakMap<THREE.Object3D, THREE.Box3>()
+  private boxOf(o: THREE.Object3D) {
+    let b = this.boxes.get(o)
+    if (!b) this.boxes.set(o, (b = new THREE.Box3().setFromObject(o).expandByScalar(1.5)))
+    return b
+  }
+  private car = new THREE.Box3()
+  /** knows what stands behind houses */
+  occluder: Occluder | null = null
   private away: THREE.Object3D[] = []
   private view = new THREE.Frustum()
   private m4 = new THREE.Matrix4()
@@ -286,11 +296,24 @@ export class WorldStreamer {
    * Switches off, for one picture, every piece that neither the camera nor a shadow map drawn in it can see. three tests each
    * mesh by itself, four times over with the shadow maps; whole districts behind the player fall out here with one test.
    */
-  cull(cam: THREE.PerspectiveCamera, shadows: THREE.Frustum[]) {
+  cull(cam: THREE.PerspectiveCamera, shadows: THREE.Frustum[], hide = false, cars: THREE.Object3D[] = []) {
     cam.updateMatrixWorld()
     this.view.setFromProjectionMatrix(this.m4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), cam.coordinateSystem, cam.reversedDepth)
+    const occ = hide ? this.occluder : null
+    occ?.look(cam.position, true)
+    // a car behind a row of houses is a dozen draws nobody sees
+    if (occ)
+      for (const o of cars) {
+        if (!o.visible) continue
+        const p = o.position
+        this.car.min.set(p.x - 4, p.y - 1, p.z - 4)
+        this.car.max.set(p.x + 4, p.y + 4, p.z + 4)
+        if (!occ.hides(this.car)) continue
+        o.visible = false
+        this.away.push(o)
+      }
     for (const [o, s] of this.balls) {
-      if (!o.visible || this.view.intersectsSphere(s)) continue
+      if (!o.visible || (this.view.intersectsSphere(s) && !occ?.hides(this.boxOf(o)))) continue
       let lit = false
       for (const f of shadows) if (f.intersectsSphere(s)) lit = true
       if (lit) continue

@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { mulberry, polyArea, type Heightfield, type WorldData } from './data'
 import type { BuildingIndex, RoadIndex } from './roadnet'
 import { makeCanvas } from './util'
+import { displace, heightOf } from '../graphics/surfaces'
 import { signMaterial } from './signage'
 import { EXTRA_LANDMARKS, sigFor } from './signature'
 
@@ -402,6 +403,8 @@ export function facadeMat(kind: 'plaster' | 'stone' | 'glass' | 'rubble' | 'bric
   bt.wrapS = bt.wrapT = THREE.RepeatWrapping
   const rough = kind === 'rubble' || kind === 'rock' || kind === 'brick'
   m = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: et, emissive: new THREE.Color('#ffffff'), emissiveIntensity: 0, roughness: kind === 'glass' ? 0.25 : 0.88, metalness: kind === 'glass' ? 0.4 : 0, bumpMap: rough ? bt : null, bumpScale: rough ? 2.2 : 0 })
+  // courses of stone and brick have real depth when you stand in front of them
+  if (kind === 'rubble' || kind === 'brick') displace(m, heightOf(cv), kind === 'brick' ? 0.02 : 0.05)
   nightMats.push(m)
   matCache.set(key, m)
   return m

@@ -141,7 +141,7 @@ export function paint(color: string): THREE.MeshPhysicalMaterial {
 }
 const glassBase = carGloss(new THREE.MeshPhysicalMaterial({ color: '#0a0f14', metalness: 0.3, roughness: 0.03, clearcoat: 1, clearcoatRoughness: 0.02, transparent: true, opacity: 0.6, depthWrite: false }), 'glass')
 const tireMat = new THREE.MeshStandardMaterial({ color: '#17171a', roughness: 0.9 })
-const rimBase = carGloss(new THREE.MeshStandardMaterial({ color: '#d3d6da', metalness: 0.92, roughness: 0.2 }), 'metal')
+const rimBase = carGloss(new THREE.MeshPhysicalMaterial({ color: '#d3d6da', metalness: 0.92, roughness: 0.26, anisotropy: 0.75 }), 'rim')
 /** the inside of a two-tone alloy wheel; its face is turned bright */
 const rimDark = carGloss(new THREE.MeshStandardMaterial({ color: '#2a2d32', metalness: 0.8, roughness: 0.3 }), 'metal')
 const pianoMat = carGloss(new THREE.MeshPhysicalMaterial({ color: '#060709', roughness: 0.2, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.03 }), 'glass')
@@ -711,7 +711,7 @@ function detailSwitch(fine: THREE.Object3D[]) {
 
 function buildFull(spec: CarSpec, color?: string, withLights = false, cust?: CarLook): CarModel {
   const glassMat = cust?.tint ? (() => { const m = carGloss(new THREE.MeshPhysicalMaterial({ color: '#04070a', metalness: 0.3, roughness: 0.03, clearcoat: 1, clearcoatRoughness: 0.02, transparent: true, depthWrite: false }), 'glass'); m.opacity = cust.tint === 1 ? 0.88 : 0.97; m.color.set('#04070a'); return m })() : glassBase
-  const rimMat = cust?.rim ? carGloss(new THREE.MeshStandardMaterial({ color: cust.rim, metalness: 0.9, roughness: 0.2 }), 'metal') : rimBase
+  const rimMat = cust?.rim ? carGloss(new THREE.MeshPhysicalMaterial({ color: cust.rim, metalness: 0.9, roughness: 0.26, anisotropy: 0.75 }), 'rim') : rimBase
   let cabinMats = cabinFor(spec.id)
   if (cust && (cust.dash || cust.seat || cust.wheel)) {
     const cl = {} as typeof cabinMats
@@ -1025,7 +1025,7 @@ function buildFull(spec: CarSpec, color?: string, withLights = false, cust?: Car
   facePatch(1, -0.26, 0.26, [yP - 0.02, yP + 0.095], [yP - 0.02, yP + 0.095], classic ? 0.05 : 0.02, plateMat, 60)
 
   const R = spec.wheelR
-  const discMat = new THREE.MeshStandardMaterial({ color: '#7a7d82', metalness: 0.9, roughness: 0.4 })
+  const discMat = carGloss(new THREE.MeshPhysicalMaterial({ color: '#7a7d82', metalness: 0.9, roughness: 0.4, anisotropy: 0.9 }), 'rim')
   const zs = archZ
   // ---------- panel gaps, handles, sills, and what sets each model apart ----------
   {

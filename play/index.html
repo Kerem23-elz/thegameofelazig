@@ -13,16 +13,20 @@
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
     <meta name="theme-color" content="#05070b" />
+    <style>html { background: #05070b; color: #c5cfdc }</style>
     <title>Online Oyna · The Game Of Elazığ</title>
     <meta name="description" content="The Game Of Elazığ'ı tarayıcıda ücretsiz oyna. Gerçek Elazığ haritasında 3D araba sürme oyunu; hesap ya da kurulum gerekmez." />
   </head>
   <body>
-    <div id="root"></div>
-    <noscript>
+    <!-- shown until the game takes over, and for good where it cannot run (no WebGL 2, no JavaScript) -->
+    <div id="root"><main class="about">
       <h1>The Game Of Elazığ: online oyna</h1>
-      <p>Gerçek Elazığ haritasında geçen, tarayıcıda çalışan ücretsiz 3D açık dünya sürüş oyunu. Oynamak için JavaScript'i açman ve WebGL 2 destekleyen güncel bir tarayıcı kullanman gerekir.</p>
-      <p><a href="/">Ana sayfa</a> · <a href="/hakkinda.html">Oyun hakkında</a> · <a href="/indir.html">Telefona yükle</a></p>
-    </noscript>
+      <p>Gerçek Elazığ haritasında geçen, tarayıcıda çalışan ücretsiz 3D açık dünya sürüş oyunu. Harput Kalesi'nden Hazar Gölü'ne kadar şehirde gezebilir, taksi görevleri yapabilir, aracını modifiye edebilir ve arkadaşlarınla aynı odada oynayabilirsin.</p>
+      <p>Hesap ya da kurulum gerekmez. Oyun açılmıyorsa JavaScript'in açık olduğundan ve tarayıcının WebGL 2 desteklediğinden emin ol; Chrome, Edge, Firefox ve Safari'nin güncel sürümleri destekler.</p>
+      <h2>Kontroller</h2>
+      <p>Bilgisayarda W, A, S, D ile sürülür, boşluk el frenidir, E ile araca binilip inilir, M haritayı açar. Telefonda ekrandaki düğmeler kullanılır.</p>
+      <nav><a href="/">Ana sayfa</a> · <a href="/hakkinda.html">Oyun hakkında</a> · <a href="/galeri.html">Galeri</a> · <a href="/indir.html">Telefona yükle</a> · <a href="/privacy.html">Gizlilik</a></nav>
+    </main></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

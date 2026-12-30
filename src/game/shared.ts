@@ -12,6 +12,8 @@ export const shared = {
   uIn: { value: 0 }, // 1 while the eye is under a roof: no snow on the floors round it
   uSnow: { value: 0 }, // snow lying on the ground, 0..1
   uTime: { value: 0 },
+  uSunDir: { value: new THREE.Vector3(0, 1, 0) }, // towards the sun
+  uSunCol: { value: new THREE.Color(0, 0, 0) }, // its light as it falls on a wall that faces it; black at night
 }
 
 export const tmpV = new THREE.Vector3()

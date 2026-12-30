@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { shared } from '../game/shared'
 
 export type BodyKind = 'skin' | 'knit' | 'denim' | 'hair' | 'leather' | 'coat' | 'face' | 'eye'
 const ROUGH: Record<BodyKind, number> = { skin: 0.47, knit: 0.86, denim: 0.82, hair: 0.5, leather: 0.48, coat: 0.88, face: 0.46, eye: 0.16 }
@@ -82,6 +83,8 @@ export function bodyMaterial(kind: BodyKind, base?: THREE.MeshStandardMaterial):
   const aux = kind === 'hair' || kind === 'eye'
   m.onBeforeCompile = (sh, r) => {
     before?.call(m, sh, r)
+    sh.uniforms.uBmSunD = shared.uSunDir
+    sh.uniforms.uBmSunC = shared.uSunCol
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vBody; varying vec3 vBodyN;${aux ? '\nattribute float aAux; varying float vAux;' : ''}${kind === 'face' ? '\nattribute vec4 aMix; varying vec4 vMix;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvBody = position; vBodyN = normal;${aux ? ' vAux = aAux;' : ''}${kind === 'face' ? ' vMix = aMix;' : ''}`)
@@ -90,6 +93,7 @@ export function bodyMaterial(kind: BodyKind, base?: THREE.MeshStandardMaterial):
         '#include <common>',
         `#include <common>
 varying vec3 vBody; varying vec3 vBodyN;${aux ? ' varying float vAux;' : ''}${kind === 'face' ? ' varying vec4 vMix;' : ''}
+uniform vec3 uBmSunD, uBmSunC;
 float bmF = 0.0, bmW = 0.0, bmLip = 0.0;
 float bmH(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float bmN(vec3 x) {
@@ -126,6 +130,8 @@ if (bmF > 0.01) {
     sh.fragmentShader = sh.fragmentShader.replace(
       '#include <opaque_fragment>',
       `float bmE = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
+// the sun behind somebody lights the edge of the outline
+{ float bk = max(dot(-normalize(vViewPosition), (viewMatrix * vec4(uBmSunD, 0.0)).xyz), 0.0); outgoingLight += uBmSunC * (diffuseColor.rgb * 0.5 + 0.05) * bmE * bk * bk * 0.45; }
 ${
   kind === 'skin' || kind === 'face'
     ? 'outgoingLight += diffuseColor.rgb * vec3(0.55, 0.13, 0.07) * (reflectedLight.indirectDiffuse + reflectedLight.directDiffuse) * (0.18 + 0.5 * bmE);'

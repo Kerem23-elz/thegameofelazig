@@ -244,3 +244,45 @@ export function roadWear(): THREE.DataTexture {
   }
   return (wear = dataTex(d, S))
 }
+
+let lid: THREE.DataTexture | null = null
+/** a cast-iron manhole cover, 84 cm: rg = slope, b = shade, a = where it lies */
+export function manhole(): THREE.DataTexture {
+  if (lid) return lid
+  const S = 256
+  const h = new Float32Array(S * S),
+    a = new Float32Array(S * S)
+  for (let y = 0; y < S; y++)
+    for (let x = 0; x < S; x++) {
+      const u = (x + 0.5) / S - 0.5,
+        v = (y + 0.5) / S - 0.5,
+        r = Math.hypot(u, v),
+        i = y * S + x
+      a[i] = Math.min(1, Math.max(0, (0.485 - r) * 90))
+      const step = (k: number) => Math.min(1, Math.max(0, k * 70 + 0.5))
+      // frame, gap, rim of the lid, studs in a chequered pattern, two holes for the lifting key
+      let q = r > 0.43 ? 0.85 : r > 0.41 ? 0 : r > 0.36 ? 0.8 : 0.35
+      if (r < 0.35) {
+        const p = (u + v) * 15,
+          w = (u - v) * 15
+        const bar = (Math.floor(p) + Math.floor(w)) % 2 === 0 ? p - Math.floor(p) : w - Math.floor(w)
+        q = 0.35 + 0.5 * step(0.24 - Math.abs(bar - 0.5))
+        if (r < 0.1) q = r > 0.085 ? 0.8 : 0.4
+        if (Math.hypot(Math.abs(u) - 0.24, v) < 0.022) q = 0
+      }
+      h[i] = q
+    }
+  const d = new Uint8Array(S * S * 4)
+  for (let y = 0; y < S; y++)
+    for (let x = 0; x < S; x++) {
+      const i = y * S + x,
+        at = (p: number, q: number) => h[Math.max(0, Math.min(S - 1, q)) * S + Math.max(0, Math.min(S - 1, p))]
+      d[i * 4] = b8(0.502 - (at(x + 1, y) - at(x - 1, y)) * 0.16)
+      d[i * 4 + 1] = b8(0.502 - (at(x, y + 1) - at(x, y - 1)) * 0.16)
+      d[i * 4 + 2] = b8(h[i])
+      d[i * 4 + 3] = b8(a[i])
+    }
+  lid = dataTex(d, S)
+  lid.wrapS = lid.wrapT = THREE.ClampToEdgeWrapping
+  return lid
+}

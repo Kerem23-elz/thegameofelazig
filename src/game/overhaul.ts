@@ -72,7 +72,7 @@ export interface OverhaulSettings {
   panel: boolean
 }
 
-const DEFAULTS: OverhaulSettings = { micro: 1, dust: 1, wet: 0, fog: 1, bloom: 1, flare: 0, rays: 1, blur: 1, lens: 1, cones: 1, grade: 1, grain: 1, sharp: 1, haze: 1, skid: true, smaa: true, ao: true, aoPower: 1, panel: false }
+const DEFAULTS: OverhaulSettings = { micro: 1, dust: 1, wet: 0, fog: 1, bloom: 1, flare: 0.5, rays: 1, blur: 1, lens: 1, cones: 1, grade: 1, grain: 1, sharp: 1, haze: 1, skid: true, smaa: true, ao: true, aoPower: 1, panel: false }
 const STORE = 'ov:settings:v3'
 
 // ---------------------------------------------------------------------------------------------
@@ -90,6 +90,7 @@ const OVU = {
   uOvBounce: { value: new THREE.Color(0, 0, 0) }, // sunlight thrown back up by the street
   uOvRel: { value: null as THREE.Texture | null },
   uOvPudT: { value: null as THREE.Texture | null },
+  uOvLampK: { value: 0 }, // how brightly the street lamps burn
   uRefl: shared.uRefl,
   uSnow: shared.uSnow,
   uOvIn: shared.uIn,
@@ -107,6 +108,7 @@ uniform vec3 uOvSky;
 uniform vec4 uOvG;
 uniform sampler2D uOvGT, uOvRel, uOvPudT;
 uniform vec3 uOvBounce;
+uniform float uOvLampK;
 #ifndef REFL_DECL
 #define REFL_DECL
 uniform float uRefl, uCloud, uSkyCap;
@@ -168,11 +170,11 @@ diffuseColor.rgb *= 1.0 + ovMicro * uOvMicro * (OV_KIND == 2 ? 0.6 : 1.0);
 #endif
 roughnessFactor = clamp(roughnessFactor + (ovN2 - 0.5) * 0.35 * uOvMicro * ovLod, 0.04, 1.0);
 
-float ovH = 50.0, ovGm = 0.0;
+float ovH = 50.0, ovGm = 0.0, ovLamp = 0.0;
 {
   vec2 ovq = (vOvW.xz - uOvG.xy) / uOvG.z + 0.5;
   float ovE = max(abs(ovq.x - 0.5), abs(ovq.y - 0.5));
-  if (ovE < 0.5) { ovH = vOvW.y - (uOvG.w + texture2D(uOvGT, ovq).r); ovGm = 1.0 - smoothstep(0.40, 0.5, ovE); }
+  if (ovE < 0.5) { vec2 ovg = texture2D(uOvGT, ovq).rg; ovLamp = ovg.g; ovH = vOvW.y - (uOvG.w + ovg.r); ovGm = 1.0 - smoothstep(0.40, 0.5, ovE); }
 }
 #if OV_KIND == 0
   float ovBase = (1.0 - smoothstep(0.0, 3.2, ovH)) * ovGm * (1.0 - ovUp * 0.55);
@@ -299,6 +301,8 @@ function patchMaterial(m: THREE.MeshStandardMaterial) {
           totalEmissiveRadiance += uOvSky * ovPud * (0.03 + 0.1 * ovF);
         #if OV_KIND == 0 || OV_KIND == 3
           totalEmissiveRadiance += diffuseColor.rgb * uOvBounce * (1.0 - 0.75 * ovUp) * exp(-max(ovH, 0.0) / 8.0) * ovGm;
+          // light probes: what the lamps of this very street throw on the walls round it
+          totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.72, 0.42) * ovLamp * uOvLampK * 0.34 * (1.0 - 0.7 * ovUp) * exp(-max(ovH - 3.0, 0.0) / 5.0) * ovGm;
         #endif
         }`,
       )
@@ -372,14 +376,13 @@ const LensShader = {
     uSun: { value: new THREE.Vector2(0.5, 0.5) },
     uSunTint: { value: new THREE.Color(1.0, 0.86, 0.62) },
     uRayTaps: { value: 20 },
-    uThr: { value: 3 },
-    uTaps: { value: 8 },
+    tStreak: { value: null as THREE.Texture | null },
     uAspect: { value: 1 },
     uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
   },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform float uSpeed, uBlur, uLens, uFlare, uThr, uAspect, uRays, uRayLo; uniform int uTaps, uRayTaps; uniform vec2 uSun; uniform vec3 uSunTint; uniform vec2 uTexel;
+    uniform sampler2D tDiffuse; uniform sampler2D tStreak; uniform float uSpeed, uBlur, uLens, uFlare, uAspect, uRays, uRayLo; uniform int uRayTaps; uniform vec2 uSun; uniform vec3 uSunTint; uniform vec2 uTexel;
     varying vec2 vUv;
     float lum(vec3 c){ return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
     // HDR buffers can hold Inf/NaN (overflowed highlights): one bad texel must not smear black across the frame
@@ -404,15 +407,14 @@ const LensShader = {
         col = vec3(texture2D(tDiffuse, vUv - c * ca).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv + c * ca).b);
       }
       if (uFlare > 0.001) {
-        vec3 fl = vec3(0.0); float wsum = 0.0;
-        for (int k = 1; k <= 12; k++) {
-          if (k > uTaps) break;
-          float fk = float(k); vec2 o = vec2(fk * 3.0 * uTexel.x, 0.0);
-          float w = exp(-fk * fk * 0.035);
-          vec3 a = safe(texture2D(tDiffuse, vUv + o).rgb), b = safe(texture2D(tDiffuse, vUv - o).rgb);
-          fl += (a * max(lum(a) - uThr, 0.0) + b * max(lum(b) - uThr, 0.0)) * w; wsum += w;
+        // anamorphic streaks: the bloom keeps a picture of the bright lights that is blurred sideways only; it is laid out wide here
+        vec3 fl = vec3(0.0);
+        for (int k = 1; k <= 7; k++) {
+          float fk = float(k), o = fk * 0.022 / uAspect;
+          vec3 a = safe(texture2D(tStreak, vUv + vec2(o, 0.0)).rgb), b = safe(texture2D(tStreak, vUv - vec2(o, 0.0)).rgb);
+          fl += (max(a - 0.12, 0.0) + max(b - 0.12, 0.0)) * exp(-fk * 0.42);
         }
-        col += fl / max(wsum, 1.0) * vec3(0.30, 0.52, 1.0) * uFlare * 0.55;
+        col += min(fl * vec3(0.34, 0.55, 1.0) * uFlare, vec3(0.35));
       }
       if (uRays > 0.002 && uRayTaps > 0) {
         // light shafts: march from this pixel toward the sun, gathering bright sky that is not blocked by buildings or trees
@@ -489,8 +491,10 @@ const FinalShader = {
       g += vec3(-0.004, 0.0, 0.006) * uGrade * (1.0 - smoothstep(0.0, 0.4, l));
       g *= mix(vec3(1.0), vec3(1.025, 1.0, 0.965), smoothstep(0.5, 1.0, l) * uGrade);
       c = clamp(g, 0.0, 1.0);
-      // no film grain (it read as coarse pixels); one step of dither keeps the sky free of bands
-      c += (h21(gl_FragCoord.xy * 0.0131) - 0.5) / 255.0 * (1.0 + 0.0 * (uGrain + uTime));
+      // film grain as fine as the screen, only just there and mostly in the middle tones; one step of dither keeps the sky free of bands
+      float gl = dot(c, vec3(0.3, 0.59, 0.11));
+      float g1 = h21(gl_FragCoord.xy * 0.0131 + fract(uTime * 7.13)), g2 = h21(gl_FragCoord.yx * 0.0173 + fract(uTime * 5.71) + 3.1);
+      c += (g1 + g2 - 1.0) * (1.0 / 255.0 + uGrain * 0.022 * sqrt(clamp(gl, 0.0, 1.0)) * (1.0 - 0.6 * gl));
       gl_FragColor = vec4(c, 1.0);
     }`,
 }
@@ -515,6 +519,8 @@ class AOPass extends Pass {
   radius = 1.3
   power = 1
   samples = 12
+  /** strength of the contact shadows of the sun, 0 at night and under clouds */
+  sun = 0
   /** puddles and the lake mirror the scene */
   mirror = true
   constructor(private camera: THREE.PerspectiveCamera, private scale: number, w: number, h: number) {
@@ -524,12 +530,28 @@ class AOPass extends Pass {
     this.tmpRT = mk()
     const common = { tDepth: { value: null as THREE.Texture | null }, uProj: { value: new THREE.Matrix4() }, uProjInv: { value: new THREE.Matrix4() }, uReversed: { value: 0 } }
     this.aoMat = new THREE.ShaderMaterial({
-      uniforms: { ...common, uRes: { value: new THREE.Vector2(w, h) }, uRadius: { value: 1.3 }, uN: { value: 12 } },
+      uniforms: { ...common, uRes: { value: new THREE.Vector2(w, h) }, uRadius: { value: 1.3 }, uN: { value: 12 }, uSunV: { value: new THREE.Vector3() }, uSunK: { value: 0 } },
       vertexShader: AO_VERT,
       fragmentShader: /* glsl */ `
         ${AO_DEPTH}
-        uniform vec2 uRes; uniform float uRadius; uniform int uN; varying vec2 vUv;
+        uniform vec2 uRes; uniform float uRadius, uSunK; uniform vec3 uSunV; uniform int uN; varying vec2 vUv;
         float ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+        // screen-space contact shadow: a short walk towards the sun finds what the shadow map is too coarse for
+        float contact(vec3 P, vec3 N){
+          float far = -P.z;
+          if (uSunK <= 0.0 || far > 45.0 || dot(N, uSunV) < 0.05) return 1.0;
+          float len = 0.35 + far * 0.012, j = ign(gl_FragCoord.xy + 17.0);
+          vec3 O = P + N * (0.012 + far * 0.0016);
+          for (int i = 0; i < 9; i++) {
+            float s = (float(i) + j) / 9.0;
+            vec3 S = O + uSunV * len * s * s;
+            vec4 c = uProj * vec4(S, 1.0); vec2 uv = c.xy / c.w * 0.5 + 0.5;
+            if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;
+            float dz = ovVP(uv).z - S.z;
+            if (dz > 0.008 + far * 0.0016 && dz < 0.22 + far * 0.01) return smoothstep(0.55, 1.0, s) * (1.0 - smoothstep(30.0, 45.0, far)) + smoothstep(30.0, 45.0, far);
+          }
+          return 1.0;
+        }
         void main(){
           if (ovSky(vUv)) { gl_FragColor = vec4(1.0); return; }
           vec3 P = ovVP(vUv); vec2 t = 1.0 / uRes;
@@ -560,7 +582,7 @@ class AOPass extends Pass {
             occ += (z >= S.z + bias ? 1.0 : 0.0) * rc;
           }
           float ao = 1.0 - occ / float(uN);
-          gl_FragColor = vec4(vec3(ao), 1.0);
+          gl_FragColor = vec4(ao, contact(P, N), 1.0, 1.0);
         }`,
       depthTest: false,
       depthWrite: false,
@@ -573,24 +595,24 @@ class AOPass extends Pass {
         uniform sampler2D tAO; uniform vec2 uDir; varying vec2 vUv;
         void main(){
           if (ovSky(vUv)) { gl_FragColor = vec4(1.0); return; }
-          float z0 = ovVP(vUv).z; float sum = 0.0, ws = 0.0;
+          float z0 = ovVP(vUv).z; vec2 sum = vec2(0.0); float ws = 0.0;
           for (int i = -4; i <= 4; i++) {
             vec2 uv = vUv + uDir * float(i);
             float z = ovVP(uv).z;
             float w = exp(-float(i * i) * 0.12) * exp(-abs(z - z0) / (0.03 * abs(z0) + 0.06));
-            sum += textureLod(tAO, uv, 0.0).r * w; ws += w;
+            sum += textureLod(tAO, uv, 0.0).rg * w; ws += w;
           }
-          gl_FragColor = vec4(vec3(sum / max(ws, 1e-4)), 1.0);
+          gl_FragColor = vec4(sum / max(ws, 1e-4), 1.0, 1.0);
         }`,
       depthTest: false,
       depthWrite: false,
     })
     this.compMat = new THREE.ShaderMaterial({
-      uniforms: { ...common, tDiffuse: { value: null as THREE.Texture | null }, tAO: { value: null as THREE.Texture | null }, uPower: { value: 1 }, ...ssrUniforms() },
+      uniforms: { ...common, tDiffuse: { value: null as THREE.Texture | null }, tAO: { value: null as THREE.Texture | null }, uPower: { value: 1 }, uSunK: { value: 0 }, ...ssrUniforms() },
       vertexShader: AO_VERT,
       fragmentShader: /* glsl */ `
         ${AO_DEPTH}
-        uniform sampler2D tDiffuse, tAO; uniform float uPower; varying vec2 vUv;
+        uniform sampler2D tDiffuse, tAO; uniform float uPower, uSunK; varying vec2 vUv;
         ${SSR_GLSL}
         void main(){
           vec4 c = texture2D(tDiffuse, vUv);
@@ -609,11 +631,12 @@ class AOPass extends Pass {
               }
               c.rgb = b / bw;
             }
-            float ao = texture2D(tAO, vUv).r;
+            vec2 aoc = texture2D(tAO, vUv).rg; float ao = aoc.r;
             float dist = -ovVP(vUv).z;
             float lum = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
             float k = uPower * (1.0 - smoothstep(80.0, 260.0, dist)) * (1.0 - 0.55 * smoothstep(1.5, 6.0, lum));
             c.rgb *= mix(1.0, ao * ao, clamp(k, 0.0, 1.0));
+            c.rgb *= 1.0 - (1.0 - aoc.g) * 0.5 * uSunK;
             if (uSsr > 0.5) c.rgb = ssr(c.rgb, c.a, tDiffuse, vUv, ovVP(vUv));
           }
           gl_FragColor = vec4(c.rgb, 1.0);
@@ -645,6 +668,8 @@ class AOPass extends Pass {
     if (depth) {
       this.aoMat.uniforms.uRadius.value = this.radius
       this.aoMat.uniforms.uN.value = this.samples
+      this.aoMat.uniforms.uSunV.value.copy(shared.uSunDir.value).transformDirection(this.camera.matrixWorldInverse)
+      this.aoMat.uniforms.uSunK.value = this.sun
       const draw = (mat: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null) => {
         this.quad.material = mat
         renderer.setRenderTarget(target)
@@ -661,6 +686,7 @@ class AOPass extends Pass {
     }
     this.compMat.uniforms.tDiffuse.value = readBuffer.texture
     this.compMat.uniforms.uPower.value = depth ? this.power : 0
+    this.compMat.uniforms.uSunK.value = depth ? this.sun : 0
     this.compMat.uniforms.uSsr.value = depth && this.mirror && ssrWanted() ? 1 : 0
     this.compMat.uniforms.uSsrWorld.value.copy(this.camera.matrixWorld)
     this.quad.material = this.compMat
@@ -734,16 +760,16 @@ class GroundField {
   private f16: Uint16Array | null
   cx = Infinity
   cz = Infinity
-  constructor(private hf: Heightfield, floatLinear: boolean) {
+  constructor(private hf: Heightfield, floatLinear: boolean, private lamps: ArrayLike<number>) {
     const n = this.N * this.N
     if (floatLinear) {
-      this.f32 = new Float32Array(n)
+      this.f32 = new Float32Array(n * 2)
       this.f16 = null
-      this.tex = new THREE.DataTexture(this.f32, this.N, this.N, THREE.RedFormat, THREE.FloatType)
+      this.tex = new THREE.DataTexture(this.f32, this.N, this.N, THREE.RGFormat, THREE.FloatType)
     } else {
       this.f32 = null
-      this.f16 = new Uint16Array(n)
-      this.tex = new THREE.DataTexture(this.f16, this.N, this.N, THREE.RedFormat, THREE.HalfFloatType)
+      this.f16 = new Uint16Array(n * 2)
+      this.tex = new THREE.DataTexture(this.f16, this.N, this.N, THREE.RGFormat, THREE.HalfFloatType)
     }
     this.tex.minFilter = this.tex.magFilter = THREE.LinearFilter
     this.tex.wrapS = this.tex.wrapT = THREE.ClampToEdgeWrapping
@@ -752,6 +778,24 @@ class GroundField {
   get texture() {
     return this.tex
   }
+  /** one probe every eight metres: how much light of street lamps arrives there */
+  private lampLight() {
+    const N = this.N,
+      g = new Float32Array(N * N),
+      s = (N - 1) / this.size,
+      P = this.lamps
+    for (let k = 0; k + 2 < P.length; k += 3) {
+      const u = ((P[k] - this.cx) / this.size + 0.5) * (N - 1),
+        v = ((P[k + 2] - this.cz) / this.size + 0.5) * (N - 1)
+      if (u < -3 || v < -3 || u > N + 2 || v > N + 2) continue
+      for (let j = Math.max(0, Math.ceil(v - 3)); j <= Math.min(N - 1, v + 3); j++)
+        for (let i = Math.max(0, Math.ceil(u - 3)); i <= Math.min(N - 1, u + 3); i++) {
+          const d2 = ((i - u) ** 2 + (j - v) ** 2) / (s * s)
+          g[j * N + i] += Math.exp(-d2 / 160)
+        }
+    }
+    return g
+  }
   /** re-bakes when the focus moved far enough; returns true on rebake */
   update(x: number, z: number): boolean {
     if (Math.hypot(x - this.cx, z - this.cz) < 90) return false
@@ -759,13 +803,16 @@ class GroundField {
     this.cz = Math.round(z / 32) * 32
     const base = this.hf.at(this.cx, this.cz)
     const N = this.N
+    const L = this.lampLight()
     for (let j = 0; j < N; j++) {
       const wz = this.cz + (j / (N - 1) - 0.5) * this.size
       for (let i = 0; i < N; i++) {
         const wx = this.cx + (i / (N - 1) - 0.5) * this.size
         const h = this.hf.at(wx, wz) - base
-        if (this.f32) this.f32[j * N + i] = h
-        else this.f16![j * N + i] = THREE.DataUtils.toHalfFloat(h)
+        const o = (j * N + i) * 2,
+          l = Math.min(1.5, L[j * N + i])
+        if (this.f32) (this.f32[o] = h), (this.f32[o + 1] = l)
+        else (this.f16![o] = THREE.DataUtils.toHalfFloat(h)), (this.f16![o + 1] = THREE.DataUtils.toHalfFloat(l))
       }
     }
     this.tex.needsUpdate = true
@@ -831,13 +878,13 @@ export class WorldVisualOverhaul {
     this.settings = { ...DEFAULTS }
     try {
       const s = localStorage.getItem(STORE)
-      if (s) this.settings = { ...DEFAULTS, ...JSON.parse(s), panel: false, flare: 0 }
+      if (s) this.settings = { ...DEFAULTS, ...JSON.parse(s), panel: false, flare: DEFAULTS.flare }
     } catch {
       /* ignore */
     }
     const gl = h.renderer.getContext()
     const floatLinear = !!gl.getExtension('OES_texture_float_linear')
-    this.ground = new GroundField(h.hf, floatLinear)
+    this.ground = new GroundField(h.hf, floatLinear, h.lamps)
     OVU.uOvGT.value = this.ground.texture
     OVU.uOvRel.value = reliefTexture()
     OVU.uOvPudT.value = puddleRoughnessMap()
@@ -952,7 +999,6 @@ export class WorldVisualOverhaul {
     OVU.uOvDust.value = s.dust
     const q = this.h.quality()
     this.lens.enabled = q !== 'low'
-    this.lens.uniforms.uTaps.value = q === 'high' || q === 'ultra' ? 12 : 8
     // depth-based AO: high + ultra only
     const wantAo = s.ao && this.strain < 2 && (q === 'high' || q === 'ultra')
     if (wantAo && !this.aoPass) this.createAo(q)
@@ -1078,6 +1124,10 @@ export class WorldVisualOverhaul {
     const sun = h.sky.sun
     OVU.uOvSunDir.value.copy(sun.position).sub(sun.target.position).normalize()
     const sunUp = Math.max(0, OVU.uOvSunDir.value.y * 3)
+    shared.uSunDir.value.copy(OVU.uOvSunDir.value)
+    shared.uSunCol.value.copy(sun.color).multiplyScalar(sun.intensity * Math.min(1, sunUp) * (1 - 0.8 * h.sky.rain))
+    if (this.aoPass) this.aoPass.sun = Math.min(1, sunUp * 2) * Math.min(1, sun.intensity / 2) * (1 - h.sky.rain) * (1 - h.sky.night)
+    OVU.uOvLampK.value = h.sky.night
     OVU.uOvSunCol.value.copy(sun.color).multiplyScalar(Math.min(1, sunUp) * Math.min(1, sun.intensity / 3) * 0.28 * s.haze * (1 - h.sky.rain * 0.6))
 
     // bounced light: the sunlit street warms the lower storeys and the car sides
@@ -1091,7 +1141,7 @@ export class WorldVisualOverhaul {
     lu.uSpeed.value = active ? this.speed01 : 0
     lu.uBlur.value = s.blur
     lu.uLens.value = s.lens
-    lu.uFlare.value = s.flare
+    lu.uFlare.value = s.flare * (0.3 + 0.7 * h.sky.night)
     {
       // project the sun to the screen; rays only when it is in front of the camera, above the horizon, and the weather is clear
       const cam = h.camera
@@ -1109,7 +1159,7 @@ export class WorldVisualOverhaul {
       lu.uRayTaps.value = h.quality() === 'low' ? 0 : h.quality() === 'medium' ? 12 : 22
       lu.uSunTint.value.setRGB(1.0, 0.86 + 0.1 * (1 - day), 0.62 + 0.2 * (1 - day))
     }
-    lu.uThr.value = Math.max(1.2, h.post.bloom.threshold * 0.8)
+    lu.tStreak.value = h.post.bloom.renderTargetsHorizontal[1].texture
     this.applyBloom()
 
     // cones + skid

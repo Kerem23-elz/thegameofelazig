@@ -2,6 +2,8 @@ import { applyCorrections } from './corrections'
 import { buildClubStores } from './clubstore'
 import { buildGunShops } from './gunshops'
 import { Balconies } from './balconies'
+import { buildGraffiti } from './graffiti'
+import { Occluder } from './occluder'
 import { buildBillboards, type Billboard } from './billboards'
 import { StreetShops } from './streetshops'
 import { MapillaryFacades } from './mapillaryFacades'
@@ -56,6 +58,7 @@ export class World {
   lmUpdate: (night: number) => void = () => undefined
   lmCount = 0
   balconies!: Balconies
+  occluder!: Occluder
   street!: StreetShops
   /** nearby house fronts modelled after street photos (Mapillary) */
   facades!: MapillaryFacades
@@ -174,6 +177,8 @@ export class World {
     w.mosques = b.mosques
     w.heights = b.heights
     w.balconies = new Balconies(b.apts, w.bIndex)
+    w.occluder = new Occluder(data.buildings, skipB, b.heights, b.baseY)
+    w.group.add(buildGraffiti(w.bIndex, w.roadIndex, w.hf, data.buildings, skipB))
     w.group.add(w.balconies.group)
     w.street = new StreetShops(b.shopWalls, w.hf, w.bIndex)
     w.group.add(w.street.group)
