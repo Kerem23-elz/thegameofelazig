@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { Batcher, type Slot } from '../graphics/batcher'
 
 /**
  * Distance streaming for the static world. Every terrain tile, road chunk, building chunk, park and prop chunk is a
@@ -19,6 +20,10 @@ const CAPS: Record<string, number> = {
   // small things: the mannequins of the club shop, food stalls, the gun shops
   'st:clubstores': 130,
   'st:vendors': 260,
+  // names of the stops; what all stops share reaches over the whole city and stays
+  'st:busstops': 170,
+  'st:shops': 1100,
+  'st:welcome': 2600,
   gunshops: 220,
   'st:kofteciler': 340,
   'st:rivers': 5200,
@@ -31,6 +36,8 @@ interface Unit {
   r: number
   cap: number
   hidden: boolean
+  /** its share of the big common buffers */
+  slots: Slot[]
 }
 
 /**
@@ -55,6 +62,8 @@ interface Live extends Piece {
   parent: THREE.Object3D
   g: THREE.Group | null
   gen: Generator<void, void> | null
+  /** its share of the big common buffers */
+  slots?: Slot[]
   score: number
 }
 let queue: Live[] = []
@@ -62,6 +71,29 @@ const still = () => undefined
 /** registers a piece; the streamer of the world that is being built picks it up */
 export function later(parent: THREE.Object3D, p: Piece) {
   queue.push(Object.assign(p, { parent, g: null, gen: null, score: 0 }))
+}
+
+/** metres at which a group of small copies (bins, bollards, chimneys) shrinks to a pixel or two; lamps are seen from anywhere */
+function worth(o: THREE.Object3D): number {
+  let big = 0
+  const m4 = new THREE.Matrix4()
+  o.traverse((q) => {
+    const m = q as THREE.InstancedMesh
+    if (!m.geometry) return
+    const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial
+    if (!m.isInstancedMesh || !mat.isMeshStandardMaterial || mat.emissiveMap || mat.emissive.r + mat.emissive.g + mat.emissive.b > 0) {
+      big = Infinity
+      return
+    }
+    if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere()
+    let s = 0
+    for (let i = 0, step = Math.max(1, m.count >> 5); i < m.count; i += step) {
+      m.getMatrixAt(i, m4)
+      s = Math.max(s, m4.getMaxScaleOnAxis())
+    }
+    big = Math.max(big, m.geometry.boundingSphere!.radius * 2 * s)
+  })
+  return big ? Math.max(150, big * 700) : Infinity
 }
 
 export class WorldStreamer {
@@ -106,19 +138,27 @@ export class WorldStreamer {
     }
     this.pieces = queue.filter(mine)
     queue = queue.filter((p) => !mine(p))
+    // a new kind of batch is shown once the graphics card knows its program
+    this.batcher.onNew = (m) => {
+      if (!this.compile) return
+      m.visible = false
+      const show = () => void (m.visible = true)
+      void this.compile(m).then(show, show)
+    }
     root.updateMatrixWorld(true)
     for (const g of root.children) {
       const cap = CAPS[g.name]
       if (!cap) continue
-      for (const c of g.children) this.add(c, cap, 0)
+      this.pool = g.name === 'st:parks' || g.name === 'st:plazas' ? g : null
+      for (const c of [...g.children]) this.add(c, cap, 0)
     }
     this.stats.total = this.units.length
   }
 
-  private rangeOf(p: Live) {
-    const r = RANGE[p.kind]
+  private rangeOf(kind: Piece['kind']) {
+    const r = RANGE[kind]
     // the ground keeps its outline against the sky; the rest is not needed behind the haze
-    return p.kind === 'terrain' ? r * Math.max(0.7, this.k) : p.kind === 'shops' || p.kind === 'garage' ? r : Math.min(r * this.k, this.haze)
+    return kind === 'terrain' ? r * Math.max(0.7, this.k) : kind === 'shops' || kind === 'garage' ? r : Math.min(r * this.k, this.haze)
   }
 
   /** lists what is missing around the camera and throws away what lies behind */
@@ -126,12 +166,17 @@ export class WorldStreamer {
     const v = Math.hypot(this.vx, this.vz)
     this.want.length = 0
     let live = 0
+    const caps = {} as Record<Piece['kind'], number>
+    for (const k in RANGE) caps[k as Piece['kind']] = this.rangeOf(k as Piece['kind'])
     for (const p of this.pieces) {
       const dx = p.x - x,
         dz = p.z - z,
-        c = Math.hypot(dx, dz),
-        d = c - p.r,
-        cap = this.rangeOf(p)
+        c2 = dx * dx + dz * dz,
+        cap = caps[p.kind]
+      // thousands of pieces, nearly all of them far away and not built: those are done with here
+      if (!p.g && !p.gen && c2 >= (cap + p.r) * (cap + p.r)) continue
+      const c = Math.sqrt(c2),
+        d = c - p.r
       if (p.g) {
         live++
         if (d > cap * 1.12 + 60) {
@@ -159,11 +204,15 @@ export class WorldStreamer {
         if (m.isInstancedMesh) m.dispose()
       })
       g.removeFromParent()
+      this.balls.delete(g)
     }
+    if (p.slots) this.batcher.release(p.slots)
+    p.slots = undefined
     this.half.delete(p)
     p.g = p.gen = null
     p.drop?.()
   }
+  private batcher = new Batcher()
   private half = new Map<Live, THREE.Group>()
 
   /** works on the list for at most `ms`; returns false when nothing is left to do */
@@ -188,9 +237,14 @@ export class WorldStreamer {
         p.g = g
         this.freeze(g)
         this.onBuilt(g)
+        if (p.kind === 'terrain' || p.kind === 'roads' || p.kind === 'landmarks') p.slots = this.batcher.absorb(g, p.parent, p.kind !== 'landmarks', p.x + ',' + p.z)
         this.stats.live++
         const show = () => {
-          if (p.g === g) p.parent.add(g)
+          if (p.g !== g) return
+          if (!g.children.length) return
+          p.parent.add(g)
+          const b = this.ball(g)
+          if (b) this.balls.set(g, b)
         }
         if (this.hasNew(g) && this.compile) void this.compile(g).then(show, show)
         else show()
@@ -205,6 +259,51 @@ export class WorldStreamer {
     g.updateMatrixWorld = still
   }
 
+  /** the ball everything in here fits in; null when a part of it moves about by itself */
+  private ball(o: THREE.Object3D): THREE.Sphere | null {
+    const all = new THREE.Sphere().makeEmpty()
+    let ok = true
+    o.traverse((q) => {
+      const m = q as THREE.InstancedMesh
+      if (!m.geometry) return
+      if (!m.isMesh || !m.frustumCulled) ok = false
+      if (!ok) return
+      // three would do this sum in the middle of drawing the first picture with it
+      if (m.isInstancedMesh && !m.boundingSphere) m.computeBoundingSphere()
+      if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere()
+      this.sph.copy(m.isInstancedMesh ? m.boundingSphere! : m.geometry.boundingSphere!).applyMatrix4(m.matrixWorld)
+      if (this.sph.radius >= 0) all.union(this.sph)
+    })
+    if (!ok || all.radius < 0) return null
+    all.radius += 3 // leaves and flags sway a little
+    return all
+  }
+  private balls = new Map<THREE.Object3D, THREE.Sphere>()
+  private away: THREE.Object3D[] = []
+  private view = new THREE.Frustum()
+  private m4 = new THREE.Matrix4()
+  /**
+   * Switches off, for one picture, every piece that neither the camera nor a shadow map drawn in it can see. three tests each
+   * mesh by itself, four times over with the shadow maps; whole districts behind the player fall out here with one test.
+   */
+  cull(cam: THREE.PerspectiveCamera, shadows: THREE.Frustum[]) {
+    cam.updateMatrixWorld()
+    this.view.setFromProjectionMatrix(this.m4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), cam.coordinateSystem, cam.reversedDepth)
+    for (const [o, s] of this.balls) {
+      if (!o.visible || this.view.intersectsSphere(s)) continue
+      let lit = false
+      for (const f of shadows) if (f.intersectsSphere(s)) lit = true
+      if (lit) continue
+      o.visible = false
+      this.away.push(o)
+    }
+  }
+  /** after the picture: everything as it was */
+  uncull() {
+    for (const o of this.away) o.visible = true
+    this.away.length = 0
+  }
+
   /** builds everything within `r` metres before the game starts */
   async prime(x: number, z: number, r: number, report: (p: number) => void) {
     this.survey(x, z)
@@ -216,6 +315,7 @@ export class WorldStreamer {
     }
   }
 
+  private pool: THREE.Object3D | null = null
   private add(o: THREE.Object3D, cap: number, depth: number) {
     if (o.userData.cap) cap = Math.min(cap, o.userData.cap)
     if (!o.visible) return // intentionally hidden (collision footprints, shop interiors…)
@@ -225,11 +325,14 @@ export class WorldStreamer {
     this.box.getBoundingSphere(this.sph)
     // a chunk group that spans a lot of ground is split so it can be released piece by piece
     if (!(o as THREE.Mesh).isMesh && this.sph.radius > 700 && o.children.length > 1 && depth < 3) {
-      for (const c of o.children) this.add(c, cap, depth + 1)
+      for (const c of [...o.children]) this.add(c, cap, depth + 1)
       return
     }
-    const u: Unit = { o, x: this.sph.center.x, z: this.sph.center.z, r: this.sph.radius, cap, hidden: false }
+    cap = Math.min(cap, worth(o))
+    const u: Unit = { o, x: this.sph.center.x, z: this.sph.center.z, r: this.sph.radius, cap, hidden: false, slots: this.pool ? this.batcher.absorb(o, this.pool, false, String(this.units.length)) : [] }
     this.units.push(u)
+    const b = this.ball(o)
+    if (b) this.balls.set(o, b)
     // nor does a shown one: nothing in it moves, and every place was worked out above
     o.updateMatrixWorld = still
   }
@@ -266,7 +369,8 @@ export class WorldStreamer {
     }
     const dx = cam.x - this.lastX,
       dz = cam.z - this.lastZ
-    if (this.t >= 0.2 || dx * dx + dz * dz >= 25 * 25) {
+    const moved = dx * dx + dz * dz
+    if ((this.t >= 0.25 && moved > 9) || this.t >= 1 || moved >= 25 * 25) {
       this.t = 0
       this.lastX = cam.x
       this.lastZ = cam.z
@@ -274,13 +378,16 @@ export class WorldStreamer {
       this.pending.length = 0
       let hid = 0
       for (const u of this.units) {
-        const d = Math.hypot(u.x - cam.x, u.z - cam.z) - u.r
+        const ux = u.x - cam.x,
+          uz = u.z - cam.z,
+          d = Math.sqrt(ux * ux + uz * uz) - u.r
         const cap = u.cap === CAPS['st:terrain'] ? u.cap * this.k : Math.min(u.cap * Math.min(1, this.k), this.haze)
         if (u.hidden) {
           if (d < cap * 0.94) this.pending.push(u)
         } else if (d > cap) {
           u.hidden = true
           u.o.visible = false
+          this.batcher.show(u.slots, false)
         }
         if (u.hidden) hid++
       }
@@ -291,13 +398,14 @@ export class WorldStreamer {
     }
     // missing ground right under the player may cost more of the frame than something on the horizon
     const next = this.want[this.want.length - 1]
-    if (next) this.work(next.score < 120 ? 9 : 3)
+    if (next) this.work(next.score < 40 ? 9 : next.score < 250 ? 4 : 2.5)
     // the very first reveal (right after loading) is not spread out: the loading screen hides it
     const n = this.fresh ? this.pending.length : Math.min(this.pending.length, this.perFrame)
     for (let i = 0; i < n; i++) {
       const u = this.pending[i]
       u.hidden = false
       u.o.visible = true
+      this.batcher.show(u.slots, true)
       this.stats.hidden--
     }
     if (n) this.pending.splice(0, n)
@@ -311,5 +419,6 @@ export class WorldStreamer {
     }
     this.units = []
     for (const p of this.pieces) if (p.g || p.gen) this.release(p)
+    this.batcher.dispose()
   }
 }

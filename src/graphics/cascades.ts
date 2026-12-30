@@ -152,6 +152,19 @@ export class SunShadows {
     })
     return any
   }
+  private seen = [0, 1, 2].map(() => new THREE.Frustum())
+  private m4 = new THREE.Matrix4()
+  /** what the maps that are drawn in this picture can see */
+  frusta(): THREE.Frustum[] {
+    const out: THREE.Frustum[] = []
+    this.lights.forEach((l, i) => {
+      if (!this.on || !l.visible || !l.castShadow || !l.shadow.needsUpdate) return
+      l.shadow.updateMatrices(l)
+      const c = l.shadow.camera
+      out.push(this.seen[i].setFromProjectionMatrix(this.m4.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse), c.coordinateSystem, c.reversedDepth))
+    })
+    return out
+  }
   dispose() {
     for (const l of this.lights) {
       l.shadow.map?.dispose()

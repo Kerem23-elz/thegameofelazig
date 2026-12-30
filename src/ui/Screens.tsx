@@ -62,6 +62,10 @@ export function SettingsPanel({ game, compact }: { game: Game; compact?: boolean
         <input type="range" min={50} max={90} value={s.fov} onChange={(e) => set({ fov: Number(e.target.value) })} />
       </label>
       <label className="check">
+        <input type="checkbox" checked={s.dof} onChange={(e) => set({ dof: e.target.checked })} />
+        <span>Alan derinliği (uzaklar yumuşak, biraz daha ağır)</span>
+      </label>
+      <label className="check">
         <input type="checkbox" checked={s.motionFx} onChange={(e) => set({ motionFx: e.target.checked })} />
         <span>Hız bulanıklığı ve renk kayması efekti</span>
       </label>

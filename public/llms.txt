@@ -1,0 +1,23 @@
+# The Game Of Elazığ
+
+> The Game Of Elazığ, gerçek Elazığ (Türkiye) haritasında geçen, tarayıcıda çalışan ücretsiz bir 3D açık dünya sürüş oyunudur. Hesap, kurulum ya da ödeme gerekmez. (English: a free 3D open-world driving game in the browser, set in a real map of the city of Elazığ, Türkiye.)
+
+- Oynama adresi: https://thegameofelazig.vercel.app/play/
+- Dil: Türkçe
+- Ücret: ücretsiz
+- Platform: WebGL 2 destekleyen güncel tarayıcı; bilgisayar, tablet, Android ve iPhone. Ana ekrana uygulama (PWA) olarak eklenir, mağaza ya da APK yoktur.
+- Oyuncu: tek kişi ya da aynı odada en çok 8 kişi (çok oyunculu)
+- Harita: OpenStreetMap yol ve bina verisi; Elazığ merkez, Harput ve 10 ilçe merkezi, 10.000'den fazla bina, Hazar Gölü. İlçeler arası mesafeler kısaltılmıştır.
+- Yapıtlar: elle modellenmiş 110 yapıt (Harput Kalesi, Harput Ulu Camii, Elazığ Atatürk Stadyumu, Elazığ Garı ve başkaları)
+- Araçlar: 16 sürülebilir araç, 18 modifiye parçası, gözle görülür hasar
+- Oynanış: taksi, kurye ve VIP görevleri, 8 bölümlük hikâye, 9 uzun vadeli hedef, girilebilen dükkânlar, Elazığspor maç günleri, gece-gündüz ve hava durumu
+- Teknik: three.js, React ve TypeScript
+- Yapımcı: Kerem Demir
+
+## Sayfalar
+
+- [Ana sayfa](https://thegameofelazig.vercel.app/): kısa tanıtım, film ve sık sorulanlar
+- [Oyun hakkında](https://thegameofelazig.vercel.app/hakkinda.html): bütün özellikler, kontroller, teknik bilgiler, sorular
+- [Galeri](https://thegameofelazig.vercel.app/galeri.html): tanıtım filmi ve oyun görüntüleri
+- [İndir](https://thegameofelazig.vercel.app/indir.html): Android, iPhone ve bilgisayara yükleme adımları
+- [Gizlilik politikası](https://thegameofelazig.vercel.app/privacy.html)

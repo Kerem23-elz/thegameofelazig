@@ -118,6 +118,8 @@ normal = normalize(mix(normal, nonPerturbedNormal, max(wrPud, uWet * 0.6)));
     // glow of the town on dark asphalt, so an unlit street is dim instead of a black hole
     .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += (diffuseColor.rgb * 0.16 + 0.004) * vec3(0.8, 0.9, 1.15) * uRoadNight;')
     .replace('#include <lights_fragment_maps>', SKY_REFLECTION('wrPud + uWet * 0.18'))
+    // tells the reflection pass (ssr.ts) that this is street
+    .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n#ifdef OPAQUE\ngl_FragColor.a = 0.6;\n#endif')
 }
 
 /** rain soaks the road in seconds, the sun needs a minute or two to dry it */

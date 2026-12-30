@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { showCopies, tinted } from '../graphics/instances'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { CHAINS } from './chains'
 import type { Heightfield } from './data'
@@ -194,6 +195,7 @@ export class StreetShops {
     }
     this.sign = mk(board, sm)
     this.awning = mk(canvas, new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide }))
+    tinted(this.awning)
     this.step = mk(steps, new THREE.MeshStandardMaterial({ color: '#a9a499', roughness: 0.92 }))
   }
 
@@ -289,12 +291,10 @@ export class StreetShops {
         this.step.setMatrixAt(ns++, m)
       }
     })
-    this.sign.count = this.near.length
-    this.awning.count = na
-    this.step.count = ns
+    showCopies(this.sign, this.near.length)
+    showCopies(this.awning, na)
+    showCopies(this.step, ns)
     this.id.needsUpdate = true
-    for (const im of [this.sign, this.awning, this.step]) im.instanceMatrix.needsUpdate = true
-    if (this.awning.instanceColor) this.awning.instanceColor.needsUpdate = true
   }
 
   /** the shop whose door is within r metres */

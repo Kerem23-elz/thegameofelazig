@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { showCopies, tinted } from '../graphics/instances'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { AptBlock } from './buildings'
 import { shared } from './shared'
@@ -52,6 +53,8 @@ export class Balconies {
     this.slab = mk(slabG, new THREE.MeshStandardMaterial({ roughness: 0.88 }), true)
     this.rail = mk(railG, new THREE.MeshStandardMaterial({ color: '#3a3f45', roughness: 0.5, metalness: 0.6 }), false)
     this.stuff = mk(stuffG, new THREE.MeshStandardMaterial({ roughness: 0.95, side: THREE.DoubleSide }), false)
+    tinted(this.slab)
+    tinted(this.stuff)
   }
 
   private hidden = new Set<string>()
@@ -130,11 +133,8 @@ export class Balconies {
           n++
         }
     }
-    this.slab.count = this.rail.count = n
-    this.stuff.count = st
-    for (const im of [this.slab, this.rail, this.stuff]) {
-      im.instanceMatrix.needsUpdate = true
-      if (im.instanceColor) im.instanceColor.needsUpdate = true
-    }
+    showCopies(this.slab, n)
+    showCopies(this.rail, n)
+    showCopies(this.stuff, st)
   }
 }

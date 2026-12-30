@@ -21,6 +21,46 @@
           "value": "DENY"
         }
       ]
+    },
+    {
+      "source": "/assets/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/(textures|sound|shots|trailer|icons)/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=86400, stale-while-revalidate=604800"
+        }
+      ]
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/privacy",
+      "destination": "/privacy.html",
+      "permanent": true
+    },
+    {
+      "source": "/hakkinda",
+      "destination": "/hakkinda.html",
+      "permanent": true
+    },
+    {
+      "source": "/galeri",
+      "destination": "/galeri.html",
+      "permanent": true
+    },
+    {
+      "source": "/indir",
+      "destination": "/indir.html",
+      "permanent": true
     }
   ]
 }

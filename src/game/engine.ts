@@ -107,6 +107,8 @@ export interface Settings {
   showFps: boolean
   showHints: boolean
   motionFx: boolean
+  /** soft background in normal play as well, not only in the cinematic cameras */
+  dof: boolean
   radioStart: number
   touchSize: number
   steerMode: 'stick' | 'wheel' | 'tilt' | 'buttons'
@@ -185,7 +187,7 @@ export class Game {
     match: null,
     sleeping: false, job: null, picking: false,
   }
-  settings: Settings = { quality: 'medium', traffic: 45, volume: 0.7, fov: 62, units: 'kmh', showFps: false, showHints: true, motionFx: true, radioStart: 0, touchSize: 1, steerMode: 'stick', sens: 1, tiltInvert: false, autoPerf: true }
+  settings: Settings = { quality: 'medium', traffic: 45, volume: 0.7, fov: 62, units: 'kmh', showFps: false, showHints: true, motionFx: true, dof: false, radioStart: 0, touchSize: 1, steerMode: 'stick', sens: 1, tiltInvert: false, autoPerf: true }
   private listeners = new Set<() => void>()
   renderer: THREE.WebGLRenderer
   scene = skipHiddenMatrices(new THREE.Scene())
@@ -382,6 +384,8 @@ export class Game {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', reversedDepthBuffer: true, stencil: false })
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75))
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    // asking whether a program is all right makes the processor wait for the graphics card: only while developing
+    this.renderer.debug.checkShaderErrors = import.meta.env.DEV && location.search.includes('gl')
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.camera.position.set(0, 80, 0)
@@ -703,8 +707,7 @@ export class Game {
     if (this.post) {
       if (p.quality && p.quality !== q) this.applyQuality()
       else if (p.traffic !== undefined) {
-        this.traffic.setCount(this.settings.traffic)
-        this.peds.setCount(this.settings.traffic * 1.7)
+        this.crowdSize()
       }
     }
     document.documentElement.style.setProperty('--touch-scale', String(this.settings.touchSize))
@@ -726,7 +729,7 @@ export class Game {
   private resScale = 1
   /** share of the usual draw distance: a phone sees less far, and so does a computer whose processor cannot keep up */
   private reach() {
-    return (isTouch() ? 0.6 : 1) * (this.stuck ? 0.65 : 0.7 + 0.3 * this.resScale)
+    return (isTouch() ? 0.6 : 1) * (this.lean ? 1 - 0.18 * this.lean : 0.7 + 0.3 * this.resScale)
   }
   /** called twice a second: when frames get slow the picture is drawn smaller at once, and grows back only after a calm while */
   private adaptRes(fps: number) {
@@ -742,6 +745,7 @@ export class Game {
     // Ultra is measured in 4K pixels: on a smaller screen its floor lies a little below the screen's own size
     const min = q === 'ultra' && !touch ? Math.min(0.7, this.nativeScale() * 0.8) : touch ? 0.55 : 0.68
     this.strain(fps, want, min)
+    this.slim(fps, want)
     if (this.stuck > 0) this.stuck--
     let next = this.resScale
     if (fps < want * 0.4 && this.perfLow >= 2 && !this.before && !this.stuck && this.resScale > min) {
@@ -779,6 +783,24 @@ export class Game {
     return Math.min(1, (innerWidth * devicePixelRatio) / 3840)
   }
   /** still too slow at the smallest size: give up the costliest effects one by one (0 none, 1 half, 2 all of them) */
+  /** the processor cannot keep up: fewer cars and people, shadows drawn less often, a nearer horizon (0 none, 1, 2) */
+  private lean = 0
+  private leanT = 0
+  private slim(fps: number, want: number) {
+    if (this.lean >= 2) return
+    this.leanT = this.stuck > 0 && fps < want * 0.9 ? this.leanT + 1 : 0
+    if (this.leanT < 6) return
+    this.leanT = 0
+    this.lean++
+    this.sky.shadows.slow = Math.max(this.strained, this.lean)
+    this.streamer?.setQuality(this.settings.quality, this.reach())
+    this.crowdSize()
+  }
+  private crowdSize() {
+    const n = Math.round(this.settings.traffic * (1 - 0.3 * this.lean))
+    this.traffic.setCount(n)
+    this.peds.setCount(n * 1.7)
+  }
   private strained = 0
   private strainT = 0
   private strain(fps: number, want: number, min: number) {
@@ -789,7 +811,7 @@ export class Game {
     this.strained++
     this.overhaul.strain = this.strained
     this.overhaul.applyQuality()
-    this.sky.shadows.slow = this.strained
+    this.sky.shadows.slow = Math.max(this.strained, this.lean)
     this.post.setSamples(this.samples())
   }
 
@@ -800,7 +822,7 @@ export class Game {
       this.scaledFor = q
       // 4K is reached from below: it starts at the size of the screen and grows only while the graphics card keeps up
       this.resScale = q === 'ultra' && !isTouch() ? this.nativeScale() : 1
-      this.strained = this.strainT = 0
+      this.strained = this.strainT = this.lean = this.leanT = 0
       this.sky.shadows.slow = 0
       if (this.overhaul) this.overhaul.strain = 0
       this.perfLow = this.perfHigh = this.before = this.stuck = 0
@@ -814,8 +836,8 @@ export class Game {
     this.streamer?.setQuality(q, this.reach())
     this.post.bloom.enabled = q !== 'low'
     this.post.lite = q === 'low'
-    this.traffic.setCount(this.settings.traffic)
-        this.onResize()
+    this.crowdSize()
+    this.onResize()
     this.save()
   }
 
@@ -2559,7 +2581,9 @@ export class Game {
       cam.updateProjectionMatrix()
     }
     this.lamps.update(this.camera.position)
+    this.streamer?.cull(cam, this.renderer.shadowMap.needsUpdate ? this.sky.shadows.frusta() : [])
     this.post.render(dt)
+    this.streamer?.uncull()
     if (cam.fov !== baseFov) {
       cam.fov = baseFov
       cam.updateProjectionMatrix()
@@ -2580,6 +2604,7 @@ export class Game {
     }
   }
 
+  private beat = 0
   private physics(h: number) {
     const v = this.player
     const { thr, brk, steer, hb } = this.readControls()
@@ -2609,7 +2634,14 @@ export class Game {
     this.traffic.update(h, focus, { chase: this.heat >= 1 })
     this.traffic.walkers = this.peds.crossers
     const ais = this.traffic.all()
-    for (const a of ais) if (a.v.group.visible) a.v.step(h, this.ctx)
+    this.beat++
+    for (const a of ais) {
+      if (!a.v.group.visible) continue
+      const d2 = (a.v.x - focus.x) ** 2 + (a.v.z - focus.z) ** 2
+      // far off a car is a few pixels: half the steps of twice the length look the same
+      if (a.police || d2 < 130 * 130) a.v.step(h, this.ctx)
+      else if ((this.beat + a.turn) % 2 === 0) a.v.step(h * 2, this.ctx)
+    }
     for (const p of this.parked) p.step(h, this.ctx)
     // a braked car holds on a slope instead of creeping
     for (const p of this.onFoot ? [v, ...this.parked] : this.parked)
@@ -3016,15 +3048,24 @@ export class Game {
       c.group.visible = true
       c.setLights(this.sky.night > 0.25 || this.sky.rain > 0.5, 0)
       c.sync(dt, this.ctx)
-      c.group.traverse((o) => {
-        if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = d2 < 90 * 90
-      })
+      const near = d2 < 90 * 90
+      if (c.group.userData.shade !== near || c.group.userData.far !== a.isFar) {
+        c.group.userData.shade = near
+        c.group.userData.far = a.isFar
+        c.group.traverse((o) => {
+          // seats, dials and badges never did cast one of their own
+          if (!(o as THREE.Mesh).isMesh) return
+          o.userData.casts ??= o.castShadow
+          o.castShadow = near && o.userData.casts
+        })
+      }
       if (c.model.bar) {
         const on = Math.floor(t * 6) % 2 === 0
         c.model.bar.blue.color.set(on ? '#2b55ff' : '#0a1a66')
         c.model.bar.red.color.set(on ? '#5a0a0a' : '#ff2a2a')
       }
     }
+    this.traffic.drawFar()
     void active
   }
 
@@ -3343,7 +3384,18 @@ export class Game {
       return
     }
     const spk = v.speed * 3.6
-    const cine = this.post?.useCine(mode === 'play' && !this.onFoot && this.camMode >= 4 && !this.inShop && !this.inHome) ?? null
+    const open = mode === 'play' && !this.inShop && !this.inHome,
+      film = open && !this.onFoot && this.camMode >= 4,
+      soft = open && !film && this.settings.dof && this.strained < 1 && ((this.onFoot && !this.footFP) || (!this.onFoot && (this.camMode === 0 || this.camMode === 2)))
+    const pass = this.post?.useCine(film || soft) ?? null
+    const cine = film ? pass : null
+    if (soft && pass) {
+      pass.shutter = 0
+      pass.car = null
+      pass.focal = 60
+      pass.fstop = 4
+      pass.focus = Math.max(this.onFoot ? 5 : 9, (this.onFoot ? 0 : cam.position.distanceTo(v.group.position)) + 3)
+    }
     if (mode === 'menu') {
       this.menuAngle += dt * 0.25
       const [a, r] = this.menuOrbit(v.x, v.z, v.spec.length * 1.6 + 4, dt)
