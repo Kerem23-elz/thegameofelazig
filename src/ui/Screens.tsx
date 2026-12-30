@@ -122,6 +122,10 @@ export function SettingsPanel({ game, compact }: { game: Game; compact?: boolean
         <span>Tuş ipuçlarını göster</span>
       </label>
       <label className="check">
+        <input type="checkbox" checked={s.lookUp} onChange={(e) => set({ lookUp: e.target.checked })} />
+        <span>Sohbette bilgi sorularına internetten (Vikipedi) bak</span>
+      </label>
+      <label className="check">
         <input type="checkbox" checked={s.showFps} onChange={(e) => set({ showFps: e.target.checked })} />
         <span>FPS sayacı</span>
       </label>
