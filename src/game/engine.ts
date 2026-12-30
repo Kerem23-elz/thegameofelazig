@@ -26,6 +26,8 @@ import { EXTRA_LANDMARKS } from './signature'
 import { CATALOG, GREET, type Item } from './shopdata'
 import type { Shop } from './shops'
 import { HOME, grandparentsAtHome } from './home'
+import { Company, type Here } from './company'
+import { FOLK, isPal, type Plan, type Who } from './pals'
 import { Brain, type Line, type Mind, type Scene } from './brain'
 import { lookUp } from './learn'
 import { asleep, KIN_SOLID, KINROOM, KinHome } from './kinhome'
@@ -371,6 +373,8 @@ export class Game {
   /** in the grandparents' flat (inHome is set as well) */
   atKin = false
   kin: KinHome | null = null
+  /** family and friends */
+  company!: Company
   brain = new Brain()
   private bubbles: Bubbles | null = null
   private mate: Ped | null = null
@@ -544,6 +548,19 @@ export class Game {
     }
     this.match = new MatchDay({ scene: this.scene, hf: w.hf, peds: this.peds, audio: this.audio, notify: (t, k) => this.notify(t, k), fans: { low: 1800, medium: 4500, high: 8000, ultra: 11500 }[this.settings.quality] })
     w.solids.push(...this.match.solids)
+    this.company = new Company({
+      peds: this.peds,
+      match: this.match,
+      notify: (t, k) => this.notify(t, k),
+      say: (p, t, n) => this.sayOver(p, t, n),
+      step: (px, pz, x, z) => this.passable(px, pz, x, z),
+      clear: (x, z) => this.inShop || this.inHome ? true : !w.bIndex.insideAny(x, z, 0.35),
+      seen: (x, z) => {
+        const c = this.camera.position,
+          g = this.peds.gaze
+        return (x - c.x) * g.x + (z - c.z) * g.z > 0.35 * Math.hypot(x - c.x, z - c.z)
+      },
+    })
     // everything that stands inside the bowl answers to the floodlights
     const bowl = (o: THREE.Object3D) => o.traverse((m) => {
       const mat = (m as THREE.Mesh).material
@@ -1366,6 +1383,7 @@ export class Game {
       road: this.hud.road,
       flat: this.atKin,
       match: this.match.next(),
+      folk: this.company.folk,
       mission: this.hud.mission?.name ?? '',
       find: (q) => {
         const x = this.atKin ? this.homeBack.x : h.x,
@@ -1386,11 +1404,12 @@ export class Game {
   private talkFirst(): Ped | null {
     const h = this.peds.hero,
       k = this.kin
-    const t = k && this.peds.nearestTalker(h.x, h.z, 2.7)
+    const t = k && this.peds.nearestTalker(h.x, h.z, 2.7, true)
     return t && Math.hypot(t.x - h.x, t.z - h.z) < this.distTo(k.leaveX, k.leaveZ) ? t : null
   }
   private mindOf(t: Ped): Mind {
     if (t.mind) return t.mind
+    if (isPal(t.who)) return (t.mind = this.brain.mind({ female: t.female, name: t.name, role: t.role, pal: t.who }))
     const kin = t.old ? (t.name?.startsWith('Suna') ? 'suna' : t.name?.startsWith('Mehmet dede') ? 'mehmet' : undefined) : undefined
     const known = kin && this.kinMinds[kin]
     if (known) return (t.mind = known)
@@ -1412,7 +1431,7 @@ export class Game {
     this.peds.moveHero(h.x, h.z, Math.atan2(t.x - h.x, t.z - h.z), 0)
     this.kinLines = []
     this.kinT = 22
-    this.hud.chat = { name: m.name, role: m.kin ? (this.atKin ? '' : '1. kat penceresinde') : t.role || m.job, log: [], quick: [], typing: false }
+    this.hud.chat = { name: m.name, role: t.who && !isPal(t.who) ? 'Seninle geziyor' : m.kin ? (this.atKin ? '' : '1. kat penceresinde') : t.role || m.job, log: [], quick: [], typing: false }
     this.hear(this.brain.hello(m, this.scene4()), 0)
   }
   /** the player says something */
@@ -1478,11 +1497,32 @@ export class Game {
     } else if (a.t === 'bye') {
       const c = this.hud.chat
       setTimeout(() => this.hud.chat === c && this.closeChat(), 1700)
+    } else if (a.t === 'come' || a.t === 'stay' || a.t === 'plan') {
+      const id = t.who ?? (this.mind?.kin as Who | undefined)
+      if (!id) return
+      const c = this.hud.chat
+      if (a.t === 'stay') {
+        // the words are heard before they go
+        setTimeout(() => {
+          if (this.hud.chat === c) this.closeChat()
+          this.company.part(id)
+          this.notify(`${FOLK[id].name} eve döndü`)
+        }, 1900)
+        return
+      }
+      // whoever stood at the window or sits in the flat comes out with the player
+      setTimeout(() => {
+        if (this.hud.chat === c && !t.who) this.closeChat()
+        this.company.join(id)
+      }, t.who && this.company.of(id).state === 'with' ? 0 : 1500)
+      if (a.t === 'plan') setTimeout(() => this.outing(a.what, a.p), 1600)
+      else this.notify(`${FOLK[id].name} seninle geliyor`, 'good')
     }
   }
   /** the two of them, wherever they are now: in the flat or at the window */
   private kinPair(): Ped[] {
     if (this.atKin) return this.kin?.people ?? []
+    if (this.peds.buddies.some((p) => p.old)) return this.peds.buddies.filter((p) => p.old)
     return this.peds.npcList.filter((p) => p.active && p.old && (p.name === 'Suna babaanne' || p.name === 'Mehmet dede'))
   }
   private kinLines: Line[] = []
@@ -1514,7 +1554,7 @@ export class Game {
       this.study()
     }
     const l = this.kinLines.shift()!
-    const p = two.find((q) => q.name!.startsWith(l.kin === 'suna' ? 'Suna' : 'Mehmet'))!
+    const p = isPal(l.kin) ? this.company.of(l.kin).p : two.find((q) => q.name!.startsWith(l.kin === 'suna' ? 'Suna' : 'Mehmet'))!
     const secs = 2.2 + l.text.length * 0.045
     this.sayOver(p, l.text, secs)
     if (this.kin && this.atKin) this.kin.pair = secs + 0.6
@@ -1543,11 +1583,84 @@ export class Game {
     if (this.atKin && k && playing) k.update(dt, this.sky.hour, this.sky.night, h.x, h.z)
     if (playing) this.kinTalk(dt)
     // nobody stands at the window while they are asleep or have the player with them
-    this.peds.atWindow(!this.atKin && !asleep(this.sky.hour))
+    const up = !this.atKin && !asleep(this.sky.hour)
+    this.peds.atWindow((p) => up && !(this.company.of(p.female ? 'suna' : 'mehmet').state === 'with'))
+    if (playing) this.together(dt)
     const t = this.mate
     if (t && (!this.onFoot || this.hud.overlay || !t.active || t.down >= 0 || t.mode || h.down >= 0 || Math.hypot(t.x - h.x, t.z - h.z) > (t.reach ?? 0) + 5)) this.closeChat()
     if ((h.talk ?? 0) > 0) h.talk = h.talk! - dt
     this.bubbles?.update(playing ? dt : 0, this.camera, this.canvas.clientWidth, this.canvas.clientHeight, playing)
+  }
+
+  // ---------- family and friends ----------
+  private here(): Here {
+    const kind = !this.onFoot ? 'car' : this.job ? 'out' : this.inStand ? 'stand' : this.atKin ? 'flat' : this.inHome || this.inShop ? 'room' : 'street'
+    const key = kind === 'room' ? (this.inHome ? 'home' : 'shop' + this.inShop!.id) : kind
+    return { kind, key, hour: this.sky.hour, rain: this.sky.rain > 0.2 && this.sky.snowTarget < 0.2, stars: this.hud.stars, match: this.match.next(), harput: /harput/i.test(this.hud.district), goals: this.match.game?.score[0] ?? 0, car: this.player, fare: !!this.farePax }
+  }
+  private together(dt: number) {
+    const f = this.onFoot ? this.peds.hero : this.player,
+      h = this.here(),
+      c = this.company
+    c.update(dt, h)
+    const o = c.plan
+    const r = c.check(dt, f.x, f.z, h)
+    if (r === 'next' && o) {
+      this.notify(`Sıradaki durak: ${o.name}`, 'mission')
+      this.setWaypoint(o.x, o.z)
+    } else if (r) this.outingDone()
+  }
+  private outingDone() {
+    const c = this.company,
+      o = c.plan
+    if (!o) return
+    c.plan = null
+    if (o.what === 'ev') return
+    this.stats.outings++
+    const pay = o.what === 'mac' ? 300 : 200
+    this.money += pay
+    this.combat.hp = 100
+    this.boost = Math.min(600, this.boost + 90)
+    const who = c.party.map((q) => FOLK[q.id].name).join(', ')
+    this.notify(`${who} ile ${{ mac: 'maç keyfi', harput: 'Harput gezisi', gez: 'şehir turu', yemek: 'yemek', yer: 'gezi', ev: '' }[o.what]} · keyfin yerinde, can 100 · +₺${pay}`, 'good')
+    this.audio.chime()
+    this.save()
+  }
+  /** "maça gidelim": marks the way and tells what to do */
+  outing(what: Plan, p?: { name: string; x: number; z: number }) {
+    const c = this.company
+    if (!c.party.length) return
+    const h = this.onFoot && !this.inHome && !this.inShop ? this.peds.hero : this.onFoot ? (this.inHome ? this.homeBack : this.shopBack) : this.player
+    const near = (l: { name: string; x: number; z: number }[]) => l.sort((a, b) => Math.hypot(a.x - h.x, a.z - h.z) - Math.hypot(b.x - h.x, b.z - h.z))
+    const find = (q: string) => this.searchPlaces(q)[0]
+    let stops: { name: string; x: number; z: number }[] = []
+    if (what === 'mac') stops = [{ name: 'Atatürk Stadyumu', ...this.match.office() }]
+    else if (what === 'ev' && this.world.home) stops = [{ name: 'Kaya Apartmanı', x: this.world.home.doorX, z: this.world.home.doorZ }]
+    else if (what === 'harput') stops = [find('harput kalesi') ?? find('harput')].filter(Boolean)
+    else if (what === 'yemek') stops = near(this.world.shops.filter((s) => s.kind === 'restaurant').map((s) => ({ name: s.n, x: s.x, z: s.z }))).slice(0, 1)
+    else if (what === 'yer' && p) stops = [p]
+    else {
+      const l = ['kultur park', 'firat universitesi', 'gazi caddesi', 'elazig muzesi', 'izzetpasa camii', 'harput kalesi', 'ulu cami', 'park 23', 'hazar golu'].map(find).filter(Boolean)
+      stops = near(l).filter((q) => Math.hypot(q.x - h.x, q.z - h.z) > 150).slice(0, 4).sort(() => Math.random() - 0.5).slice(0, 2)
+    }
+    if (!stops.length) return this.notify('Oraya giden yol bulunamadı')
+    const [a, ...next] = stops
+    c.start({ what, name: a.name, x: a.x, z: a.z, next, t: 0 })
+    this.setWaypoint(a.x, a.z)
+    this.notify(what === 'mac' ? `Maça gidiyorsunuz · ${this.match.open ? 'gişeden bilet al, tribüne gir' : this.match.next()}` : what === 'yemek' ? `${a.name} · bir şeyler ısmarla, beraber yiyin` : what === 'ev' ? 'Eve dönüyorsunuz' : `${a.name} · haritada işaretli${next.length ? `, sonra ${next[0].name}` : ''}`, 'mission')
+  }
+  /** the page of the telephone */
+  folkList() {
+    return (['volkan', 'tuba', 'eymen', 'omer', 'egemen', 'ceyhun', 'suna', 'mehmet'] as Who[]).map((id) => ({ id, name: FOLK[id].name, rel: FOLK[id].rel, status: this.company.status(id, this.sky.hour), with: this.company.of(id).state === 'with', coming: this.company.of(id).coming > 0 }))
+  }
+  callFolk(id: Who) {
+    const c = this.company
+    if (c.of(id).state === 'with') {
+      if (this.mate?.who === id) this.closeChat()
+      c.part(id)
+      this.notify(`${FOLK[id].name} eve döndü`)
+    } else if (this.hud.stars > 1) this.notify('Peşinde polis varken kimse gelmek istemiyor', 'bad')
+    else this.notify(c.call(id, this.sky.hour))
   }
 
   // ---------- burglary ----------
@@ -1989,13 +2102,21 @@ export class Game {
       msg = 'Canın tamamen doldu'
     } else if (fx.t === 'none') msg = fx.msg
     this.notify(msg, 'good')
+    if (fx.t === 'food' && this.company.ate(s)) {
+      // father and mother do not let anybody else pay
+      if (this.company.party.some((q) => q.id === 'volkan' || q.id === 'tuba')) {
+        this.money += it.p
+        this.notify(`${it.n} · hesabı ${FOLK[this.company.party.find((q) => q.id === 'volkan' || q.id === 'tuba')!.id].name} ödedi, afiyet olsun!`, 'good')
+      }
+      if (this.company.plan?.what === 'yemek') setTimeout(() => this.outingDone(), 2500)
+    }
     this.shopView(s, 'Teşekkürler, yine bekleriz!')
     this.audio.chime()
     this.save()
   }
-  private talkTo(): boolean {
+  private talkTo(own = false): boolean {
     const h = this.peds.hero
-    const t = this.peds.nearestTalker(h.x, h.z, 2.7)
+    const t = this.peds.nearestTalker(h.x, h.z, 2.7, own)
     if (!t) return false
     this.stats.talks++
     this.openChat(t)
@@ -2015,14 +2136,15 @@ export class Game {
         return this.openShop(mc ? this.mallShop(mc) : this.inShop)
       }
       if (this.nearShopDoor()) return this.leaveShop()
-      return
+      return void this.talkTo(true)
     }
     if (this.onFoot && this.inHome) {
       const lt = this.nearLoot()
       if (lt) return this.takeLoot(lt)
       if (this.nearBed()) return this.sleep()
-      if (this.atKin && this.talkFirst()) return void this.talkTo()
+      if (this.atKin && this.talkFirst()) return void this.talkTo(true)
       if (this.nearLeave()) return this.leaveHome()
+      if (!this.job) this.talkTo(true)
       return
     }
     if (this.onFoot && this.inStand) return this.leaveStand()
@@ -2044,6 +2166,7 @@ export class Game {
         if (this.nearBusStop()) return this.rideBus()
         const hd = this.nearHouseDoor()
         if (hd) return this.startPick(hd)
+        if (this.talkTo(true)) return
       }
     }
     const v = this.player
@@ -2138,35 +2261,6 @@ export class Game {
       const want = this.footYaw + this.orbit
       yaw = hero.yaw + Math.atan2(Math.sin(want - hero.yaw), Math.cos(want - hero.yaw)) * Math.min(1, 22 * h)
     }
-    if (this.inShop?.kind === 'mall') {
-      const M = MALL_IN
-      const hero0 = this.peds.hero
-      x = clamp(x, M.x - M.hw + 0.4, M.x + M.hw - 0.4)
-      z = clamp(z, M.z - M.hd + 0.4, M.z + M.hd - 0.5)
-      // inside a store bay the partitions keep you in that bay; the corridor is open
-      if (Math.abs(hero0.x - M.x) > M.cw + 0.2) {
-        const bi = Math.floor((hero0.z - (M.z - M.hd)) / M.bay)
-        const lo = M.z - M.hd + bi * M.bay + 0.45,
-          hi = M.z - M.hd + (bi + 1) * M.bay - 0.45
-        z = clamp(z, lo, hi)
-      } else if (Math.abs(x - M.x) > M.cw + 0.2) {
-        const bi = Math.floor((z - (M.z - M.hd)) / M.bay)
-        void bi
-      }
-      this.peds.moveHero(x, z, yaw, sp)
-      this.footHold = sp
-      return
-    }
-    if (this.inShop) {
-      x = clamp(x, SHOP_IN.x - SHOP_IN.hw + 0.35, SHOP_IN.x + SHOP_IN.hw - 0.35)
-      z = clamp(z, SHOP_IN.z - SHOP_IN.hd + 0.35, SHOP_IN.z + SHOP_IN.hd - 0.35)
-      // counter is solid
-      const cz = SHOP_IN.z - SHOP_IN.hd + 1.35
-      if (Math.abs(x - SHOP_IN.x) < 1.75 && z < cz + 0.6) z = cz + 0.6
-      this.peds.moveHero(x, z, yaw, sp)
-      this.footHold = sp
-      return
-    }
     if (this.inStand) {
       const q = this.match.hold(x, z)
       this.peds.groundY = q.y - 0.18
@@ -2175,10 +2269,36 @@ export class Game {
       this.footHold = sp
       return
     }
+    ;[x, z] = this.passable(hero.x, hero.z, x, z)
+    this.peds.moveHero(x, z, yaw, sp)
+    this.footHold = sp
+  }
+  /** a step from (px, pz) to (x, z) as far as walls, furniture, cars and posts allow it */
+  private passable(px: number, pz: number, x: number, z: number): [number, number] {
+    if (this.inShop?.kind === 'mall') {
+      const M = MALL_IN
+      x = clamp(x, M.x - M.hw + 0.4, M.x + M.hw - 0.4)
+      z = clamp(z, M.z - M.hd + 0.4, M.z + M.hd - 0.5)
+      // inside a store bay the partitions keep you in that bay; the corridor is open
+      if (Math.abs(px - M.x) > M.cw + 0.2) {
+        const bi = Math.floor((pz - (M.z - M.hd)) / M.bay)
+        const lo = M.z - M.hd + bi * M.bay + 0.45,
+          hi = M.z - M.hd + (bi + 1) * M.bay - 0.45
+        z = clamp(z, lo, hi)
+      }
+      return [x, z]
+    }
+    if (this.inShop) {
+      x = clamp(x, SHOP_IN.x - SHOP_IN.hw + 0.35, SHOP_IN.x + SHOP_IN.hw - 0.35)
+      z = clamp(z, SHOP_IN.z - SHOP_IN.hd + 0.35, SHOP_IN.z + SHOP_IN.hd - 0.35)
+      // counter is solid
+      const cz = SHOP_IN.z - SHOP_IN.hd + 1.35
+      if (Math.abs(x - SHOP_IN.x) < 1.75 && z < cz + 0.6) z = cz + 0.6
+      return [x, z]
+    }
     ;[x, z] = MatchDay.push(x, z)
     if (this.inHome) {
       const R = this.room()
-      const px = hero.x
       x = clamp(x, R.x - R.hw + 0.35, R.x + R.hw - 0.35)
       z = clamp(z, R.z - R.hd + 0.35, R.z + R.hd - 0.35)
       if (this.job) {
@@ -2199,9 +2319,7 @@ export class Game {
             else z += Math.sign(dz || 1) * oz
           }
         }
-      this.peds.moveHero(x, z, yaw, sp)
-      this.footHold = sp
-      return
+      return [x, z]
     }
     // walls
     for (let i = 0; i < 2; i++) {
@@ -2238,8 +2356,7 @@ export class Game {
         z = o.z + (dz / d) * (o.r + 0.3)
       }
     }
-    this.peds.moveHero(x, z, yaw, sp)
-    this.footHold = sp
+    return [x, z]
   }
 
   // ---------- gameplay helpers ----------
@@ -3921,9 +4038,10 @@ export class Game {
       const hr = this.peds.hero
       const steal = this.shopOpen || this.inHome || this.inShop ? null : this.stealTarget()
       const talker = this.shopOpen ? null : this.peds.nearestTalker(hr.x, hr.z, 2.7)
+      const own = this.shopOpen || talker || this.job ? null : this.peds.nearestTalker(hr.x, hr.z, 2.7, true)
       const lt = this.nearLoot()
       const hd = this.inHome || this.inShop ? null : this.nearHouseDoor()
-      h.prompt = this.hud.sleeping || this.hud.chat || this.hud.bell ? '' : this.inStand ? (this.match.arms ? '[F] Bırak · [E] Stadyumdan çık' : '[F] Omuz omuza · [E] Stadyumdan çık') : this.matchSpot() ? this.matchPrompt() : this.pick ? '[E] Pimi oturt' : this.job ? (lt ? `[E] ${lt.n} · al` : this.nearLeave() ? '[E] Sessizce çık' : 'Eşyaları topla · koşma, ses yapma') : this.inShop ? (this.shopOpen ? '' : this.nearCounter() ? (this.mallCounter() ? `[E] ${this.mallCounter()!.brand.n} · ${this.mallCounter()!.brand.role} ile alışveriş` : `[E] ${this.inShop.npc.role} ile alışveriş`) : this.nearShopDoor() ? '[E] Dışarı çık' : (this.inShop.kind === 'mall' ? 'Mağazalara gir, tezgâha yaklaş: alışveriş · çıkış kapısına yaklaş: çık' : 'Tezgâha yaklaş: alışveriş · kapıya yaklaş: çık')) : this.inHome ? (this.nearBed() ? '[E] Uyu · sabaha kadar' : this.atKin && this.talkFirst() ? `[E] ${this.talkFirst()!.name} ile konuş` : this.nearLeave() ? '[E] Evden çık' : this.atKin ? ( 'Yanlarına git: sohbet et · kapıya yaklaş: çık') : 'Yatağa yaklaş: uyu · kapıya yaklaş: çık') : this.nearHomeDoor() ? '[E] Kaya Apartmanı · evin ya da babaannenle deden' : !this.shopOpen && !sh && this.nearCar() ? '[E] Araca bin' : !this.shopOpen && !sh && steal ? (steal.own ? `[E] ${steal.own.spec.name} · araca bin` : `[E] ${steal.kerb ? SPECS[steal.kerb.spec].name : steal.ai!.v.spec.name} · aracı çal`) : this.nearBusStop() && !this.shopOpen ? '[E] Otobüse bin · ₺5 · ' + this.nearBusStop()!.n : this.shopOpen ? '' : sh ? ((INTERIOR_KINDS as string[]).includes(sh.kind) ? `[E] ${sh.n} · içeri gir` : `[E] ${sh.n} · ${sh.npc.role} ile konuş`) : hd && !talker && !this.nearCar() ? (hd.robbed ? 'Bu ev boşaltılmış' : '[E] Kilidi zorla · ev soy') : talker ? `[E] ${talker.name ?? 'Yaya'} ile konuş` : this.nearCar() ? '[E] Araca bin' : !h.hero!.lock ? 'Nişan ve dövüş için ekrana tıkla' : ''
+      h.prompt = this.hud.sleeping || this.hud.chat || this.hud.bell ? '' : this.inStand ? (this.match.arms ? '[F] Bırak · [E] Stadyumdan çık' : '[F] Omuz omuza · [E] Stadyumdan çık') : this.matchSpot() ? this.matchPrompt() : this.pick ? '[E] Pimi oturt' : this.job ? (lt ? `[E] ${lt.n} · al` : this.nearLeave() ? '[E] Sessizce çık' : 'Eşyaları topla · koşma, ses yapma') : this.inShop ? (this.shopOpen ? '' : this.nearCounter() ? (this.mallCounter() ? `[E] ${this.mallCounter()!.brand.n} · ${this.mallCounter()!.brand.role} ile alışveriş` : `[E] ${this.inShop.npc.role} ile alışveriş`) : this.nearShopDoor() ? '[E] Dışarı çık' : own ? `[E] ${own.name} ile konuş` : (this.inShop.kind === 'mall' ? 'Mağazalara gir, tezgâha yaklaş: alışveriş · çıkış kapısına yaklaş: çık' : 'Tezgâha yaklaş: alışveriş · kapıya yaklaş: çık')) : this.inHome ? (this.nearBed() ? '[E] Uyu · sabaha kadar' : this.atKin && this.talkFirst() ? `[E] ${this.talkFirst()!.name} ile konuş` : this.nearLeave() ? '[E] Evden çık' : own ? `[E] ${own.name} ile konuş` : this.atKin ? ( 'Yanlarına git: sohbet et · kapıya yaklaş: çık') : 'Yatağa yaklaş: uyu · kapıya yaklaş: çık') : this.nearHomeDoor() ? '[E] Kaya Apartmanı · evin ya da babaannenle deden' : !this.shopOpen && !sh && this.nearCar() ? '[E] Araca bin' : !this.shopOpen && !sh && steal ? (steal.own ? `[E] ${steal.own.spec.name} · araca bin` : `[E] ${steal.kerb ? SPECS[steal.kerb.spec].name : steal.ai!.v.spec.name} · aracı çal`) : this.nearBusStop() && !this.shopOpen ? '[E] Otobüse bin · ₺5 · ' + this.nearBusStop()!.n : this.shopOpen ? '' : sh ? ((INTERIOR_KINDS as string[]).includes(sh.kind) ? `[E] ${sh.n} · içeri gir` : `[E] ${sh.n} · ${sh.npc.role} ile konuş`) : hd && !talker && !this.nearCar() ? (hd.robbed ? 'Bu ev boşaltılmış' : '[E] Kilidi zorla · ev soy') : talker ? `[E] ${talker.name ?? 'Yaya'} ile konuş` : this.nearCar() ? '[E] Araca bin' : own ? `[E] ${own.name} ile konuş` : !h.hero!.lock ? 'Nişan ve dövüş için ekrana tıkla' : ''
     }
     else if (v.speed < 3 && !h.prompt && h.mode === 'play') h.prompt = '[E] Araçtan çık'
     h.mode = this.hud.mode
