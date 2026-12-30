@@ -5,7 +5,21 @@ import { FullMap, Menu, Pause, Splash } from './ui/Screens'
 import { Phone } from './ui/Phone'
 import { TouchControls, isTouchDevice } from './ui/Touch'
 
-export default function App() {
+const canDraw = () => {
+  try {
+    return !!document.createElement('canvas').getContext('webgl2')
+  } catch {
+    return false
+  }
+}
+const drawable = canDraw()
+
+export default function App({ about }: { about: string }) {
+  // search engines and old browsers get the page about the game in place of a black screen
+  return drawable ? <Play /> : <div dangerouslySetInnerHTML={{ __html: about }} />
+}
+
+function Play() {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [game, setGame] = useState<Game | null>(null)
   const [hud, setHud] = useState<Hud | null>(null)

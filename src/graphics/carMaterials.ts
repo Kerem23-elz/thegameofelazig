@@ -1,14 +1,16 @@
 import * as THREE from 'three'
 import { shared } from '../game/shared'
+import { PROBE } from './reflectionProbe'
 
 /** strength of what car bodies mirror; one value for all, so paint, glass and chrome belong to the same street */
 export const CAR_REFLECTION = { value: 1.9 }
 
 /**
  * Car paint, glass and chrome mirror the street they stand in: a row of house fronts with lit storeys slides over the body as the
- * car drives, in front of the sky that the environment map already holds. No extra drawing is needed for it.
+ * car drives, in front of the sky that the environment map already holds. No extra drawing is needed for it. On the higher
+ * settings the real street takes its place, see reflectionProbe.ts.
  */
-export function carGloss<T extends THREE.MeshStandardMaterial>(m: T, kind: 'paint' | 'glass' | 'metal'): T {
+export function carGloss<T extends THREE.MeshStandardMaterial>(m: T, kind: 'paint' | 'glass' | 'metal' | 'rim'): T {
   const before = m.onBeforeCompile
   const key = m.customProgramCacheKey()
   m.onBeforeCompile = (sh, r) => {
@@ -16,14 +18,27 @@ export function carGloss<T extends THREE.MeshStandardMaterial>(m: T, kind: 'pain
     sh.uniforms.uCgNight = shared.uNight
     sh.uniforms.uCgK = CAR_REFLECTION
     sh.uniforms.uCgSnow = shared.uSnow
+    sh.uniforms.uCgA = PROBE.a
+    sh.uniforms.uCgB = PROBE.b
+    sh.uniforms.uCgP = PROBE.k
+    sh.uniforms.uCgSunD = shared.uSunDir
+    sh.uniforms.uCgSunC = shared.uSunCol
+    // the turned face of a wheel: grooves run in circles round the axle
+    if (kind === 'rim') sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCgT;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCgT = normalMatrix * vec3(0.0, -position.z, position.y);')
     if (kind === 'paint') sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCgP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCgP = position;')
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
-uniform float uCgNight, uCgK, uCgSnow;
+uniform float uCgNight, uCgK, uCgSnow; uniform samplerCube uCgA, uCgB; uniform vec2 uCgP; uniform vec3 uCgSunD, uCgSunC;
+${kind === 'rim' ? 'varying vec3 vCgT;' : ''}
+// the street as the probe saw it: colour, and how much of it is not sky
+// the probe cannot see the ground right under it, so directions that look down keep the painted street
+float cgSide(float y) { return smoothstep(-0.32, -0.1, y); }
+vec4 cgProbe(vec3 d, float lod) { vec4 p = mix(textureLod(uCgA, d, lod), textureLod(uCgB, d, lod), uCgP.y); p.a = clamp(p.a * 1.7, 0.0, 1.0) * cgSide(d.y); return vec4(min(p.rgb / max(p.a, 0.05), vec3(8.0)), p.a * uCgP.x); }
 ${kind === 'paint' ? 'varying vec3 vCgP;' : ''}
-float cgH(vec2 p) { p = mod(p, 289.0); vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }`,
+float cgH(vec2 p) { p = mod(p, 289.0); vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float cgVn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(cgH(i), cgH(i + vec2(1.0, 0.0)), f.x), mix(cgH(i + vec2(0.0, 1.0)), cgH(i + 1.0), f.x), f.y); }`,
       )
       .replace(
         '#include <lights_fragment_maps>',
@@ -47,16 +62,39 @@ float cgH(vec2 p) { p = mod(p, 289.0); vec3 q = fract(vec3(p.xyx) * 0.1031); q +
   float cgM = (1.0 - smoothstep(cgB - cgS, cgB + cgS, cgY)) * smoothstep(-0.2, 0.5, cgY);
   float cgW = smoothstep(0.3, 0.3 + cgS, fract(cgY / 3.1)) * (1.0 - smoothstep(0.86 - cgS * 0.3, 0.86, fract(cgY / 3.1)));
   float cgV = mix(1.0, 0.3 + 0.26 * cgA - 0.12 * cgW, cgM);
+  // as bright as the sky beside it, which the lacquer shows dimmed
+  float cgDim = clamp(max(envMapIntensity * uCgK * 1.3, 0.6 * uCgNight), 0.0, 1.0);
   vec3 cgG = vec3(1.0, 0.72, 0.42) * uCgNight * cgM * cgW * step(0.45, cgA) * 0.16;
 #ifdef USE_CLEARCOAT
-  clearcoatRadiance = clearcoatRadiance * cgV * uCgK + cgG;
-  radiance *= mix(1.0, cgV, 0.6) * uCgK;
+  vec3 cgBase = cgT * reflect(-geometryViewDir, geometryNormal);
+  vec4 cgPc = vec4(0.0), cgPb = vec4(0.0);
+  if (uCgP.x > 0.0) { cgPc = cgProbe(cgR, 0.0); cgPb = cgProbe(cgBase, 3.0); }
+  clearcoatRadiance = mix(clearcoatRadiance * mix(cgV, 1.0, uCgP.x * cgSide(cgR.y)) * uCgK + cgG * (1.0 - uCgP.x * cgSide(cgR.y)), cgPc.rgb * cgDim, cgPc.a);
+  radiance = mix(radiance * mix(1.0, cgV, 0.6 * (1.0 - uCgP.x * cgSide(cgBase.y))) * uCgK, cgPb.rgb * cgDim, cgPb.a);
 #else
-  radiance = radiance * cgV * uCgK + cgG;
+  vec4 cgPc = uCgP.x > 0.0 ? cgProbe(cgR, 1.0 + material.roughness * 6.0) : vec4(0.0);
+  radiance = mix(radiance * mix(cgV, 1.0, uCgP.x * cgSide(cgR.y)) * uCgK + cgG * (1.0 - uCgP.x * cgSide(cgR.y)), cgPc.rgb * cgDim, cgPc.a);
 #endif
 }
 #endif`,
       )
+    if (kind === 'rim')
+      sh.fragmentShader = sh.fragmentShader.replace(
+        '#include <normal_fragment_begin>',
+        `#include <normal_fragment_begin>
+#ifdef USE_ANISOTROPY
+{ vec3 cgTt = vCgT - normal * dot(vCgT, normal);
+  if (dot(cgTt, cgTt) > 1e-8) { cgTt = normalize(cgTt); tbn = mat3(cgTt, cross(normal, cgTt), normal); } }
+#endif`,
+      )
+    // light from behind draws a bright line round the body
+    sh.fragmentShader = sh.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `{ vec3 cgE = normalize(vViewPosition);
+  float cgBk = max(dot(-cgE, (viewMatrix * vec4(uCgSunD, 0.0)).xyz), 0.0);
+  outgoingLight += uCgSunC * pow(1.0 - clamp(dot(normal, cgE), 0.0, 1.0), 4.0) * cgBk * cgBk * 0.10; }
+#include <opaque_fragment>`,
+    )
     if (kind === 'paint')
       sh.fragmentShader = sh.fragmentShader.replace(
         '#include <clearcoat_normal_fragment_maps>',
@@ -75,11 +113,11 @@ float cgH(vec2 p) { p = mod(p, 289.0); vec3 q = fract(vec3(p.xyx) * 0.1031); q +
   }
 #endif
   // road film on the sills and behind the wheels
-  float cgM2 = smoothstep(0.62, 0.22, vCgP.y) * (0.35 + 0.65 * cgH(floor(vCgP.zy * vec2(26.0, 34.0)))) * 0.3;
+  float cgM2 = smoothstep(0.62, 0.22, vCgP.y) * (0.35 + 0.65 * (0.6 * cgVn(vCgP.zy * vec2(9.0, 13.0)) + 0.4 * cgVn(vCgP.zy * vec2(31.0, 47.0)))) * 0.3;
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.20, 0.17, 0.13), cgM2);
   if (uCgSnow > 0.003) {
     float cgU = (vec4(normal, 0.0) * viewMatrix).y;
-    float cgSn = smoothstep(0.72, 0.95, cgU + (cgH(floor(vCgP.xz * 18.0)) - 0.5) * 0.12) * smoothstep(0.15, 0.8, uCgSnow);
+    float cgSn = smoothstep(0.72, 0.95, cgU + (cgVn(vCgP.xz * 18.0) - 0.5) * 0.12) * smoothstep(0.15, 0.8, uCgSnow);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.87, 0.95), cgSn);
   }
 }`,

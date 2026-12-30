@@ -20,6 +20,27 @@ body,
   background: #05070b;
   user-select: none;
 }
+.about {
+  max-width: 720px;
+  height: 100vh;
+  margin: 0 auto;
+  padding: 12vh 24px 40px;
+  overflow: auto;
+  line-height: 1.65;
+  color: #c5cfdc;
+  user-select: text;
+}
+.about h1,
+.about h2 {
+  color: #fff;
+  margin-bottom: 12px;
+}
+.about p {
+  margin-bottom: 18px;
+}
+.about a {
+  color: var(--amber);
+}
 .stage {
   position: fixed;
   inset: 0;

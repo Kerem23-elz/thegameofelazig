@@ -47,7 +47,7 @@ export default defineConfig(({ mode }) => {
     // landing page at /, the game at /play/ and the locked panel at /admin/
     build: {
       rollupOptions: {
-        input: { main: page('index.html'), about: page('hakkinda.html'), gallery: page('galeri.html'), download: page('indir.html'), privacy: page('privacy.html'), play: page('play/index.html'), admin: page('admin/index.html') },
+        input: { main: page('index.html'), about: page('hakkinda.html'), gallery: page('galeri.html'), download: page('indir.html'), privacy: page('privacy.html'), play: page('play/index.html'), lost: page('404.html'), admin: page('admin/index.html') },
         output: {
           // the panel's own files lie under /admin/ as well, behind the login
           entryFileNames: (c) => (c.name === 'admin' ? 'admin/app/[name]-[hash].js' : 'assets/[name]-[hash].js'),

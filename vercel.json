@@ -23,6 +23,15 @@
       ]
     },
     {
+      "source": "/1.html",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ]
+    },
+    {
       "source": "/assets/(.*)",
       "headers": [
         {
@@ -60,6 +69,21 @@
     {
       "source": "/indir",
       "destination": "/indir.html",
+      "permanent": true
+    },
+    {
+      "source": "/index.html",
+      "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/play",
+      "destination": "/play/",
+      "permanent": true
+    },
+    {
+      "source": "/play/index.html",
+      "destination": "/play/",
       "permanent": true
     }
   ]

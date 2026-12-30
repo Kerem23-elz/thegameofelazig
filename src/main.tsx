@@ -3,9 +3,12 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 
-createRoot(document.getElementById('root')!).render(
+const root = document.getElementById('root')!
+// the page as it was written, for browsers that cannot draw the game
+const about = root.innerHTML
+createRoot(root).render(
   <StrictMode>
-    <App />
+    <App about={about} />
   </StrictMode>,
 )
 

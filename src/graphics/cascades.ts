@@ -21,6 +21,8 @@ if (!chunk.lights_fragment_begin.includes('csmLit')) {
   if (!DIR_SHADOW.test(src)) throw new Error('cascades: light chunk of this three version is not the expected one')
   const [r0, r1, r2] = RADIUS.map((r) => r.toFixed(1))
   const tap = (i: number) => `getShadow( directionalShadowMap[ ${i} ], directionalLightShadows[ ${i} ].shadowMapSize, directionalLightShadows[ ${i} ].shadowIntensity, directionalLightShadows[ ${i} ].shadowBias, directionalLightShadows[ ${i} ].shadowRadius, vDirectionalShadowCoord[ ${i} ] )`
+  // two metres towards the sun, in the depth of the near map
+  const up2 = (2 / DEPTH[0]).toFixed(5)
   chunk.lights_fragment_begin = src
     .replace(
       DIR_SHADOW,
@@ -43,6 +45,21 @@ if (!chunk.lights_fragment_begin.includes('csmLit')) {
 		float csmD = length( geometryPosition );
 		if ( csmD < ${r0} ) {
 			csmLit = ${tap(0)};
+			// contact hardening: what is thrown from more than two metres away has a wide soft edge, what stands on the ground a crisp one.
+			// The compare sampler gives no depth, so both kinds of caster are told apart by asking again from two metres nearer the sun.
+			// Written out by hand with one turned pattern for all: three calls of getShadow made every material slow to compile.
+			vec3 csmP = vDirectionalShadowCoord[ 0 ].xyz / vDirectionalShadowCoord[ 0 ].w;
+			#ifdef USE_REVERSED_DEPTH_BUFFER
+			csmP.z += ${up2} - directionalLightShadows[ 0 ].shadowBias;
+			#else
+			csmP.z += directionalLightShadows[ 0 ].shadowBias - ${up2};
+			#endif
+			float csmPhi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2;
+			vec2 csmA = vec2( cos( csmPhi ), sin( csmPhi ) ) / directionalLightShadows[ 0 ].shadowMapSize, csmB = vec2( - csmA.y, csmA.x );
+			#define CSM_T( u, v ) texture( directionalShadowMap[ 0 ], vec3( csmP.xy + csmA * u + csmB * v, csmP.z ) )
+			float csmFar = ( CSM_T( 1.2, 0.0 ) + CSM_T( -0.6, 1.04 ) + CSM_T( -0.6, -1.04 ) ) / 3.0;
+			float csmWide = ( csmFar + CSM_T( -4.4, 0.4 ) + CSM_T( 2.6, -4.3 ) + CSM_T( 2.9, 5.6 ) + CSM_T( -5.2, -6.0 ) + CSM_T( 8.6, 0.6 ) + CSM_T( -5.0, 6.9 ) ) / 7.0;
+			csmLit = csmWide * clamp( ( csmLit + 0.03 ) / ( csmFar + 0.03 ), 0.0, 1.0 );
 			float k = smoothstep( ${r0} * 0.82, ${r0} * 0.98, csmD );
 			if ( k > 0.0 ) csmLit = mix( csmLit, ${tap(1)}, k );
 		} else if ( csmD < ${r1} ) {
@@ -53,6 +70,20 @@ if (!chunk.lights_fragment_begin.includes('csmLit')) {
 	}
 #endif`,
     )
+}
+
+// specular anti-aliasing: where the relief changes from pixel to pixel the highlight is widened instead of flickering
+if (!chunk.lights_physical_fragment.includes('saaV')) {
+  const was = 'material.roughness = min( material.roughness, 1.0 );'
+  if (!chunk.lights_physical_fragment.includes(was)) throw new Error('cascades: material chunk of this three version is not the expected one')
+  chunk.lights_physical_fragment = chunk.lights_physical_fragment.replace(
+    was,
+    `${was}
+{ vec3 saaX = dFdx( normal ), saaY = dFdy( normal );
+  float saaV = min( 0.35 * ( dot( saaX, saaX ) + dot( saaY, saaY ) ), 0.16 );
+  float saaA = material.roughness * material.roughness;
+  material.roughness = sqrt( sqrt( min( saaA * saaA + saaV, 1.0 ) ) ); }`,
+  )
 }
 
 const right = new THREE.Vector3(),

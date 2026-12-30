@@ -3,7 +3,8 @@ import { lampOf } from './junctions'
 import type { NavGraph } from './roadnet'
 import { carProxy, SPECS, type CarSpec } from './carmodel'
 import { Vehicle, type PhysicsCtx } from './vehicle'
-import { clamp, wrapAngle } from './util'
+import { clamp, makeCanvas, wrapAngle } from './util'
+import { shared } from './shared'
 import { populateCar } from './humans'
 import { carGloss } from '../graphics/carMaterials'
 import { showCopies, tinted } from '../graphics/instances'
@@ -38,12 +39,27 @@ const FAR_MAX = 90
 const flip = new THREE.Matrix4().makeRotationY(Math.PI)
 
 /** all distant cars of one model are three meshes together, however many there are; their lamps one more */
+/** car glass as a painted ball (matcap): sky above, houses in the middle, street below. From 75 m nobody can tell, and it needs no light at all */
+function glassBall() {
+  const [c, x] = makeCanvas(64, 64)
+  const g = x.createLinearGradient(0, 0, 0, 64)
+  g.addColorStop(0, '#5f7388')
+  g.addColorStop(0.32, '#9fb0bf')
+  g.addColorStop(0.46, '#3a4148')
+  g.addColorStop(0.62, '#15191d')
+  g.addColorStop(1, '#0a0c0e')
+  x.fillStyle = g
+  x.fillRect(0, 0, 64, 64)
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  return t
+}
 class FarCars {
   readonly group = new THREE.Group()
   private sets = new Map<string, { m: THREE.InstancedMesh[]; n: number }>()
   private mats = [
     carGloss(new THREE.MeshPhysicalMaterial({ metalness: 0.42, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.03 }), 'paint'),
-    carGloss(new THREE.MeshStandardMaterial({ color: '#0b0f13', metalness: 0.55, roughness: 0.05 }), 'glass'),
+    new THREE.MeshMatcapMaterial({ matcap: glassBall() }),
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.3 }),
   ]
   private lamps = this.mesh(lampGeo, new THREE.MeshBasicMaterial(), FAR_MAX * 4, true)
@@ -73,6 +89,7 @@ class FarCars {
   }
   draw(cars: AICar[]) {
     for (const s of this.sets.values()) s.n = 0
+    ;(this.mats[1] as THREE.MeshMatcapMaterial).color.setScalar(0.75 - 0.7 * shared.uNight.value)
     let l = 0
     for (const a of cars) {
       const g = a.v.group

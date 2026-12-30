@@ -66,6 +66,10 @@ export function SettingsPanel({ game, compact }: { game: Game; compact?: boolean
         <span>Alan derinliği (uzaklar yumuşak, biraz daha ağır)</span>
       </label>
       <label className="check">
+        <input type="checkbox" checked={s.grain} onChange={(e) => set({ grain: e.target.checked })} />
+        <span>Film greni (çok hafif sinema dokusu)</span>
+      </label>
+      <label className="check">
         <input type="checkbox" checked={s.motionFx} onChange={(e) => set({ motionFx: e.target.checked })} />
         <span>Hız bulanıklığı ve renk kayması efekti</span>
       </label>

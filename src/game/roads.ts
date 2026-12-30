@@ -1,7 +1,7 @@
 import { displace, heightOf } from '../graphics/surfaces'
 import * as THREE from 'three'
 import { WET, wetRoad } from '../graphics/weatherMaterials'
-import { asphaltGrit, roadWear } from '../graphics/tiles'
+import { asphaltGrit, manhole, roadWear } from '../graphics/tiles'
 import type { Heightfield, RoadData } from './data'
 import type { NavGraph, RoadIndex } from './roadnet'
 import { mulberry } from './data'
@@ -66,10 +66,16 @@ const ASPHALT_COLOR = /* glsl */ `
   aCol = mix(aCol, vec3(0.018, 0.018, 0.020), aTar * 0.85);
   float aU = min(vMapUv.x, 1.0 - vMapUv.x);
   aCol = mix(aCol, vec3(0.17, 0.155, 0.13) * (0.6 + 0.7 * aG.b), smoothstep(0.05, 0.0, aU) * 0.55 * (0.4 + aW.a)); // grit washed to the kerb
+  // cast iron covers: one here and there, where the street happens to run
+  vec2 aMc = floor(vRoadXZ / 26.0), aMh = fract(sin(vec2(dot(aMc, vec2(12.9, 78.2)), dot(aMc, vec2(39.3, 11.1)))) * 4375.85);
+  vec2 aMq = (vRoadXZ - (aMc + 0.15 + 0.7 * aMh) * 26.0) / 0.84 + 0.5;
+  vec4 aMan = vec4(0.5, 0.5, 0.0, 0.0);
+  if (aMh.x + aMh.y > 0.75 && max(abs(aMq.x - 0.5), abs(aMq.y - 0.5)) < 0.5) aMan = textureGrad(uManhole, aMq, dFdx(vRoadXZ) / 0.84, dFdy(vRoadXZ) / 0.84);
   float aPaint = texture2D(map, vMapUv).r;
   // paint wears off the tops of the stones first
   aPaint *= mix(0.35, 0.95, smoothstep(0.10, 0.45, 0.62 - aAge * 0.45 + (0.5 - aG.a) * 0.5 + (aH.b - 0.4) * 0.5)) * (1.0 - 0.7 * aCr);
   aCol = mix(aCol, vec3(0.56, 0.55, 0.51) * (0.86 + 0.2 * aG.b), aPaint);
+  aCol = mix(aCol, vec3(0.085, 0.078, 0.07) * (0.35 + aMan.b), aMan.a);
   diffuseColor.rgb = aCol;
 `
 
@@ -80,17 +86,18 @@ function roadMaterial(kind: 'dual' | 'dash' | 'plain' | 'dirt'): THREE.MeshStand
     wetRoad(sh)
     sh.uniforms.uGrit = { value: asphaltGrit() }
     sh.uniforms.uWear = { value: roadWear() }
+    sh.uniforms.uManhole = { value: manhole() }
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uGrit, uWear;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uGrit, uWear, uManhole;')
       .replace('#include <map_fragment>', ASPHALT_COLOR)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor -= aTar * 0.3 + aPaint * 0.2;')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor -= aTar * 0.3 + aPaint * 0.2; roughnessFactor = mix(roughnessFactor, 0.45, aMan.a);')
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
         { float nd = length(vViewPosition);
           vec2 g1 = (aG.rg - 0.502) * 1.5 * (1.0 - smoothstep(8.0, 45.0, nd));
           vec2 g2 = vec2(-(aH.g - 0.502), aH.r - 0.502) * 0.3 * (1.0 - smoothstep(40.0, 160.0, nd));
-          vec2 g = (g1 + g2) * (1.0 - 0.7 * aTar) * (1.0 - 0.45 * aPaint);
+          vec2 g = (g1 + g2) * (1.0 - 0.7 * aTar) * (1.0 - 0.45 * aPaint) * (1.0 - aMan.a) + (aMan.rg - 0.502) * 2.2 * aMan.a;
           normal = normalize(normal - (viewMatrix * vec4(g.x, 0.0, g.y, 0.0)).xyz); }`,
       )
       // a headlight grazes dark asphalt at a few degrees and all but vanishes; add the pool the eye expects
@@ -101,6 +108,12 @@ function roadMaterial(kind: 'dual' | 'dash' | 'plain' | 'dirt'): THREE.MeshStand
         for (int si = 0; si < NUM_SPOT_LIGHTS; si++) {
           IncidentLight hl;
           getSpotLightInfo(spotLights[si], geometryPosition, hl);
+          // the lens of the lamp shapes its light: a bright middle, faint ribs, and a clean upper edge that rises to the right
+          { vec3 hd = normalize(geometryPosition - spotLights[si].position), ha = -spotLights[si].direction;
+            vec3 hs = normalize(cross(ha, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
+            float hx = dot(hd, hs), hy = dot(hd, cross(hs, ha));
+            float hr = 0.88 + 0.12 * sin(hx * 95.0) * (1.0 - smoothstep(0.1, 0.42, abs(hx)));
+            hl.color *= hr * (0.55 + 0.9 * exp(-hx * hx * 26.0)) * (1.0 - 0.75 * smoothstep(-0.012, 0.02, hy - max(hx, 0.0) * 0.16)); }
           vec3 hc = hl.color / (1.0 + 0.22 * max(hl.color.r, max(hl.color.g, hl.color.b)));
           reflectedLight.directDiffuse += hc * (diffuseColor.rgb * 0.6 + 0.012) * (0.75 + 0.25 * normal.y);
         }
