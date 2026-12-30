@@ -118,7 +118,7 @@ export function buildHome(lm: LMTarget | undefined): HomeInfo | null {
   }
 }
 
-/** Suna babaanne and Mehmet dede at their window on the third floor, waving to whoever comes down the street */
+/** Suna babaanne and Mehmet dede at their window on the first floor, waving to whoever comes down the street */
 export function grandparents(lm: LMTarget): NpcDef[] {
   const F = Math.max(12, Math.min(16, lm.l)) / 2
   const ca = Math.cos(lm.ang),
@@ -136,7 +136,6 @@ export function grandparents(lm: LMTarget): NpcDef[] {
       hair: 4,
       shirt: '#6d4a63',
       wave: 0,
-      lines: ['Hoş geldin yavrum! Aç mısın, sofra hazır.', 'Kuzum üstünü sıkı giy, hava serin.', 'Sana içli köfte yaptım, soğutma!', 'Yavaş sür o arabayı evladım, aklım sende kalıyor.', 'Allah yolunu açık etsin kuzum.'],
     },
     {
       ...base,
@@ -150,7 +149,11 @@ export function grandparents(lm: LMTarget): NpcDef[] {
       shirt: '#dcd8cc',
       jacket: '#5a4636',
       wave: 1,
-      lines: ['Gel hele torunum, çay demledim.', 'Bizim zamanımızda buralar hep bağ bahçeydi.', 'Elazığspor maçı var mı bu hafta torunum?', 'Arabanın yağına suyuna baktın mı evlat?', 'Babaannen sabahtan beri camda seni bekliyor.'],
     },
   ]
+}
+
+/** the same two indoors */
+export function grandparentsAtHome(): NpcDef[] {
+  return grandparents({ cx: 0, cz: 0, ang: 0, l: 14, y: 0 } as LMTarget).map((d) => ({ ...d, wave: undefined, reach: undefined, y: 0, coat: d.female }))
 }

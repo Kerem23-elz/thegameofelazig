@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { Game, Hud } from '../game/engine'
 import { MultiHudView } from './Multi'
 import { Icon } from './Icon'
+import { BellView, ChatView } from './Chat'
 
 const fmtClock = (h: number) => {
   const hh = Math.floor(h),
@@ -274,6 +275,8 @@ export function HudView({ game, hud }: { game: Game; hud: Hud }) {
           </div>
         </div>
       )}
+      {hud.chat && <ChatView key={hud.chat.name} game={game} chat={hud.chat} />}
+      {hud.bell && <BellView game={game} />}
       {hud.prompt && <div className="prompt">{hud.prompt}</div>}
       {hud.notice && (
         <div key={hud.notice.id} className={`toast ${hud.notice.kind}`}>

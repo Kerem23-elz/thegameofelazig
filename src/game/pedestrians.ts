@@ -7,6 +7,7 @@ import type { Plaza } from './plazas'
 import { bodyMaterial } from '../graphics/bodyMaterials'
 import { Crowd, joints, restPose, solve, type PartName } from './people'
 import { BONE, BONES, SHOULDER, SHOULDER_F } from './skeleton'
+import { gossip, shout, type Mind } from './brain'
 import { HAIR, JACKETS, PANTS, PART, SCARF, SHIRTS, SKIN } from './humans'
 import { bodyPart } from './body'
 import type { NpcDef } from './shops'
@@ -100,6 +101,13 @@ export interface Ped {
   old?: boolean
   face0?: number
   sit?: boolean
+  mind?: Mind // who this is and what was said
+  hold?: boolean // in a conversation with the player
+  doze?: boolean
+  mate?: Ped // stopped to talk with this one
+  mateT?: number
+  words?: string[] // what the two will say
+  cool?: number // no small talk before this moment
   // the skeleton: place in the stride, how much of a run it is, arms on their way to the next pose
   cyc?: number
   runs?: number
@@ -201,46 +209,51 @@ export class Pedestrians {
   }
 
   setNpcs(defs: NpcDef[]) {
-    this.npcList = defs.map((d) => {
-      const p = this.blank()
-      p.active = true
-      p.npc = true
-      p.x = d.x
-      p.z = d.z
-      p.yaw = d.yaw
-      p.y = this.hf.at(d.x, d.z) + 0.18
-      p.female = d.female
-      p.scale = d.female ? 0.95 : 1.02
-      p.skin = d.skin
-      p.hair = d.hair
-      p.scarf = d.scarf ? d.skin % SCARF.length : -1
-      p.coat = d.coat
-      p.sleeves = true
-      p.shirtHex = d.shirt
-      p.pantsHex = d.coat ? '#2b2b30' : '#1d2430'
-      p.name = d.name
-      p.role = d.role
-      p.shopId = d.shopId
-      if (d.sit) {
-        p.sit = true
-        p.girth = 0.95 + (d.skin % 3) * 0.08
-        p.pants = (d.skin * 3 + d.hair) % PANTS.length
-        p.pantsHex = undefined
-      }
-      if (d.y !== undefined) p.y = d.y
-      p.wave = d.wave
-      p.reach = d.reach
-      p.lines = d.lines
-      p.old = d.old
-      p.hairHex = d.hairHex
-      p.jacket = d.jacket
-      p.face0 = d.yaw
-      if (d.old) {
-        p.scale = d.female ? 0.92 : 0.97
-        p.girth = d.female ? 1.14 : 1.06
-      }
-      return p
-    })
+    this.npcList = defs.map((d) => this.person(d))
+  }
+  atWindow(on: boolean) {
+    for (const p of this.npcList) if (p.wave !== undefined) p.active = on
+  }
+  /** somebody with a fixed look */
+  person(d: NpcDef): Ped {
+    const p = this.blank()
+    p.active = true
+    p.npc = true
+    p.x = d.x
+    p.z = d.z
+    p.yaw = d.yaw
+    p.y = this.hf.at(d.x, d.z) + 0.18
+    p.female = d.female
+    p.scale = d.female ? 0.95 : 1.02
+    p.skin = d.skin
+    p.hair = d.hair
+    p.scarf = d.scarf ? d.skin % SCARF.length : -1
+    p.coat = d.coat
+    p.sleeves = true
+    p.shirtHex = d.shirt
+    p.pantsHex = d.coat ? '#2b2b30' : '#1d2430'
+    p.name = d.name
+    p.role = d.role
+    p.shopId = d.shopId
+    if (d.sit) {
+      p.sit = true
+      p.girth = 0.95 + (d.skin % 3) * 0.08
+      p.pants = (d.skin * 3 + d.hair) % PANTS.length
+      p.pantsHex = undefined
+    }
+    if (d.y !== undefined) p.y = d.y
+    p.wave = d.wave
+    p.reach = d.reach
+    p.lines = d.lines
+    p.old = d.old
+    p.hairHex = d.hairHex
+    p.jacket = d.jacket
+    p.face0 = d.yaw
+    if (d.old) {
+      p.scale = d.female ? 0.92 : 0.97
+      p.girth = d.female ? 1.14 : 1.06
+    }
+    return p
   }
   /** officers currently on foot */
   cops: Ped[] = []
@@ -313,7 +326,7 @@ export class Pedestrians {
   nearestTalker(x: number, z: number, r: number): Ped | null {
     let best: Ped | null = null,
       bd = r
-    const pool = [...this.peds.slice(0, this.count), ...this.visNpcs]
+    const pool = [...this.peds.slice(0, this.count), ...this.visNpcs, ...this.indoor]
     for (const p of pool) {
       if (!p.active || p.down >= 0 || p.mode) continue
       const d = Math.hypot(p.x - x, p.z - z)
@@ -324,7 +337,7 @@ export class Pedestrians {
     }
     // people at a window can be called from the street when nobody stands closer
     // the one who spoke longest ago has the next word
-    if (!best) for (const p of this.visNpcs) if (p.reach && Math.hypot(p.x - x, p.z - z) < p.reach && (!best || (p.spoke ?? 0) < (best.spoke ?? 0))) best = p
+    if (!best) for (const p of this.visNpcs) if (p.active && p.reach && Math.hypot(p.x - x, p.z - z) < p.reach && (!best || (p.spoke ?? 0) < (best.spoke ?? 0))) best = p
     return best
   }
   private faceTo(p: Ped, x: number, z: number, dt: number) {
@@ -334,6 +347,8 @@ export class Pedestrians {
   }
   /** footballers and the queue at the ticket office, moved by match.ts */
   extras: Ped[] = []
+  /** people in the room the player is in */
+  indoor: Ped[] = []
   /** on match days the streets round the stadium fill with supporters */
   fanZone: { x: number; z: number; r: number } | null = null
   stranger(): Ped {
@@ -607,7 +622,7 @@ export class Pedestrians {
     const dx = l.x - p.x,
       dz = l.z - p.z
     const d = Math.hypot(dx, dz)
-    const sp = p.speed * (p.on ? 1.25 : 1)
+    const sp = p.speed * (p.on ? 1.25 : 1) * (this.mood.rain ? 1.3 : 1)
     if (d < sp * dt + 0.12) {
       p.x = l.x
       p.z = l.z
@@ -643,7 +658,7 @@ export class Pedestrians {
   private look(p: Ped) {
     p.down = -1
     p.fade = 1
-    Object.assign(p, { hp: 100, dead: false, mode: undefined, mt: 0, stop: 1, cd: undefined, stagger: 0, aim: undefined, gun: undefined, punch: undefined, talk: 0, name: undefined })
+    Object.assign(p, { hp: 100, dead: false, mode: undefined, mt: 0, stop: 1, cd: undefined, stagger: 0, aim: undefined, gun: undefined, punch: undefined, talk: 0, name: undefined, mind: undefined, hold: false, mate: undefined, cool: 0 })
     p.female = Math.random() < 0.45
     p.scale = (p.female ? 0.93 : 1) * (0.94 + Math.random() * 0.14)
     p.shirt = Math.floor(Math.random() * SHIRTS.length)
@@ -686,6 +701,107 @@ export class Pedestrians {
     return p
   }
 
+  /** words over a head */
+  onSay: ((p: Ped, text: string, secs: number) => void) | null = null
+  /** what goes on around the player, set by the engine */
+  mood = { rain: false, snow: false, hour: 12, aim: false, horn: false }
+  private social = 0
+  private quiet = 0
+  /** a few times a second: greetings, small talk, and what people make of the player */
+  private mingle(dt: number, player: Vehicle | null) {
+    this.quiet -= dt
+    if ((this.social -= dt) > 0) return
+    this.social = 0.4
+    const t = this.clock,
+      h = this.hero,
+      m = this.mood
+    const near: Ped[] = []
+    for (let i = 0; i < this.count && i < this.peds.length; i++) {
+      const p = this.peds[i]
+      if (p.active && p.down < 0 && !p.mode && !p.hold && Math.abs(p.x - this.fx) < 45 && Math.abs(p.z - this.fz) < 45) near.push(p)
+    }
+    const speak = (p: Ped, text: string, gap: number, secs = 2.4) => {
+      if (this.quiet > 0) return
+      this.quiet = gap
+      this.onSay?.(p, text, secs)
+    }
+    const drive = player && !h.active ? player : null
+    for (const p of near) {
+      const d = Math.hypot(p.x - this.fx, p.z - this.fz)
+      if (h.active && m.aim && d < 13 && Math.random() < 0.45) {
+        // away from the weapon
+        this.part(p)
+        Object.assign(p, { mode: 'flee', mt: 0, tx: h.x, tz: h.z, talk: 0 })
+        speak(p, shout('silah'), 1.4)
+        continue
+      }
+      if (p.mate || (p.cool ?? 0) > t) continue
+      if (drive && m.horn && d < 13 && Math.random() < 0.3) {
+        p.cool = t + 9
+        if (!p.on) p.talk = 1.1
+        speak(p, shout('korna'), 2.2)
+      } else if (drive && d < 4.5 && drive.speed > 14) {
+        p.cool = t + 9
+        speak(p, shout('hiz'), 2.2)
+      } else if (h.active && d < 2.4 && !p.on && Math.random() < 0.3) {
+        p.cool = t + 45
+        p.talk = 1.5
+        speak(p, shout(m.rain ? 'yagmur' : m.hour > 20 || m.hour < 5 ? 'gece' : 'selam'), 4)
+      }
+    }
+    // two who meet stop for a word
+    if (!m.rain && !m.aim)
+      for (let i = 0; i < near.length; i++) {
+        const a = near[i]
+        if (a.mate || a.on || a.move < 0.1 || (a.cool ?? 0) > t) continue
+        for (let j = i + 1; j < near.length; j++) {
+          const b = near[j]
+          if (b.mate || b.on || (b.cool ?? 0) > t || Math.abs(a.x - b.x) > 1.9 || Math.abs(a.z - b.z) > 1.9) continue
+          if (Math.hypot(a.x - b.x, a.z - b.z) < 0.6) continue
+          a.cool = b.cool = t + 20
+          if (Math.random() < 0.4) {
+            a.mate = b
+            b.mate = a
+            a.words = gossip(m)
+            a.mateT = 0
+            b.mateT = undefined
+            a.talk = b.talk = 0
+          }
+          break
+        }
+      }
+  }
+  /** ends a talk between two walkers */
+  private part(p: Ped) {
+    const o = p.mate
+    for (const q of [p, o]) {
+      if (!q) continue
+      q.mate = undefined
+      q.words = undefined
+      q.talk = 0
+      q.cool = this.clock + 50 + Math.random() * 60
+    }
+  }
+  /** the two take turns; the one that carries the words keeps the time */
+  private converse(p: Ped, dt: number) {
+    const o = p.mate!
+    if (!o.active || o.down >= 0 || o.mode || o.mate !== p || o.hold) return this.part(p)
+    this.faceTo(p, o.x, o.z, dt * 0.6)
+    p.move = 0
+    if ((p.talk ?? 0) > 0) p.talk = p.talk! - dt
+    if (p.mateT === undefined || !p.words) return
+    const turn = 3
+    const was = Math.floor(p.mateT / turn)
+    p.mateT += dt
+    const now = Math.floor(p.mateT / turn)
+    if (now === was && p.mateT > dt) return
+    const text = p.words[now]
+    if (!text) return this.part(p)
+    const who = now % 2 ? o : p
+    who.talk = 2.3
+    if (Math.hypot(p.x - this.fx, p.z - this.fz) < 16) this.onSay?.(who, text, 2.7)
+  }
+
   private step = 0
   update(dt: number, fx: number, fz: number, player: Vehicle | null, others: Vehicle[]) {
     this.clock += dt
@@ -711,6 +827,7 @@ export class Pedestrians {
       if (near || (n.talk ?? 0) > 0) this.faceTo(n, hp.x, hp.z, dt)
       if ((n.talk ?? 0) > 0) n.talk = (n.talk ?? 0) - dt
     }
+    this.mingle(dt, player)
     for (let i = 0; i < this.peds.length; i++) {
       const p = this.peds[i]
       if (i >= this.count) {
@@ -740,10 +857,17 @@ export class Pedestrians {
         this.collide(p, player, others)
         continue
       }
-      if ((p.talk ?? 0) > 0) {
-        p.talk = (p.talk ?? 0) - dt
+      if (p.mate && !p.hold) {
+        this.converse(p, dt)
+        p.y = this.hf.at(p.x, p.z) + (p.plaza ? 0.18 : (p.h ?? 0.18))
+        this.collide(p, player, others)
+        continue
+      }
+      if ((p.talk ?? 0) > 0 || p.hold) {
+        p.talk = Math.max(0, (p.talk ?? 0) - dt)
         p.move = 0
-        if (hp.active) this.faceTo(p, hp.x, hp.z, dt)
+        if (p.on) this.crossers.push(p)
+        this.faceTo(p, fx, fz, dt)
         p.y = this.hf.at(p.x, p.z) + 0.18
         continue
       }
@@ -873,7 +997,7 @@ export class Pedestrians {
     for (const k of Object.keys(this.meshes) as Names[]) this.n[k] = 0
     const crowd = this.people
     crowd.begin()
-    const list = [...this.peds.slice(0, Math.min(this.count, this.peds.length)), ...this.visNpcs, ...this.cops, ...this.guests, ...this.extras, this.hero]
+    const list = [...this.peds.slice(0, Math.min(this.count, this.peds.length)), ...this.visNpcs, ...this.cops, ...this.guests, ...this.extras, ...this.indoor, this.hero]
     // the nearest few get the finest bodies
     const near = list
       .filter((p) => p.active && !p.hero && (p.x - this.eye.x) ** 2 + (p.z - this.eye.z) ** 2 < NEAR * NEAR)
@@ -951,6 +1075,12 @@ export class Pedestrians {
       o.sway *= 0.3
       o.headY *= 0.4
       o.headX = 0.12 + Math.min(0.5, Math.max(0, Math.atan2(p.y - this.eye.y, Math.hypot(p.x - this.eye.x, p.z - this.eye.z)) * 0.7))
+    }
+    if (p.doze) {
+      // the chin sinks, comes up again, sinks
+      o.headX = 0.42 + Math.sin(t * 0.8 + seed) * 0.05
+      o.headY = 0.12
+      o.blink = 0.85
     }
     if (p.grief) {
       o.headX = 0.34
