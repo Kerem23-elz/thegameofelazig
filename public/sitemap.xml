@@ -1,9 +1,58 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://thegameofelazig.vercel.app/</loc><lastmod>2026-12-27</lastmod><priority>1</priority></url>
-  <url><loc>https://thegameofelazig.vercel.app/hakkinda.html</loc><lastmod>2026-12-27</lastmod><priority>0.8</priority></url>
-  <url><loc>https://thegameofelazig.vercel.app/galeri.html</loc><lastmod>2026-12-27</lastmod><priority>0.7</priority></url>
-  <url><loc>https://thegameofelazig.vercel.app/indir.html</loc><lastmod>2026-12-27</lastmod><priority>0.8</priority></url>
-  <url><loc>https://thegameofelazig.vercel.app/play/</loc><lastmod>2026-12-27</lastmod><priority>0.9</priority></url>
-  <url><loc>https://thegameofelazig.vercel.app/privacy</loc><lastmod>2026-12-27</lastmod><priority>0.3</priority></url>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1" xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
+  <url>
+    <loc>https://thegameofelazig.vercel.app/</loc>
+    <lastmod>2026-12-30</lastmod>
+    <image:image><image:loc>https://thegameofelazig.vercel.app/shots/castle.jpg</image:loc></image:image>
+    <image:image><image:loc>https://thegameofelazig.vercel.app/shots/orbitcar.jpg</image:loc></image:image>
+    <image:image><image:loc>https://thegameofelazig.vercel.app/shots/crash.jpg</image:loc></image:image>
+    <image:image><image:loc>https://thegameofelazig.vercel.app/shots/shop.jpg</image:loc></image:image>
+    <video:video>
+      <video:thumbnail_loc>https://thegameofelazig.vercel.app/trailer/poster.jpg</video:thumbnail_loc>
+      <video:title>The Game Of Elazığ tanıtım filmi</video:title>
+      <video:description>Oyunun kendi motorundan alınan tanıtım filmi: Harput Kalesi, şehir merkezi, Hazar Gölü ve sürüş görüntüleri.</video:description>
+      <video:content_loc>https://thegameofelazig.vercel.app/trailer/trailer.mp4</video:content_loc>
+      <video:duration>83</video:duration>
+      <video:publication_date>2026-12-29T22:26:31+03:00</video:publication_date>
+    </video:video>
+  </url>
+  <url>
+    <loc>https://thegameofelazig.vercel.app/hakkinda.html</loc>
+    <lastmod>2026-12-30</lastmod>
+    <image:image><image:loc>https://thegameofelazig.vercel.app/shots/mosque.jpg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://thegameofelazig.vercel.app/galeri.html</loc>
+    <lastmod>2026-12-30</lastmod>
+    <image:image><image:loc>https://thegameofelazig.vercel.app/shots/castle.jpg</image:loc></image:image>
+    <image:image><image:loc>https://thegameofelazig.vercel.app/shots/mosque.jpg</image:loc></image:image>
+    <image:image><image:loc>https://thegameofelazig.vercel.app/shots/museum.jpg</image:loc></image:image>
+    <image:image><image:loc>https://thegameofelazig.vercel.app/shots/square.jpg</image:loc></image:image>
+    <image:image><image:loc>https://thegameofelazig.vercel.app/shots/duskgtr.jpg</image:loc></image:image>
+    <image:image><image:loc>https://thegameofelazig.vercel.app/shots/cockpit.jpg</image:loc></image:image>
+    <image:image><image:loc>https://thegameofelazig.vercel.app/shots/orbitcar.jpg</image:loc></image:image>
+    <image:image><image:loc>https://thegameofelazig.vercel.app/shots/night.jpg</image:loc></image:image>
+    <image:image><image:loc>https://thegameofelazig.vercel.app/shots/crash.jpg</image:loc></image:image>
+    <image:image><image:loc>https://thegameofelazig.vercel.app/shots/shop.jpg</image:loc></image:image>
+    <image:image><image:loc>https://thegameofelazig.vercel.app/shots/satici.jpg</image:loc></image:image>
+    <image:image><image:loc>https://thegameofelazig.vercel.app/shots/forma.jpg</image:loc></image:image>
+    <image:image><image:loc>https://thegameofelazig.vercel.app/shots/avm.jpg</image:loc></image:image>
+    <image:image><image:loc>https://thegameofelazig.vercel.app/shots/soygun.jpg</image:loc></image:image>
+    <image:image><image:loc>https://thegameofelazig.vercel.app/shots/hirsiz.jpg</image:loc></image:image>
+    <image:image><image:loc>https://thegameofelazig.vercel.app/shots/hazar.jpg</image:loc></image:image>
+    <image:image><image:loc>https://thegameofelazig.vercel.app/shots/finale.jpg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://thegameofelazig.vercel.app/indir.html</loc>
+    <lastmod>2026-12-30</lastmod>
+    <image:image><image:loc>https://thegameofelazig.vercel.app/shots/duskgtr.jpg</image:loc></image:image>
+  </url>
+  <url>
+    <loc>https://thegameofelazig.vercel.app/play/</loc>
+    <lastmod>2026-12-30</lastmod>
+  </url>
+  <url>
+    <loc>https://thegameofelazig.vercel.app/privacy.html</loc>
+    <lastmod>2026-12-30</lastmod>
+  </url>
 </urlset>

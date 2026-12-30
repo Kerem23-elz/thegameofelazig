@@ -19,6 +19,7 @@
  * frame (after the sky update, before post.render), `overhaul.resize(w,h)`, `overhaul.dispose()`.
  */
 import * as THREE from 'three'
+import { SSR_GLSL, ssrUniforms, ssrWanted } from '../graphics/ssr'
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js'
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js'
@@ -514,6 +515,8 @@ class AOPass extends Pass {
   radius = 1.3
   power = 1
   samples = 12
+  /** puddles and the lake mirror the scene */
+  mirror = true
   constructor(private camera: THREE.PerspectiveCamera, private scale: number, w: number, h: number) {
     super()
     const mk = () => new THREE.WebGLRenderTarget(Math.max(2, Math.floor(w * scale)), Math.max(2, Math.floor(h * scale)), { type: THREE.UnsignedByteType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false })
@@ -583,11 +586,12 @@ class AOPass extends Pass {
       depthWrite: false,
     })
     this.compMat = new THREE.ShaderMaterial({
-      uniforms: { ...common, tDiffuse: { value: null as THREE.Texture | null }, tAO: { value: null as THREE.Texture | null }, uPower: { value: 1 } },
+      uniforms: { ...common, tDiffuse: { value: null as THREE.Texture | null }, tAO: { value: null as THREE.Texture | null }, uPower: { value: 1 }, ...ssrUniforms() },
       vertexShader: AO_VERT,
       fragmentShader: /* glsl */ `
         ${AO_DEPTH}
         uniform sampler2D tDiffuse, tAO; uniform float uPower; varying vec2 vUv;
+        ${SSR_GLSL}
         void main(){
           vec4 c = texture2D(tDiffuse, vUv);
           if (!ovSky(vUv)) {
@@ -610,8 +614,9 @@ class AOPass extends Pass {
             float lum = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
             float k = uPower * (1.0 - smoothstep(80.0, 260.0, dist)) * (1.0 - 0.55 * smoothstep(1.5, 6.0, lum));
             c.rgb *= mix(1.0, ao * ao, clamp(k, 0.0, 1.0));
+            if (uSsr > 0.5) c.rgb = ssr(c.rgb, c.a, tDiffuse, vUv, ovVP(vUv));
           }
-          gl_FragColor = c;
+          gl_FragColor = vec4(c.rgb, 1.0);
         }`,
       depthTest: false,
       depthWrite: false,
@@ -656,6 +661,8 @@ class AOPass extends Pass {
     }
     this.compMat.uniforms.tDiffuse.value = readBuffer.texture
     this.compMat.uniforms.uPower.value = depth ? this.power : 0
+    this.compMat.uniforms.uSsr.value = depth && this.mirror && ssrWanted() ? 1 : 0
+    this.compMat.uniforms.uSsrWorld.value.copy(this.camera.matrixWorld)
     this.quad.material = this.compMat
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer)
     if (this.clear) renderer.clear()
@@ -952,6 +959,7 @@ export class WorldVisualOverhaul {
     if (this.aoPass) {
       this.aoPass.enabled = wantAo
       this.aoPass.power = s.aoPower
+      this.aoPass.mirror = this.strain < 1 && !isTouch()
       this.aoPass.samples = this.strain ? 8 : q === 'ultra' ? 16 : 12
       this.aoPass.radius = q === 'ultra' ? 1.4 : 1.2
     }

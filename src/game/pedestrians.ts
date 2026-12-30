@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { showCopies, tinted } from '../graphics/instances'
 import type { Heightfield, RoadData } from './data'
 import type { BuildingIndex, NavGraph, RoadIndex } from './roadnet'
 import type { Vehicle } from './vehicle'
@@ -177,6 +178,7 @@ export class Pedestrians {
       im.castShadow = true
       im.receiveShadow = true
       im.count = 0
+      tinted(im)
       this.group.add(im)
       this.meshes[name] = im
     }

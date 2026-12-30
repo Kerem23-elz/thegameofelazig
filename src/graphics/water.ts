@@ -20,6 +20,8 @@ export const WAVES: [number, number, number, number][] = [
   [-0.3, 0.95, 6.1, 0.026],
   [0.6, -0.8, 3.7, 0.013],
 ]
+/** how far the drops swing to and fro compared with their rise; the crests would only break above 7 */
+const STEEP = 2.6
 /** height of the water above its level at a place, metres from the shore given */
 export function swellAt(x: number, z: number, shore: number, t: number): number {
   const k = Math.max(0, Math.min(1, (shore - 2) / 26))
@@ -55,11 +57,13 @@ varying vec3 vWp; varying float vUp; varying vec3 vSw; uniform float uTime; unif
         ${river ? 'vRiv = aRiv;' : ''}
         ${
           swell
-            ? `{ // the surface really rises and falls here: five wave trains, dying out towards the beach and the edge of the patch
+            ? `{ // Gerstner waves: every drop travels in a circle, so crests are narrow and troughs wide; five trains, dying out towards the beach
+          // and the edge of the patch
+          vec2 sg = vec2(0.0); float sj = 0.0;
           vec2 sp = (modelMatrix * vec4(position, 1.0)).xz - uMid;
           float sk = smoothstep(2.0, 28.0, color.a * 60.0) * (1.0 - smoothstep(uSwell.z * 0.62, uSwell.z * 0.97, distance(sp + uMid, uSwell.xy)));
-          ${WAVES.map(([x, z, l, a]) => `{ float w = ${f(6.28318 / l)}, q = dot(sp, vec2(${f(x)}, ${f(z)})) * w - ${f(Math.sqrt((9.81 * 6.28318) / l))} * uTime; vSw.x += ${f(a)} * sin(q); vSw.yz += ${f(a)} * w * cos(q) * vec2(${f(x)}, ${f(z)}); }`).join('\n          ')}
-          vSw *= sk; transformed.y += vSw.x; }`
+          ${WAVES.map(([x, z, l, a]) => `{ float w = ${f(6.28318 / l)}, q = dot(sp, vec2(${f(x)}, ${f(z)})) * w - ${f(Math.sqrt((9.81 * 6.28318) / l))} * uTime; vSw.x += ${f(a)} * sin(q); vSw.yz += ${f(a)} * w * cos(q) * vec2(${f(x)}, ${f(z)}); sg += ${f(a * STEEP)} * cos(q) * vec2(${f(x)}, ${f(z)}); sj += ${f(a * STEEP)} * w * sin(q); }`).join('\n          ')}
+          vSw.yz /= 1.0 - sj * sk; vSw *= sk; transformed.y += vSw.x; transformed.xz += sg * sk; }`
             : ''
         }`,
       )

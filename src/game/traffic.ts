@@ -6,10 +6,10 @@ import { Vehicle, type PhysicsCtx } from './vehicle'
 import { clamp, wrapAngle } from './util'
 import { populateCar } from './humans'
 import { carGloss } from '../graphics/carMaterials'
+import { showCopies, tinted } from '../graphics/instances'
 
-/** beyond this many metres a car is five meshes instead of twenty */
+/** beyond this many metres a car is drawn together with all others of its model */
 const FAR = 75
-let farMats: { glass: THREE.Material; rest: THREE.Material } | null = null
 
 const SPEED_LIMIT = [25, 17.5, 14.5, 11.5, 8.8, 5]
 const PAINTS = ['#e8e8e8', '#1d1f23', '#a8a9ad', '#7a1018', '#133c78', '#e9e5da', '#38573f', '#8c6a3c', '#c7c9cc', '#f2f2f2', '#4a1d5e', '#0f0f10']
@@ -34,6 +34,73 @@ const TRAFFIC_MIX: [string, number][] = [
 ]
 
 const lampGeo = new THREE.PlaneGeometry(0.3, 0.12)
+const FAR_MAX = 90
+const flip = new THREE.Matrix4().makeRotationY(Math.PI)
+
+/** all distant cars of one model are three meshes together, however many there are; their lamps one more */
+class FarCars {
+  readonly group = new THREE.Group()
+  private sets = new Map<string, { m: THREE.InstancedMesh[]; n: number }>()
+  private mats = [
+    carGloss(new THREE.MeshPhysicalMaterial({ metalness: 0.42, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.03 }), 'paint'),
+    carGloss(new THREE.MeshStandardMaterial({ color: '#0b0f13', metalness: 0.55, roughness: 0.05 }), 'glass'),
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.3 }),
+  ]
+  private lamps = this.mesh(lampGeo, new THREE.MeshBasicMaterial(), FAR_MAX * 4, true)
+  private m = new THREE.Matrix4()
+  private c = new THREE.Color()
+  private mesh(g: THREE.BufferGeometry, mat: THREE.Material, n: number, tint: boolean) {
+    const im = new THREE.InstancedMesh(g, mat, n)
+    if (tint) tinted(im)
+    im.count = 0
+    im.visible = im.frustumCulled = false
+    this.group.add(im)
+    return im
+  }
+  constructor() {
+    for (const m of this.mats) m.userData.noOv = true
+    // every model stands ready, so that none has to be made while driving
+    for (const id of new Set(TRAFFIC_MIX.map((t) => t[0]))) this.set(id)
+  }
+  private set(id: string) {
+    let s = this.sets.get(id)
+    if (!s) {
+      const q = carProxy(id)
+      this.sets.set(id, (s = { m: [q.paint, q.glass, q.rest].map((g, i) => this.mesh(g, this.mats[i], FAR_MAX, i === 0)), n: 0 }))
+      s.m[0].castShadow = true
+    }
+    return s
+  }
+  draw(cars: AICar[]) {
+    for (const s of this.sets.values()) s.n = 0
+    let l = 0
+    for (const a of cars) {
+      const g = a.v.group
+      if (!a.isFar || !g.visible) continue
+      const s = this.set(a.v.spec.id)
+      if (s.n >= FAR_MAX) continue
+      g.updateMatrix()
+      for (const im of s.m) im.setMatrixAt(s.n, g.matrix)
+      s.m[0].setColorAt(s.n++, a.v.model.paintMat.color)
+      const { width, length } = a.v.spec
+      for (const dir of [1, -1]) {
+        const mat = dir > 0 ? a.v.model.headMat : a.v.model.brakeMat
+        this.c.copy(mat.emissive).multiplyScalar(mat.emissiveIntensity)
+        if (dir > 0) this.c.addScalar(0.12)
+        else this.c.r += 0.12
+        for (const sx of [-1, 1]) {
+          if (l >= FAR_MAX * 4) break
+          this.m.makeTranslation(sx * width * 0.37, 0.7, dir * (length / 2 - 0.05))
+          if (dir < 0) this.m.multiply(flip)
+          this.lamps.setMatrixAt(l, this.m.premultiply(g.matrix))
+          this.lamps.setColorAt(l++, this.c)
+        }
+      }
+    }
+    for (const s of this.sets.values()) for (const im of s.m) if (s.n || im.visible) showCopies(im, s.n)
+    if (l || this.lamps.visible) showCopies(this.lamps, l)
+  }
+}
 
 export interface AIKind {
   police: boolean
@@ -61,46 +128,21 @@ export class AICar {
   yielded = 0
   /** officers are out of the car: stay put */
   hold = false
-  private proxy: THREE.Group | null = null
   private hid: THREE.Object3D[] = []
-  get isFar() {
-    return !!this.proxy?.visible
-  }
+  /** which beat of the slower clocks for distant cars is his */
+  readonly turn = Math.floor(Math.random() * 6)
+  isFar = false
   /** swap the full model for the simple one */
   setFar(on: boolean) {
-    const g = this.v.group,
-      id = this.v.spec.id
-    if (on === !!this.proxy?.visible) return
-    if (!on) {
-      this.proxy!.visible = false
+    if (on === this.isFar) return
+    this.isFar = on
+    if (on) {
+      this.hid = this.v.group.children.filter((o) => o.visible)
+      for (const o of this.hid) o.visible = false
+    } else {
       for (const o of this.hid) o.visible = true
       this.hid = []
-      return
     }
-    if (!this.proxy) {
-      farMats ??= {
-        glass: carGloss(new THREE.MeshStandardMaterial({ color: '#0b0f13', metalness: 0.55, roughness: 0.05 }), 'glass'),
-        rest: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.3 }),
-      }
-      const p = (this.proxy = new THREE.Group()),
-        s = this.v.spec,
-        q = carProxy(id)
-      const body = new THREE.Mesh(q.paint, this.v.model.paintMat)
-      body.castShadow = true
-      p.add(body, new THREE.Mesh(q.glass, farMats.glass), new THREE.Mesh(q.rest, farMats.rest))
-      for (const [mat, dir] of [[this.v.model.headMat, 1], [this.v.model.brakeMat, -1]] as const)
-        for (const sx of [-1, 1]) {
-          const m = new THREE.Mesh(lampGeo, mat)
-          m.position.set(sx * s.width * 0.37, 0.7, dir * (s.length / 2 - 0.05))
-          if (dir < 0) m.rotation.y = Math.PI
-          p.add(m)
-        }
-      p.visible = false
-      g.add(p)
-    }
-    this.hid = g.children.filter((o) => o !== this.proxy && o.visible)
-    for (const o of this.hid) o.visible = false
-    this.proxy.visible = true
   }
   constructor(spec: CarSpec, police: boolean, public color?: string) {
     this.v = new Vehicle(spec, police ? 'police' : 'traffic', color)
@@ -124,7 +166,14 @@ export class TrafficManager {
   constructor(
     private ctx: PhysicsCtx,
     private graph: NavGraph,
-  ) {}
+  ) {
+    this.group.add(this.far.group)
+  }
+  private far = new FarCars()
+  /** once per picture, after every car has been put in its place */
+  drawFar() {
+    this.far.draw(this.cars)
+  }
 
   private pickSpec(): CarSpec {
     let r = this.rnd(),
@@ -260,8 +309,10 @@ export class TrafficManager {
     } else a.v.group.visible = false
   }
 
+  private tick = 0
   update(h: number, player: Vehicle, bust: { chase: boolean }) {
     this.graph.time += h
+    this.tick++
     const g = this.graph
     const px = player.x,
       pz = player.z
@@ -290,7 +341,9 @@ export class TrafficManager {
         continue
       }
       if (a.police) this.policeAI(a, player, h)
-      else this.driveAI(a, others, h)
+      else if (!a.isFar) this.driveAI(a, others, h)
+      // a driver in the distance thinks thirty times a second, not ninety
+      else if ((this.tick + a.turn) % 3 === 0) this.driveAI(a, others, h * 3)
     }
     void bust
   }

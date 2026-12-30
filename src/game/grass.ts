@@ -202,7 +202,7 @@ export class Grass {
     this.group.visible = R > 0
     if (!R) return
     this.uR.value = R
-    if (!this.pending && Math.hypot(cam.x - this.lx, cam.z - this.lz) < 2.5) return
+    if (!this.pending && Math.hypot(cam.x - this.lx, cam.z - this.lz) < 4) return
     this.lx = cam.x
     this.lz = cam.z
     this.pending = false
@@ -213,11 +213,11 @@ export class Grass {
     for (let i = -n; i <= n; i++)
       for (let j = -n; j <= n; j++) {
         const d = Math.hypot((ci + i + 0.5) * CELL - cam.x, (cj + j + 0.5) * CELL - cam.z)
-        if (d < R + CELL * 0.75) near.push([d, ci + i, cj + j])
+        if (d < R + CELL * 0.75 + 1.5) near.push([d, ci + i, cj + j])
       }
     near.sort((a, b) => a[0] - b[0])
     const list: Float32Array[] = []
-    let budget = 4
+    let budget = 2
     let total = 0
     for (const [d, i, j] of near) {
       const k = i + ',' + j
@@ -230,7 +230,7 @@ export class Grass {
         this.cells.set(k, (c = this.grow(i, j)))
       }
       // first tuft beyond the limit for the closest corner of this cell
-      const lim = keepAt(d - CELL * 0.72 - 2.5)
+      const lim = keepAt(d - CELL * 0.72 - 4)
       let lo = 0,
         hi = c.data.length / STRIDE
       while (lo < hi) {

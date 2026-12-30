@@ -219,6 +219,27 @@ export class MapRenderer {
     }
   }
 
+  /** the town round the player, north up; drawn anew only when he comes near its edge */
+  private sheet: { c: HTMLCanvasElement; x: number; z: number; half: number; k: number; wide: number } | null = null
+  private around(cx: number, cz: number, w: number, metersWide: number) {
+    const wide = Math.ceil(metersWide / 60) * 60,
+      half = wide * 0.75 + 90
+    let s = this.sheet
+    if (s && s.wide === wide && Math.max(Math.abs(cx - s.x), Math.abs(cz - s.z)) < 80) return s
+    const k = (w / wide) * 1.6,
+      px = Math.ceil(half * 2 * k)
+    s ??= { c: document.createElement('canvas'), x: 0, z: 0, half, k, wide }
+    s.c.width = s.c.height = px
+    Object.assign(s, { x: cx, z: cz, half, k, wide })
+    const g = s.c.getContext('2d')!
+    g.fillStyle = '#5b6b52'
+    g.fillRect(0, 0, px, px)
+    g.scale(k, k)
+    g.translate(half - cx, half - cz)
+    this.drawWorld(g, cx - half, cz - half, cx + half, cz + half, w / wide, 5)
+    return (this.sheet = s)
+  }
+
   drawMini(ctx: CanvasRenderingContext2D, w: number, h: number, cx: number, cz: number, psi: number, metersWide: number, m: MapMarkers) {
     const pxPerM = w / metersWide
     ctx.save()
@@ -228,8 +249,8 @@ export class MapRenderer {
     ctx.rotate(psi + Math.PI)
     ctx.scale(pxPerM, pxPerM)
     ctx.translate(-cx, -cz)
-    const R = metersWide * 0.75
-    this.drawWorld(ctx, cx - R, cz - R, cx + R, cz + R, pxPerM, 5)
+    const s = this.around(cx, cz, w, metersWide)
+    ctx.drawImage(s.c, s.x - s.half, s.z - s.half, s.half * 2, s.half * 2)
     this.markers(ctx, m, pxPerM, true)
     ctx.restore()
   }

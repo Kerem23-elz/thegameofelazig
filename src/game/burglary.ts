@@ -1,6 +1,7 @@
 import { Glow, Lamp } from '../graphics/lightPool'
 import { BAY } from './streetshops'
 import * as THREE from 'three'
+import { showCopies } from '../graphics/instances'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { AptBlock } from './buildings'
 import type { Heightfield } from './data'
@@ -144,8 +145,8 @@ export class HouseDoors {
       this.lamp.setMatrixAt(this.near.length, m)
       this.near.push(d)
     }
-    this.door.count = this.lamp.count = this.near.length
-    this.door.instanceMatrix.needsUpdate = this.lamp.instanceMatrix.needsUpdate = true
+    showCopies(this.door, this.near.length)
+    showCopies(this.lamp, this.near.length)
   }
   at(x: number, z: number, r: number): HouseDoor | null {
     return this.near.find((d) => Math.hypot(d.x + d.nx * 0.9 - x, d.z + d.nz * 0.9 - z) < r) ?? null

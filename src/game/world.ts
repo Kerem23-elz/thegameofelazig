@@ -131,7 +131,9 @@ export class World {
     const dam = buildKeban(w.hf, keban)
     dam.group.name = 'st:keban'
     w.group.add(dam.group)
-    w.group.add(buildWelcome(data, w.hf, w.roadIndex))
+    const wel = buildWelcome(data, w.hf, w.roadIndex)
+    wel.name = 'st:welcome'
+    w.group.add(wel)
 
     await step(0.5, 'Asfalt seriliyor · caddeler, kaldırımlar')
     const roadsG = buildRoads(data.roads, w.hf, w.graph, w.roadIndex).group
@@ -140,6 +142,7 @@ export class World {
 
     await step(0.62, 'Binalar yükseliyor · cepheler, pencereler')
     const sh = buildShops(data, w.hf, w.roadIndex, w.bIndex)
+    sh.group.name = 'st:shops'
     w.group.add(sh.group)
     w.shops = sh.shops
     w.shopNpcs = sh.npcs
@@ -193,6 +196,7 @@ export class World {
     w.landmarks = w.props.landmarks
 
     const bs = buildBusStops(data, w.hf, w.roadIndex, w.bIndex)
+    bs.group.name = 'st:busstops'
     w.group.add(bs.group)
     w.busStops = bs.stops
     w.busUpdate = bs.update

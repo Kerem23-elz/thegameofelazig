@@ -7,7 +7,7 @@ import { brandFor, signMaterial, dropPlate, streetPlateMaterial, textSprite } fr
 import { makeCanvas, noiseTexture } from './util'
 import { shared } from './shared'
 
-const TILE = 500
+const TILE = 700
 
 /** Instanced meshes bucketed per tile so frustum culling still works. */
 function chunked(items: { x: number; y: number; z: number; sx: number; sy: number; sz: number; ry: number; color?: THREE.Color }[], geo: THREE.BufferGeometry, mat: THREE.Material, shadow = true): THREE.Group {

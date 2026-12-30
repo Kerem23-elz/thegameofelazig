@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { showCopies, tinted } from '../graphics/instances'
 import { carProxy, SPECS } from './carmodel'
 import { carGloss } from '../graphics/carMaterials'
 import { mulberry, type Heightfield, type RoadData } from './data'
@@ -120,6 +121,7 @@ export class KerbCars {
         [g.paint, g.glass, g.rest].map((geo, i) => {
           const im = new THREE.InstancedMesh(geo, [paint, glass, rest][i], MAX)
           im.count = 0
+          if (!i) tinted(im)
           im.frustumCulled = false
           im.castShadow = i < 2
           im.receiveShadow = true
@@ -159,11 +161,7 @@ export class KerbCars {
       this.meshes[k][0].setColorAt(count[k]++, col.set(c.color))
     }
     this.meshes.forEach((set, k) => {
-      for (const im of set) {
-        im.count = count[k]
-        im.instanceMatrix.needsUpdate = true
-        if (im.instanceColor) im.instanceColor.needsUpdate = true
-      }
+      for (const im of set) showCopies(im, count[k])
     })
   }
 

@@ -4,6 +4,7 @@ import { Buffer } from 'node:buffer'
 import { resolve } from 'node:path'
 import { defineConfig, loadEnv, type Connect, type Plugin } from 'vite'
 import guard, { adminPath } from './middleware.ts'
+import { seo } from './seo.ts'
 
 /** the login that stands before /admin on the host stands before it here too, in dev and preview */
 function adminGuard(): Plugin {
@@ -40,7 +41,7 @@ export default defineConfig(({ mode }) => {
   const page = (p: string) => resolve(import.meta.dirname, p)
   return {
     // self-signed HTTPS so phones on the LAN can install the PWA
-    plugins: [adminGuard(), react(), ...(mode === 'nossl' ? [] : [basicSsl()])],
+    plugins: [adminGuard(), seo(), react(), ...(mode === 'nossl' ? [] : [basicSsl()])],
     // dev and preview are both reachable from the LAN (same as `--host`)
     server: { host: true, port: 5173, strictPort: true, allowedHosts: true },
     // landing page at /, the game at /play/ and the locked panel at /admin/

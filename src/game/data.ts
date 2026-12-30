@@ -153,8 +153,31 @@ export class Heightfield {
   }
   /** hand-shaped ground under nature landmarks: a flat pad (optionally with a lake basin) that blends into the surrounding slope */
   patches: { cx: number; cz: number; R: number; B: number; P: number; rb: number; d: number }[] = []
+  private patchCells = new Map<number, Heightfield['patches']>()
+  private patchN = 0
+  /** the patches that reach into the 250 m square of this place */
+  private patchesAt(x: number, z: number) {
+    const S = 250
+    if (this.patchN !== this.patches.length) {
+      this.patchN = this.patches.length
+      this.patchCells.clear()
+      for (const p of this.patches) {
+        const r = p.R + p.B
+        for (let i = Math.floor((p.cx - r) / S); i <= Math.floor((p.cx + r) / S); i++)
+          for (let j = Math.floor((p.cz - r) / S); j <= Math.floor((p.cz + r) / S); j++) {
+            const k = i * 65536 + j,
+              l = this.patchCells.get(k)
+            if (l) l.push(p)
+            else this.patchCells.set(k, [p])
+          }
+      }
+    }
+    return this.patchCells.get(Math.floor(x / S) * 65536 + Math.floor(z / S))
+  }
   private applyPatches(x: number, z: number, v: number): number {
-    for (const p of this.patches) {
+    const near = this.patchesAt(x, z)
+    if (!near) return v
+    for (const p of near) {
       const r = Math.hypot(x - p.cx, z - p.cz)
       if (r >= p.R + p.B) continue
       const s = smoothstep(p.R, p.R + p.B, r)
@@ -259,6 +282,7 @@ export function mulberry(seed: number) {
 /** Uniform grid hash for items with integer ids. */
 export class SpatialGrid {
   private cells = new Map<number, number[]>()
+  private scratch = new Set<number>()
   constructor(public cell: number) {}
   private key(cx: number, cz: number) {
     return (cx + 32768) * 65536 + (cz + 32768)
@@ -278,7 +302,14 @@ export class SpatialGrid {
   }
   query(x0: number, z0: number, x1: number, z1: number, out: number[] = [], seen?: Set<number>): number[] {
     const c = this.cell
-    const s = seen ?? new Set<number>()
+    if (!seen && Math.floor(x0 / c) === Math.floor(x1 / c) && Math.floor(z0 / c) === Math.floor(z1 / c)) {
+      // one cell holds nothing twice
+      const a = this.cells.get(this.key(Math.floor(x0 / c), Math.floor(z0 / c)))
+      if (a) for (const id of a) out.push(id)
+      return out
+    }
+    const s = seen ?? this.scratch
+    if (!seen) s.clear()
     for (let cx = Math.floor(x0 / c); cx <= Math.floor(x1 / c); cx++)
       for (let cz = Math.floor(z0 / c); cz <= Math.floor(z1 / c); cz++) {
         const a = this.cells.get(this.key(cx, cz))
