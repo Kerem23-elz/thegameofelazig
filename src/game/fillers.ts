@@ -85,7 +85,7 @@ export async function fillLots(data: WorldData, hf: Heightfield, roadIndex: Road
   const out: BuildingData[] = []
   const shops: PoiData[] = []
   const main = (r: { c: number; n?: string }) => r.c <= 3 && !!r.n
-  const roads = data.roads.filter((r) => (r.c <= 4 || (r.c === 5 && Math.hypot(r.p[0], r.p[1]) < 2600)) && !r.b && !r.u && r.p.length >= 4)
+  const roads = data.roads.filter((r) => !r.k && (r.c <= 4 || (r.c === 5 && Math.hypot(r.p[0], r.p[1]) < 2600)) && !r.b && !r.u && r.p.length >= 4)
   // shuffle so the cap does not favour one district
   for (let i = roads.length - 1; i > 0; i--) {
     const j = Math.floor(rnd() * (i + 1))
@@ -189,7 +189,7 @@ export async function fillLots(data: WorldData, hf: Heightfield, roadIndex: Road
   }
 
   // neighbourhoods at the edge of the city that OpenStreetMap shows as streets without houses
-  const streets = data.roads.filter((r) => r.c >= 2 && r.c <= 5 && !r.b && !r.u && r.p.length >= 4)
+  const streets = data.roads.filter((r) => !r.k && r.c >= 2 && r.c <= 5 && !r.b && !r.u && r.p.length >= 4)
   const suburbs = data.places.filter((p) => p.k === 'suburb')
   const reach = (r: { p: number[] }, x: number, z: number, d: number) => Math.min(Math.hypot(r.p[0] - x, r.p[1] - z), Math.hypot(r.p[r.p.length - 2] - x, r.p[r.p.length - 1] - z)) < d
   for (const p of suburbs) {

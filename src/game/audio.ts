@@ -53,10 +53,16 @@ export class GameAudio {
   private chordIdx = 0
   private muted = false
 
-  init() {
-    if (this.ready) return
+  /** opening the sound device takes up to half a second: done behind the loading screen, silent until the first click */
+  open() {
+    if (this.ctx) return
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
     this.ctx = new AC()
+  }
+
+  init() {
+    if (this.ready) return
+    this.open()
     const c = this.ctx
     this.master = c.createGain()
     this.master.gain.value = 0.7

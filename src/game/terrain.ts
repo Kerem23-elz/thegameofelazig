@@ -95,6 +95,19 @@ async function paintGround(world: WorldData, rect: Rect, CW: number, fine: boole
     }
     if (close) ctx.closePath()
   }
+  // stubble and trodden earth round the villages, as on the photos of Meşeli and Salkaya
+  for (const v of world.villages ?? []) {
+    const R = v.r * 1.75
+    if (v.x < x0 - R || v.x > x1 + R || v.z < z0 - R || v.z > z1 + R) continue
+    const [px, py] = toPx(v.x, v.z)
+    const g = ctx.createRadialGradient(px, py, 0, px, py, R * sx)
+    g.addColorStop(0, 'rgba(158,141,104,0.95)')
+    g.addColorStop(0.5, 'rgba(156,140,98,0.85)')
+    g.addColorStop(1, 'rgba(140,136,86,0)')
+    ctx.fillStyle = g
+    ctx.fillRect(px - R * sx, py - R * sx, 2 * R * sx, 2 * R * sx)
+    if (due()) await settle()
+  }
   const areas = world.areas.filter((a) => hits(bboxOf(a.p), rect))
   const order = ['farm', 'grass', 'scrub', 'forest', 'park', 'cemetery', 'pitch', 'water', 'plaza']
   for (const t of order) {
@@ -282,13 +295,17 @@ export async function buildTerrain(world: WorldData, hf: Heightfield): Promise<T
   const rock = new THREE.Color('#6d6558')
   const c = new THREE.Color()
   const SKIRT = 14
+  // where village roads lie on the ground it has to follow the hills closely
+  const lanes = new Set<string>()
+  for (const r of world.roads) if (r.k) for (let i = 0; i < r.p.length; i += 2) for (const [a, b] of [[-20, -20], [20, -20], [20, 20], [-20, 20]]) lanes.add(Math.floor((r.p[i] + a - x0) / TILE) + ',' + Math.floor((r.p[i + 1] + b - z0) / TILE))
   // outlying tiles are coarse, but along the lake shore a coarse one would cut through the water
   const cellAt = (reg: Region | null, mx: number, mz: number, nx: number, nz: number) => {
     if (reg) return reg.cell
     const s = hf.lakeDist(mx, mz),
       r = Math.hypot(nx, nz) / 2
+    const country = lanes.has(Math.floor((mx - x0) / TILE) + ',' + Math.floor((mz - z0) / TILE))
     if (hf.rivers && hf.rivers.near(mx, mz).d > -r - 60) return 10
-    return s > -r * 1.4 - 130 && s < r * 1.4 + 60 ? 10 : 50
+    return s > -r * 1.4 - 130 && s < r * 1.4 + 60 ? 10 : country ? 20 : 50
   }
   for (let tz = 0; tz < tilesZ; tz++)
     for (let tx = 0; tx < tilesX; tx++) {

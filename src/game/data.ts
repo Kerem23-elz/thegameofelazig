@@ -1,4 +1,5 @@
 import { loadPeople } from './people'
+import { fetchVillages, loadVillages, type Village } from './villages'
 import type { Rivers } from './river'
 import { fbm2, smoothstep } from './util'
 export interface RoadData {
@@ -11,6 +12,8 @@ export interface RoadData {
   g?: number
   b?: number
   u?: number
+  /** country road of a village: 1 asphalt without pavement, 2 gravel */
+  k?: 1 | 2
 }
 export interface BuildingData {
   p: number[]
@@ -48,6 +51,8 @@ export interface WorldData {
   areas: AreaData[]
   landmarks?: { n: string; a: string; x: number; z: number; src: string }[]
   places: PlaceData[]
+  /** villages and hamlets (public/data/koyler.json) */
+  villages?: Village[]
   /** ilçe blokları (merkez dışındaki kasabalar) ve gerçek Merkez haritasının sınırı */
   districts?: { id: string; n: string; x: number; z: number; h: number }[]
   merkez?: { x0: number; x1: number; z0: number; z1: number }
@@ -56,7 +61,9 @@ export interface WorldData {
 
 /** the city and the bodies of its people arrive together */
 export async function loadWorldData(onProgress?: (p: number) => void): Promise<WorldData> {
+  const villages = fetchVillages()
   const [d] = await Promise.all([loadCity(onProgress), loadPeople()])
+  await loadVillages(d, villages)
   return d
 }
 async function loadCity(onProgress?: (p: number) => void): Promise<WorldData> {
