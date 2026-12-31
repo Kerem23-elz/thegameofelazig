@@ -528,6 +528,8 @@ export class Game {
     this.peds = new Pedestrians(this.ctx.hf, w.graph, w.data.roads, w.plazas)
     this.applyLook()
     this.peds.setNpcs(w.shopNpcs)
+    w.villages.onFolk = () => this.peds.setFolk(w.villages.folk)
+    w.villages.onFolk()
     this.peds.onSay = (p, t, n) => this.sayOver(p, t, n)
     this.peds.setCount(this.settings.traffic * 1.7)
     this.scene.add(this.peds.group)
@@ -658,6 +660,11 @@ export class Game {
     this.streamer.compile = compile
     // the materials around the player are translated while the loading screen is still up, not in the first second of play
     report(0.99, 'Malzemeler hazırlanıyor')
+    try {
+      this.audio.open()
+    } catch {
+      // no sound device: tried again with the first click
+    }
     this.sky.update(0, this.camera, this.player.group.position)
     await this.warm(performance.now() + 12000)
     if (this.disposed) throw new Error('closed')
@@ -824,6 +831,7 @@ export class Game {
     if (!this.hud.ready) {
       this.hud.starting = true
       this.audio.init() // sound may only be opened by a click
+      this.audio.resume()
       this.emit()
       return
     }
@@ -2708,12 +2716,12 @@ export class Game {
     for (const p of EXTRA_LANDMARKS) add(p.n, KIND[p.a] ?? p.a, p.x, p.z, 0)
     for (const l of this.world.landmarks) add(l.name, KIND[l.kind] ?? l.kind, l.x, l.z, 0)
     for (const p of D.districts ?? []) add(p.n + ' (ilçe)', 'town', p.x, p.z, 0)
-    for (const p of D.places) add(p.n, 'place', p.x, p.z)
+    for (const p of D.places) add(p.k === 'village' ? p.n + ' Köyü' : p.n, 'place', p.x, p.z)
     for (const p of D.pois) add(p.n, p.k, p.x, p.z)
     // every street once, at the middle of its longest piece
     const st = new Map<string, { x: number; z: number; l: number; g: number }>()
     for (const r of D.roads) {
-      if (!r.n) continue
+      if (!r.n || r.k) continue
       const m = (r.p.length >> 2) << 1
       const l = Math.hypot(r.p[r.p.length - 2] - r.p[0], r.p[r.p.length - 1] - r.p[1])
       const q = st.get(r.n)

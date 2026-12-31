@@ -79,6 +79,16 @@ const ASPHALT_COLOR = /* glsl */ `
   diffuseColor.rgb = aCol;
 `
 
+/** lanes of the villages: pale trodden earth, two wheel tracks and a strip of weeds between them */
+const GRAVEL_COLOR = /* glsl */ `
+  { float gU = abs(vMapUv.x - 0.5), gN = aW.a * 0.6 + aAge * 0.4;
+    vec3 gC = mix(vec3(0.27, 0.205, 0.13), vec3(0.40, 0.32, 0.215), smoothstep(0.25, 0.75, gN)) * (0.62 + 0.75 * aG.b) * (0.85 + 0.3 * aH.b);
+    gC *= 1.0 - 0.18 * smoothstep(0.10, 0.0, abs(gU - 0.24));
+    gC = mix(gC, vec3(0.20, 0.20, 0.085) * (0.5 + aG.b), smoothstep(0.09, 0.02, gU) * smoothstep(0.42, 0.62, gN + aH.b * 0.15) * 0.75);
+    gC = mix(gC, vec3(0.24, 0.215, 0.11), smoothstep(0.42, 0.5, gU) * 0.7);
+    diffuseColor.rgb = gC; aTar = 0.0; aPaint = 0.0; aCr = 0.0; aMan = vec4(0.5, 0.5, 0.0, 0.0); }
+`
+
 function roadMaterial(kind: 'dual' | 'dash' | 'plain' | 'dirt'): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, map: markings(kind), roughness: WET.dryRoughness, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })
   m.userData.ov = kind === 'dirt' ? 'dirt' : 'road'
@@ -89,7 +99,7 @@ function roadMaterial(kind: 'dual' | 'dash' | 'plain' | 'dirt'): THREE.MeshStand
     sh.uniforms.uManhole = { value: manhole() }
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform sampler2D uGrit, uWear, uManhole;')
-      .replace('#include <map_fragment>', ASPHALT_COLOR)
+      .replace('#include <map_fragment>', kind === 'dirt' ? ASPHALT_COLOR + GRAVEL_COLOR : ASPHALT_COLOR)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor -= aTar * 0.3 + aPaint * 0.2; roughnessFactor = mix(roughnessFactor, 0.45, aMan.a);')
       .replace(
         '#include <normal_fragment_maps>',
@@ -288,7 +298,7 @@ export function buildRoads(roads: RoadData[], hf: Heightfield, graph: NavGraph, 
     const pts = resample(r.p, 9)
     const n = pts.length / 2
     const half = r.w / 2
-    const kind: 'dual' | 'dash' | 'plain' | 'dirt' = r.c <= 1 ? 'dual' : r.c <= 3 ? 'dash' : 'plain'
+    const kind: 'dual' | 'dash' | 'plain' | 'dirt' = r.k === 2 ? 'dirt' : r.c <= 1 ? 'dual' : r.c <= 3 ? 'dash' : 'plain'
     let bridge: [number, number] | null = null
     if (r.b) bridge = [hf.at(pts[0], pts[1]) + 0.3, hf.at(pts[(n - 1) * 2], pts[(n - 1) * 2 + 1]) + 0.3]
     let start = 0
@@ -322,10 +332,12 @@ export function buildRoads(roads: RoadData[], hf: Heightfield, graph: NavGraph, 
       maxW = Math.max(maxW, roads[e.road].w)
       minC = Math.min(minC, e.c)
     }
-    if (minC >= 5) continue
+    const lane = graph.adj[i].every((e) => roads[e.road].k === 2)
+    if (minC >= 5 && !graph.adj[i].some((e) => roads[e.road].k)) continue
     const x = graph.xs[i],
       z = graph.zs[i]
-    job(x, z, ({ disc: part }) => {
+    job(x, z, ({ disc, dirt }) => {
+    const part = lane ? dirt : disc
     const base = part.pos.length / 3
     const y = hf.at(x, z) + lift(minC) + 0.004
     part.pos.push(x, y, z)

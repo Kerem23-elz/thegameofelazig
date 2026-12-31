@@ -93,7 +93,8 @@ export function findJunctions(g: NavGraph, index: RoadIndex): Junction[] {
     const arms = g.arms[i]
     if (arms.length < 3) continue
     if (arms.filter((a) => a.c <= 3).length < 2) continue
-    if (arms.some((a) => R[a.road].b || R[a.road].u)) continue
+    // a country lane that joins the highway has neither lights nor a crossing
+    if (arms.some((a) => R[a.road].b || R[a.road].u || R[a.road].k)) continue
     cand.push(i)
   }
   // group the nodes that belong to the same crossroads

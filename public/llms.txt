@@ -7,7 +7,7 @@
 - Ücret: ücretsiz
 - Platform: WebGL 2 destekleyen güncel tarayıcı; bilgisayar, tablet, Android ve iPhone. Ana ekrana uygulama (PWA) olarak eklenir, mağaza ya da APK yoktur.
 - Oyuncu: tek kişi ya da aynı odada en çok 8 kişi (çok oyunculu)
-- Harita: OpenStreetMap yol ve bina verisi; Elazığ merkez, Harput ve 10 ilçe merkezi, 10.000'den fazla bina, Hazar Gölü. İlçeler arası mesafeler kısaltılmıştır.
+- Harita: OpenStreetMap yol ve bina verisi; Elazığ merkez, Harput, 10 ilçe merkezi, 770 köy ve mezra, 25.000'den fazla bina, Hazar Gölü. İlçeler ve köyler arası mesafeler kısaltılmıştır.
 - Yapıtlar: elle modellenmiş 110 yapıt (Harput Kalesi, Harput Ulu Camii, Elazığ Atatürk Stadyumu, Elazığ Garı ve başkaları)
 - Araçlar: 16 sürülebilir araç, 18 modifiye parçası, gözle görülür hasar
 - Oynanış: taksi, kurye ve VIP görevleri, 8 bölümlük hikâye, 9 uzun vadeli hedef, girilebilen dükkânlar, Elazığspor maç günleri, gece-gündüz ve hava durumu

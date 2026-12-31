@@ -216,6 +216,23 @@ export class Pedestrians {
   setNpcs(defs: NpcDef[]) {
     this.npcList = defs.map((d) => this.person(d))
   }
+  private folk = new Map<NpcDef, Ped>()
+  /** people of the villages nearby: they come and go with their village */
+  setFolk(defs: NpcDef[]) {
+    const keep = new Set(defs)
+    for (const [d, p] of this.folk)
+      if (!keep.has(d)) {
+        p.active = false
+        this.folk.delete(d)
+        this.npcList.splice(this.npcList.indexOf(p), 1)
+      }
+    for (const d of defs)
+      if (!this.folk.has(d)) {
+        const p = this.person(d)
+        this.folk.set(d, p)
+        this.npcList.push(p)
+      }
+  }
   atWindow(on: (p: Ped) => boolean) {
     for (const p of this.npcList) if (p.wave !== undefined) p.active = on(p)
   }

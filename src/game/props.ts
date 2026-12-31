@@ -236,7 +236,7 @@ export function smoothLeaves(on: boolean) {
       m.needsUpdate = true
     }
 }
-function leafMaterial(map: THREE.Texture): THREE.MeshStandardMaterial {
+export function leafMaterial(map: THREE.Texture): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ map, roughness: 0.85, vertexColors: true, side: THREE.DoubleSide, alphaTest: 0.42 })
   leafMats.push(m)
   m.onBeforeCompile = (sh) => {

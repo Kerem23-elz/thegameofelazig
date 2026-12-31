@@ -1,3 +1,4 @@
+import { Villages } from './villages'
 import { applyCorrections } from './corrections'
 import { buildClubStores } from './clubstore'
 import { buildGunShops } from './gunshops'
@@ -59,6 +60,7 @@ export class World {
   parkUpdate: (night: number) => void = () => undefined
   lmUpdate: (night: number) => void = () => undefined
   lmCount = 0
+  villages!: Villages
   balconies!: Balconies
   occluder!: Occluder
   street!: StreetShops
@@ -202,6 +204,9 @@ export class World {
     await rest()
     w.street = new StreetShops(b.shopWalls, w.hf, w.bIndex)
     w.group.add(w.street.group)
+    await rest()
+    w.villages = new Villages(data.villages ?? [], w.hf, w.roadIndex, w.bIndex)
+    w.group.add(w.villages.group)
     await rest()
     w.facades = new MapillaryFacades(data, skipB, data.buildings, b.heights, w.hf, w.roadIndex, w.bIndex, w.balconies)
     w.group.add(w.facades.group)

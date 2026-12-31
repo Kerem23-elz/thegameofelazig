@@ -125,7 +125,7 @@ const home = `
     </div>
     <div class="meta">
       <div><b>16</b>sürülebilir araç</div>
-      <div><b>10.000+</b>bina · 11 yerleşim</div>
+      <div><b>25.000+</b>bina · 780 yerleşim</div>
       <div><b>18</b>modifiye parçası</div>
       <div><b>24 saat</b>gün-gece döngüsü</div>
     </div>
@@ -208,7 +208,7 @@ const about = `
       <p>Harput'un kayalıklarından Fırat Üniversitesi'ne, Gar'dan Kültür Parkı'na kadar bu şehir bizim için bir sevda. Oyunun haritası uydurma değil. Yol ağı, bina taban alanları, camiler, parklar ve işletmeler OpenStreetMap'ten alınır; arazi yükseklikleri gerçek verilerle şekillenir. Bu yüzden Harput'taki kale, tarihi çarşı ve şehir merkezi gerçek yerlerinde durur.</p>
       <p>Merkez ve Harput'a ek olarak Ağın, Alacakaya, Arıcak, Baskil, Keban, Karakoçan, Kovancılar, Maden, Palu ve Sivrice ilçe merkezleri de haritada. İlçelerin yolları ve binaları OpenStreetMap'ten gelir. OSM'de bina verisi eksik olan yerlerde sokaklar boyunca bina blokları üretildi. Gerçek mesafeler yüzlerce kilometre tuttuğu için ilçeler birbirine yaklaştırıldı: her biri Merkez'den ya da komşu ilçeden bir karayoluyla bağlanır. Navigasyondan (telefon) ilçe adını yazıp rota alabilirsin.</p>
       <img class="fig" loading="lazy" src="${SH('castle')}" alt="Harput Kalesi" />
-      <div class="facts"><div><b>11</b><span>yerleşim: Merkez + 10 ilçe</span></div><div><b>10.000+</b><span>bina</span></div><div><b>1.386 m</b><span>Harput Kalesi yüksekliği</span></div><div><b>24 saat</b><span>gün ve gece döngüsü</span></div><div><b>Yağmur</b><span>ve sis, gerçek zamanlı hava</span></div></div>
+      <div class="facts"><div><b>780</b><span>yerleşim: Merkez, 10 ilçe, köyler ve mezralar</span></div><div><b>25.000+</b><span>bina</span></div><div><b>1.386 m</b><span>Harput Kalesi yüksekliği</span></div><div><b>24 saat</b><span>gün ve gece döngüsü</span></div><div><b>Yağmur</b><span>ve sis, gerçek zamanlı hava</span></div></div>
       <p>Haritayı <kbd>M</kbd> ile açıp yer arayabilir, yol tarifi alabilirsin. Mahalle adları ekranın üstünde belirir.</p></section>
 
     <section id="surus" class="rv"><h2>${ic('car')} Sürüş ve araçlar</h2>

@@ -58,7 +58,7 @@ export interface Piece {
   drop?(): void
 }
 /** metres from the edge of a piece at which it is built, at quality "high" */
-const RANGE = { terrain: 7000, roads: 2200, buildings: 3400, landmarks: 3400, shops: 230, garage: 300, roof: 900 }
+const RANGE = { terrain: 7000, roads: 2200, buildings: 3400, landmarks: 3400, shops: 230, garage: 300, roof: 900, village: 1700 }
 
 interface Live extends Piece {
   parent: THREE.Object3D
