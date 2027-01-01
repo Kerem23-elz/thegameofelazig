@@ -202,8 +202,11 @@ export class Career {
   }
 
   // ---------- work ----------
+  /** every job is open to everybody; whoever has learnt it at school starts one rank higher */
+  startRank(job: JobDef) {
+    return job.need && this.has(job.need) ? 1 : 0
+  }
   apply(job: JobDef, site: Site) {
-    if (!this.has(job.need)) return this.d.notify(`${PROGRAMS.find((p) => p.id === job.need)!.n} diploması gerekli`, 'bad')
     const used = new Set<string>()
     const kinds = job.tasks.slice(0, 2)
     this.open({ kind: 'interview', title: `${job.n} · iş görüşmesi`, job, site, tasks: kinds.map((k) => makeTask(job, k, used, JOB_GOODS[job.id] ?? JOB_GOODS.kasiyer)), i: 0, ok: 0 })
@@ -288,8 +291,8 @@ export class Career {
       st = this.s
     if (s.kind === 'interview') {
       const good = s.ok >= 1
-      if (good) st.job = { id: s.job!.id, site: s.site!, xp: 0, rank: 0, shifts: 0, warn: 0, rested: 0 }
-      s.done = good ? { good, head: 'İşe alındın!', lines: [`${s.site!.n} · ${s.job!.ranks[0]}`, `Aylık net ${tl(s.job!.pay[0])} · vardiya başı ${tl(s.job!.pay[0] / WORKDAYS)}`, 'İş yerinin kapısında ya da içeride, tezgâhta mesaiye başla.'] } : { good, head: 'Olmadı', lines: ['Görüşmede en az bir soruyu bilmen gerekiyordu. Tekrar deneyebilirsin.'] }
+      if (good) st.job = { id: s.job!.id, site: s.site!, xp: s.job!.need && this.has(s.job!.need) ? 150 : 0, rank: this.startRank(s.job!), shifts: 0, warn: 0, rested: 0 }
+      s.done = good ? { good, head: 'İşe alındın!', lines: [`${s.site!.n} · ${s.job!.ranks[this.startRank(s.job!)]}`, `Aylık net ${tl(s.job!.pay[this.startRank(s.job!)])} · vardiya başı ${tl(s.job!.pay[this.startRank(s.job!)] / WORKDAYS)}`, 'İş yerinin kapısında ya da içeride, tezgâhta mesaiye başla.'] } : { good, head: 'Olmadı', lines: ['Görüşmede en az bir soruyu bilmen gerekiyordu. Tekrar deneyebilirsin.'] }
     } else if (s.kind === 'shift') {
       const j = st.job!,
         def = s.job!

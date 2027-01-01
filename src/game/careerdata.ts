@@ -69,15 +69,15 @@ export interface ProgramDef {
   opens: string
 }
 export const PROGRAMS: ProgramDef[] = [
-  { id: 'ascilik', n: 'Aşçılık kursu', at: ['school'], place: 'Halk eğitim · en yakın okul', lessons: 2, fee: 0, topics: ['mutfak'], opens: 'Aşçı, fırıncı' },
-  { id: 'motor', n: 'Oto tamir kursu', at: ['school'], place: 'Halk eğitim · en yakın okul', lessons: 2, fee: 0, topics: ['motor'], opens: 'Oto tamircisi' },
+  { id: 'ascilik', n: 'Aşçılık kursu', at: ['school'], place: 'Halk eğitim · en yakın okul', lessons: 2, fee: 0, topics: ['mutfak'], opens: 'Aşçı ve fırıncılıkta kıdemli başlangıç' },
+  { id: 'motor', n: 'Oto tamir kursu', at: ['school'], place: 'Halk eğitim · en yakın okul', lessons: 2, fee: 0, topics: ['motor'], opens: 'Oto tamirciliğinde kıdemli başlangıç' },
   { id: 'girisim', n: 'Girişimcilik kursu', at: ['school'], place: 'Halk eğitim · en yakın okul', lessons: 2, fee: 0, topics: ['para', 'satis'], opens: 'Tezgâh ve dükkânına +%10 müşteri' },
-  { id: 'iktisat', n: 'İktisat Fakültesi', at: ['university'], place: 'Fırat Üniversitesi', lessons: 5, fee: 1500, topics: ['para', 'evrak', 'genel'], opens: 'Banka, devlet memurluğu' },
-  { id: 'ogretmenlik', n: 'Eğitim Fakültesi', at: ['university'], place: 'Fırat Üniversitesi', lessons: 5, fee: 1500, topics: ['genel'], opens: 'Öğretmen, kurs merkezi açma' },
-  { id: 'hemsirelik', n: 'Hemşirelik', at: ['university'], place: 'Fırat Üniversitesi', lessons: 5, fee: 1500, topics: ['saglik', 'genel'], opens: 'Hemşire' },
-  { id: 'pomem', n: 'Polis Meslek Eğitimi', at: ['police'], place: 'Polis merkezi', lessons: 4, fee: 0, topics: ['trafik', 'genel'], opens: 'Polis memuru' },
+  { id: 'iktisat', n: 'İktisat Fakültesi', at: ['university'], place: 'Fırat Üniversitesi', lessons: 5, fee: 1500, topics: ['para', 'evrak', 'genel'], opens: 'Banka ve memurlukta kıdemli başlangıç' },
+  { id: 'ogretmenlik', n: 'Eğitim Fakültesi', at: ['university'], place: 'Fırat Üniversitesi', lessons: 5, fee: 1500, topics: ['genel'], opens: 'Öğretmenlikte kıdemli başlangıç, kurs merkezi açma' },
+  { id: 'hemsirelik', n: 'Hemşirelik', at: ['university'], place: 'Fırat Üniversitesi', lessons: 5, fee: 1500, topics: ['saglik', 'genel'], opens: 'Hemşirelikte kıdemli başlangıç' },
+  { id: 'pomem', n: 'Polis Meslek Eğitimi', at: ['police'], place: 'Polis merkezi', lessons: 4, fee: 0, topics: ['trafik', 'genel'], opens: 'Poliste kıdemli başlangıç' },
   { id: 'eczacilik', n: 'Eczacılık Fakültesi', at: ['university'], place: 'Fırat Üniversitesi', lessons: 7, fee: 2500, topics: ['saglik', 'para'], opens: 'Eczane açma' },
-  { id: 'tip', n: 'Tıp Fakültesi', at: ['university'], place: 'Fırat Üniversitesi', lessons: 9, fee: 2500, topics: ['saglik'], opens: 'Doktor' },
+  { id: 'tip', n: 'Tıp Fakültesi', at: ['university'], place: 'Fırat Üniversitesi', lessons: 9, fee: 2500, topics: ['saglik'], opens: 'Doktorlukta kıdemli başlangıç' },
 ]
 
 export interface Good {

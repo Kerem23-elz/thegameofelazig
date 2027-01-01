@@ -141,17 +141,16 @@ function Jobs({ game, go, far, redraw }: P & { redraw: () => void }) {
       <h3>İş ilanları</h3>
       <div className="wk-grid">
         {JOBS.filter((d) => d.id !== j?.id).map((d) => {
-          const ok = c.has(d.need)
           const open = pick === d.id
           return (
-            <section key={d.id} className={`wk-card ${ok ? '' : 'off'}`}>
+            <section key={d.id} className="wk-card">
               <h4>
-                <Icon name={ok ? d.icon : 'lock'} size={18} /> {d.n}
+                <Icon name={d.icon} size={18} /> {d.n}
               </h4>
               <p>{d.d}</p>
               <small>
-                <em>{tl(d.pay[0])}</em> / ay net{d.tips ? ' + bahşiş' : ''}
-                {d.need ? ` · ${PROGRAMS.find((p) => p.id === d.need)!.n}` : ' · diploma gerekmez'}
+                <em>{tl(d.pay[c.startRank(d)])}</em> / ay net{d.tips ? ' + bahşiş' : ''}
+                {!d.need ? '' : c.has(d.need) ? ' · diploman var, kıdemli başlarsın' : ` · kıdemli başlamak için: ${PROGRAMS.find((p) => p.id === d.need)!.n}`}
               </small>
               {open &&
                 game.trade?.sites(d.at, me.x, me.z).map((t) => (
@@ -160,7 +159,7 @@ function Jobs({ game, go, far, redraw }: P & { redraw: () => void }) {
                     <small>{far(t)} · başvur</small>
                   </button>
                 ))}
-              {ok && !open && (
+              {!open && (
                 <div className="wk-row">
                   <button onClick={() => setPick(d.id)}>İş yerlerini göster</button>
                 </div>
@@ -252,7 +251,7 @@ function School({ game, go, far }: P) {
             <small>
               {q.lessons} dönem · {q.fee ? `kayıt ${tl(q.fee)}` : 'ücretsiz'}
             </small>
-            <small>Açar: {q.opens}</small>
+            <small>Kazandırır: {q.opens}</small>
             <div className="wk-row">
               <button disabled={!!p} onClick={() => c.enrol(q)}>
                 Kaydol
