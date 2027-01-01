@@ -99,6 +99,9 @@ export class World {
     w.hf.rivers = makeRivers(data)
     w.hf.rivers.bridges(data.roads, w.hf)
     data.pois.push({ n: 'Fırat Nehri', k: 'attraction', x: -9890, z: -3560 }, { n: 'Murat Nehri', k: 'attraction', x: 15990, z: -1120 })
+    // the faculty is only a bus stop in the map data; its building has no name there (place: the faculty's own web site)
+    data.pois.push({ n: 'Teknoloji Fakültesi', k: 'university', x: -2552, z: -741 })
+    for (const p of data.pois) if (p.n === 'fırat teknokent') p.n = 'Fırat Teknokent'
     data.pois.push({ n: 'Keban Barajı', k: 'attraction', x: -9540, z: -3800 })
     applyCorrections(data)
     await step(0.12, 'Yol ağı kuruluyor · ' + data.roads.length.toLocaleString('tr-TR') + ' gerçek yol')
@@ -302,7 +305,7 @@ export class World {
     w.group.add(cs.group)
     w.shops.push(...cs.shops)
     for (const d of lm.mallDoors) w.kerbCars.clear(d.x, d.z, 9)
-    for (const d of w.shops) if (d.kind === 'fan' || d.kind === 'vendor' || d.kind === 'fence') w.kerbCars.clear(d.x, d.z, 5)
+    for (const d of w.shops) if (d.kind === 'fan' || d.kind === 'vendor') w.kerbCars.clear(d.x, d.z, 5)
     lm.group.name = 'st:landmarks'
     w.group.add(lm.group)
     w.flags = lm.flags

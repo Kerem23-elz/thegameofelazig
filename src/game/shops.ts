@@ -124,7 +124,7 @@ function pickName(rnd: () => number) {
   return FIRST[Math.floor(rnd() * FIRST.length)] + ' ' + LAST[Math.floor(rnd() * LAST.length)]
 }
 
-const UNIFORM: Record<ShopKind, string> = { pharmacy: '#f4f4f2', market: '#d6001c', bakery: '#f1e7d2', cafe: '#3b2a20', restaurant: '#222222', bank: '#1b3a6b', clothes: '#161616', fuel: '#cf1d22', garage: '#2b4f8c', mall: '#1b3a6b', vendor: '#7a1730', fan: '#6d1429', fence: '#3a3a3a' }
+const UNIFORM: Record<ShopKind, string> = { pharmacy: '#f4f4f2', market: '#d6001c', bakery: '#f1e7d2', cafe: '#3b2a20', restaurant: '#222222', bank: '#1b3a6b', clothes: '#161616', fuel: '#cf1d22', garage: '#2b4f8c', mall: '#1b3a6b', vendor: '#7a1730', fan: '#6d1429' }
 
 export function buildShops(data: WorldData, hf: Heightfield, roadIndex: RoadIndex, bIndex: BuildingIndex): ShopsResult {
   const group = new THREE.Group()

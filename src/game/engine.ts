@@ -589,11 +589,10 @@ export class Game {
   /** in the stands of Atatürk Stadyumu */
   inStand = false
   match!: MatchDay
-  /** burglary: the flat, the lock being picked, the bag of stolen goods and the current job */
+  /** burglary: the flat, the lock being picked and the current job */
   private flat: FlatInfo | null = null
   pick: { door: HouseDoor; t: number; step: number; miss: number; lo: number; w: number } | null = null
   private job: { door: HouseDoor; noise: number; time: number; loud: number; got: number; value: number } | null = null
-  bag: { n: string; v: number }[] = []
   private thief: { p: Ped; at: { x: number; z: number } } | null = null
   private thiefT = 100
   private room() {
@@ -643,7 +642,8 @@ export class Game {
       if (s.stats) this.stats = { ...newStats(), ...s.stats }
       if (Array.isArray(s.goals)) this.goalsDone = s.goals
       if (s.look) this.look = { ...DEFAULT_LOOK, ...s.look }
-      if (Array.isArray(s.bag)) this.bag = s.bag
+      // stolen goods an older save still carried to the dealer
+      if (Array.isArray(s.bag)) this.money += s.bag.reduce((a: number, b: { v?: number }) => a + (Number(b?.v) || 0), 0)
       if (s.career) Object.assign(this.careerState, s.career)
       if (s.arms) this.savedArms = s.arms
       if (s.mods) for (const k of Object.keys(s.mods)) this.allMods[k] = { ...newMods(), ...s.mods[k] }
@@ -688,7 +688,7 @@ export class Game {
         localStorage.setItem('mobopt2', '1')
         this.mobFlag = false
       }
-      localStorage.setItem(SAVE, JSON.stringify({ money: Math.round(this.money), bank: Math.round(this.bank), arms: this.combat ? { o: [...this.combat.owned], a: this.combat.ammo, c: this.combat.clip } : (this.savedArms ?? undefined), owned: this.owned, goals: this.goalsDone, mods: this.allMods, look: this.look, bag: this.bag, career: this.careerState, stats: this.stats, chapter: this.chapter, taxiTrips: this.taxiTrips, taxiRating: this.taxiRating, settings: this.settings }))
+      localStorage.setItem(SAVE, JSON.stringify({ money: Math.round(this.money), bank: Math.round(this.bank), arms: this.combat ? { o: [...this.combat.owned], a: this.combat.ammo, c: this.combat.clip } : (this.savedArms ?? undefined), owned: this.owned, goals: this.goalsDone, mods: this.allMods, look: this.look, career: this.careerState, stats: this.stats, chapter: this.chapter, taxiTrips: this.taxiTrips, taxiRating: this.taxiRating, settings: this.settings }))
     } catch {
       /* ignore */
     }
@@ -2289,7 +2289,7 @@ export class Game {
     this.keys.clear()
     this.notify('İçeridesin · ev sahibi uyuyor, koşma!')
   }
-  private leaveFlat() {
+  private leaveFlat(paid = true) {
     const j = this.job
     if (!j) return
     this.job = null
@@ -2302,11 +2302,13 @@ export class Game {
     this.orbit = 0
     this.camPos.set(this.homeBack.x, this.ctx.hf.at(this.homeBack.x, this.homeBack.z) + 2, this.homeBack.z)
     this.keys.clear()
-    this.notify(j.got ? `${j.got} parça · değeri ₺${j.value.toLocaleString('tr-TR')} · Emanetçi Cemal’e götür (haritada E)` : 'Eli boş çıktın', j.got ? 'good' : 'info')
-    if (j.got && !this.waypoint && !this.mission) {
-      const s = this.world.shops.find((q) => q.kind === 'fence')
-      if (s) this.setWaypoint(s.x, s.z)
-    }
+    // the haul turns into money on the spot; whoever is caught or carried off gets nothing
+    if (j.value && paid) {
+      this.money += j.value
+      this.audio.chime()
+      this.notify(`Soygun bitti · ${j.got} parça · +₺${j.value.toLocaleString('tr-TR')}`, 'good')
+      this.save()
+    } else this.notify(j.got ? 'Eşyaları geride bıraktın' : 'Eli boş çıktın', 'info')
   }
   private nearLoot(): Loot | null {
     if (!this.job || !this.flat) return null
@@ -2327,13 +2329,7 @@ export class Game {
     j.got++
     j.value += l.v
     j.noise += 0.07
-    if (l.id === 'nakit') {
-      this.money += l.v
-      this.notify(`${l.n} · +₺${l.v}`, 'good')
-    } else {
-      this.bag.push({ n: l.n, v: l.v })
-      this.notify(`${l.n} çantada · ₺${l.v.toLocaleString('tr-TR')} eder`, 'good')
-    }
+    this.notify(`${l.n} · ₺${l.v.toLocaleString('tr-TR')}`, 'good')
     this.audio.chime()
   }
   private crimeTick(dt: number) {
@@ -2578,10 +2574,6 @@ export class Game {
                   })
                 : PLAYER_CARS.map((id) => SPECS[id]).map((c) => ({ id: c.id, n: c.name + (this.carId === c.id ? ' · kullanımda' : ''), d: `${c.drive.toUpperCase()} · ${Math.round(c.torque)} Nm · ${c.mass} kg`, p: this.owned.includes(c.id) ? 0 : this.carPrice(c.id), bank: this.owned.includes(c.id) }))),
             ]
-          : s.kind === 'fence'
-          ? this.bag.length
-            ? [{ id: 'all', n: 'Hepsini sat', d: `${this.bag.length} parça · ₺${this.bag.reduce((a, b) => a + b.v, 0).toLocaleString('tr-TR')} alırsın`, p: 0, bank: true }, ...this.bag.map((b, i) => ({ id: 'b:' + i, n: b.n, d: `₺${b.v.toLocaleString('tr-TR')} alırsın`, p: 0, bank: true }))]
-            : [{ id: 'none', n: 'Çantan boş', d: 'Apartman kapısında E: maymuncukla gir, eşya topla, buraya getir', p: 0, bank: true }]
           : (s.items ?? CATALOG[s.kind]).map((i) => ({ id: i.id, n: i.n, d: i.d, p: i.p, bank: i.fx.t === 'bank' })),
       money: Math.round(this.money),
       bank: Math.round(this.bank),
@@ -2642,17 +2634,6 @@ export class Game {
       this.audio.chime()
       this.save()
       return
-    }
-    if (s.kind === 'fence') {
-      const all = id === 'all'
-      const sold = all ? this.bag.splice(0) : this.bag.splice(Number(id.slice(2)), 1)
-      const sum = sold.reduce((a, b) => a + b.v, 0)
-      if (!sum) return this.shopView(s, 'Elinde satacak bir şey yok.')
-      this.money += sum
-      this.audio.chime()
-      this.notify(`${sold.length} parça sattın · +₺${sum.toLocaleString('tr-TR')}`, 'good')
-      this.save()
-      return this.shopView(s, 'Seni görmedim, sen de beni.')
     }
     const it: Item | undefined = (s.items ?? CATALOG[s.kind]).find((i) => i.id === id)
     if (!it) return
@@ -3508,7 +3489,7 @@ export class Game {
   }
   private respawnPlayer(cost: number, msg: string) {
     this.dropBoarding()
-    if (this.job) this.leaveFlat()
+    if (this.job) this.leaveFlat(false)
     if (this.inShop) this.leaveShop()
     this.leaveStand()
     this.onFoot = false
@@ -3527,7 +3508,6 @@ export class Game {
     this.player.place(g.xs[n] - (dz / l) * 1.8, g.zs[n] + (dx / l) * 1.8, Math.atan2(dx, dz), this.ctx)
     this.player.fuel = Math.max(this.player.fuel, this.player.spec.tank * 0.5)
     this.heat = 0
-    this.bag = [] // confiscated
     this.traffic.clearPolice()
     if (this.player.model.dmg.dirty) this.player.model.dmg.repair()
     this.notify(msg, 'bad')
@@ -4740,7 +4720,6 @@ export class Game {
         ...this.world.shops.filter((s) => s.kind === 'fan').map((s) => ({ x: s.x, z: s.z, ch: '23', col: '#6d1429', label: 'Elazığspor Store' })),
         ...this.workPins(),
         { ...this.match.office(), ch: 'M', col: '#8c1c36', label: 'Stadyum gişesi · Elazığspor maçı' },
-        ...this.world.shops.filter((s) => s.kind === 'fence').map((s) => ({ x: s.x, z: s.z, ch: 'E', col: '#5a5044', label: s.n })),
         ...this.world.plazas.filter((p) => this.world.shops.some((s) => s.kind === 'vendor' && Math.hypot(s.x - p.x, s.z - p.z) < p.r + 4)).map((p) => ({ x: p.x, z: p.z, ch: 'Y', col: '#c4742a', label: 'Yöresel lezzetler' })),
       ]
     const pins = this.multi.hud.state === 'on' ? [...this.pinList, ...this.multi.pins()] : this.pinList
