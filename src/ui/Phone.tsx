@@ -33,6 +33,15 @@ export function Phone({ game, hud, onClose }: { game: Game; hud: Hud; onClose: (
         <div className="phone-body">
           {tab === 'jobs' && (
             <>
+              <button
+                className="wide sel"
+                onClick={() => {
+                  onClose()
+                  game.openWork()
+                }}
+              >
+                <Icon name="clipboard" size={16} /> Meslek, okul, dükkân ve ev
+              </button>
               <h3>Görevler</h3>
               {hud.mission && (
                 <div className="job active">

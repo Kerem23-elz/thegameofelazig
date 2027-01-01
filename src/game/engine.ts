@@ -28,6 +28,8 @@ import type { Shop } from './shops'
 import { HOME, grandparentsAtHome } from './home'
 import { Company, type Here } from './company'
 import { FOLK, isPal, type Plan, type Who } from './pals'
+import { Career, newCareer, type CareerState } from './career'
+import { WorkWorld } from './workworld'
 import { Brain, type Line, type Mind, type Scene } from './brain'
 import { lookUp } from './learn'
 import { asleep, KIN_SOLID, KINROOM, KinHome } from './kinhome'
@@ -108,6 +110,10 @@ export interface Hud {
   /** burglary in progress */
   job: { noise: number; time: number; got: number; value: number } | null
   picking: boolean
+  /** tab of the work and trade screen, empty when it is closed */
+  work: string
+  /** a shift, a lesson or a customer is being dealt with */
+  task: boolean
 }
 
 export interface Settings {
@@ -202,7 +208,7 @@ export class Game {
     match: null,
     sleeping: false,
     chat: null,
-    bell: false, job: null, picking: false,
+    bell: false, job: null, picking: false, work: '', task: false,
   }
   settings: Settings = { quality: 'medium', traffic: 45, volume: 0.7, fov: 62, units: 'kmh', showFps: false, showHints: true, lookUp: true, motionFx: true, dof: false, grain: true, radioStart: 0, touchSize: 1, steerMode: 'stick', sens: 1, tiltInvert: false, autoPerf: true }
   private listeners = new Set<() => void>()
@@ -321,6 +327,180 @@ export class Game {
       this.player.occupants = populateCar(this.player.group, this.player.spec, Math.random, 0, true, l)
     }
   }
+  // ---------- work, trade and property ----------
+  private careerState: CareerState = newCareer()
+  career = new Career(this.careerState, {
+    money: () => this.money,
+    bank: () => this.bank,
+    add: (v) => (this.money = Math.max(0, this.money + v)),
+    addBank: (v) => (this.bank = Math.max(0, this.bank + v)),
+    notify: (x, k) => this.notify(x, k),
+    hour: () => this.sky?.hour ?? 12,
+    setHour: (h) => this.sky.setHour(h),
+    cold: () => this.sky.snowTarget > 0.2,
+    rain: () => this.sky.rain > 0.2 && this.sky.snowTarget < 0.2,
+    changed: () => {
+      this.trade?.sync(this.career.s)
+      this.pinList.length = 0
+      this.hud.task = !!this.career.session
+      if (this.hud.task) this.keys.clear()
+      this.hud.money = Math.round(this.money)
+      this.save()
+      this.emit()
+    },
+  })
+  trade?: WorkWorld
+  openWork(tab = 'meslek') {
+    if (this.hud.overlay || this.hud.sleeping || !this.trade) return
+    this.trade.refresh(Math.floor(this.career.s.clock / 24), this.career.s)
+    this.keys.clear()
+    this.hud.work = tab
+    this.emit()
+  }
+  closeWork() {
+    this.hud.work = ''
+    this.emit()
+  }
+  me() {
+    return this.onFoot ? { x: this.peds.hero.x, z: this.peds.hero.z } : { x: this.player.x, z: this.player.z }
+  }
+  /** what E does here because of work, trade or property */
+  private workSpot(): { text: string; go: () => void } | null {
+    if (!this.onFoot || this.inShop || this.inHome || this.inStand || this.shopOpen) return null
+    const c = this.career,
+      s = c.s,
+      T = this.trade
+    if (!T) return null
+    const q = s.stall?.spot
+    if (q && this.distTo(q.x, q.z) < 2.6) return c.waiting ? { text: `[E] Müşteriye bak · ${c.waiting} kişi bekliyor`, go: () => c.serve() } : { text: '[E] Tezgâhını yönet', go: () => this.openWork('tezgah') }
+    const at = (p: { x: number; z: number; nx: number; nz: number; r?: number }) => (p.r ? this.distTo(p.x, p.z) < p.r : this.distTo(p.x + p.nx * 0.9, p.z + p.nz * 0.9) < 1.8)
+    const hm = s.homes.find(at)
+    if (hm) return hm.let ? { text: 'Kiracın evde · yönetmek için [U]', go: () => this.openWork('emlak') } : { text: `[E] Evine gir · ${hm.n}`, go: () => this.enterHome(hm.n) }
+    const sale = T.homes.find(at)
+    if (sale) return { text: `[E] Satılık: ${sale.n} · ₺${sale.price.toLocaleString('tr-TR')}`, go: () => this.openWork('emlak') }
+    const rent = T.shops.find(at)
+    if (rent) return { text: `[E] Kiralık dükkân · ${rent.m2} m² · ayda ₺${rent.rent.toLocaleString('tr-TR')}`, go: () => this.openWork('isletme') }
+    const quiet = () => !this.nearShop() && !this.nearCar() && !this.stealTarget() && !this.nearBusStop() && !this.peds.nearestTalker(this.peds.hero.x, this.peds.hero.z, 2.7)
+    const j = s.job
+    if (j && this.distTo(j.site.x, j.site.z) < j.site.r && !c.noShift() && (j.site.r < 20 || quiet())) return { text: `[E] Vardiyaya başla · ${c.jobDef()!.ranks[j.rank]}`, go: () => c.shift() }
+    const p = c.program()
+    if (p && !c.noLesson()) {
+      if (performance.now() - this.siteT > 1500) {
+        this.siteT = performance.now()
+        this.schoolSite = T.sites(p.at, this.peds.hero.x, this.peds.hero.z)[0] ?? null
+      }
+      const a = this.schoolSite
+      if (a && this.distTo(a.x, a.z) < a.r && quiet()) return { text: `[E] Derse gir · ${p.n}`, go: () => c.lesson() }
+    }
+    return null
+  }
+  private siteT = 0
+  private schoolSite: { x: number; z: number; r: number; n: string } | null = null
+  /** puts the stall up one step in front of the player */
+  placeStall() {
+    const q = this.career.s.stall
+    if (!q || !this.trade) return
+    if (!this.onFoot || this.inShop || this.inHome) return this.notify('Tezgâh kurmak için sokakta, yürürken ol', 'bad')
+    const h = this.peds.hero
+    const x = h.x + Math.sin(h.yaw) * 1.5,
+      z = h.z + Math.cos(h.yaw) * 1.5
+    const why = this.trade.deny(x, z, h.yaw)
+    if (why) return this.notify(why, 'bad')
+    // the counter faces away from the seller
+    q.spot = { x, z, yaw: h.yaw, f: this.trade.busy(x, z) }
+    this.notify(`Tezgâhı kurdun · yer puanı %${Math.round(q.spot.f * 100)}`, 'good')
+    this.career['d'].changed()
+    this.closeWork()
+  }
+  packStall() {
+    const q = this.career.s.stall
+    if (!q) return
+    q.spot = null
+    this.career['d'].changed()
+  }
+  /** a load to be fetched and brought: for a neighbour, or for one's own shop */
+  private errand: { to: PoiData; who: string; pay: number; biz?: string; got: boolean } | null = null
+  errands: { from: PoiData; to: PoiData; who: string; what: string; pay: number; dist: number }[] = []
+  refreshErrands() {
+    const me = this.me()
+    const S = this.world.shops.filter((s) => s.id < 900000 && ['market', 'pharmacy', 'bakery', 'cafe', 'restaurant', 'clothes'].includes(s.kind))
+      .sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z))
+      .slice(0, 60)
+    const what: Record<string, string> = { market: 'iki koli içecek', pharmacy: 'ilaç kolisi', bakery: 'çuvalla un', cafe: 'kahve ve bardak', restaurant: 'et ve sebze', clothes: 'askılı gömlekler' }
+    this.errands = []
+    for (let i = 0; i < 200 && this.errands.length < 4 && S.length > 1; i++) {
+      const to = S[Math.floor(Math.random() * S.length)],
+        from = S[Math.floor(Math.random() * S.length)]
+      const d = Math.hypot(to.x - from.x, to.z - from.z)
+      if (to === from || to.n === from.n || d < 300 || d > 3000 || this.errands.some((e) => e.who === to.n)) continue
+      this.errands.push({ from: { n: from.n, k: from.kind, x: from.x, z: from.z }, to: { n: to.n, k: to.kind, x: to.x, z: to.z }, who: to.n, what: what[to.kind], dist: d, pay: Math.round((260 + d * 0.28) / 10) * 10 })
+    }
+    this.emit()
+  }
+  takeErrand(e: Game['errands'][number]) {
+    this.cancelMission()
+    this.startMissionTo(e.from, 'Yükü al')
+    if (this.mission) {
+      this.errand = { to: e.to, who: e.who, pay: e.pay, got: false }
+      this.mission.reward = e.pay
+    }
+    this.errands = this.errands.filter((q) => q !== e)
+  }
+  /** goods for the own shop, straight from the wholesaler */
+  fetchGoods(key: string) {
+    const b = this.career.s.biz.find((q) => q.key === key)
+    if (!b) return
+    const d = (s: Shop) => Math.hypot(s.x - b.spot.x, s.z - b.spot.z)
+    const from = this.world.shops.filter((s) => s.id < 900000 && s.kind === 'market' && d(s) > 350).sort((a, c) => d(a) - d(c))[0]
+    if (!from) return
+    this.cancelMission()
+    this.startMissionTo({ n: `Toptancı · ${from.n}`, k: 'supermarket', x: from.x, z: from.z }, 'Malı al')
+    if (this.mission) this.errand = { to: { n: b.name, k: 'shop', x: b.spot.x, z: b.spot.z }, who: b.name, pay: 0, biz: key, got: false }
+    if (this.errand && this.mission) this.mission.reward = 0
+    this.closeWork()
+  }
+  private errandStep() {
+    const e = this.errand!
+    if (!e.got) {
+      e.got = true
+      this.startMissionTo(e.to, 'Teslim et')
+      if (this.mission) this.mission.reward = e.pay
+      this.audio.chime()
+      return
+    }
+    const late = this.mission!.time < 0
+    this.mission = null
+    this.errand = null
+    this.gpsT = 0
+    if (e.biz) {
+      const b = this.career.s.biz.find((q) => q.key === e.biz)
+      const cost = b ? this.career.order(b, false, true) : 0
+      this.notify(cost ? `Mal raflarda · −₺${cost.toLocaleString('tr-TR')} (%10 ucuza)` : 'Raf zaten dolu', 'good')
+    } else {
+      const pay = late ? Math.round(e.pay * 0.6) : e.pay
+      this.career.earn(`${e.who} işi`, pay)
+      this.career.s.errands++
+      this.stats.missions++
+      const k = this.career.s.errands
+      this.notify(`${e.who}: eline sağlık! +₺${pay}${k % 3 === 0 && k <= 30 ? ' · toptancı indirimin arttı' : ''}`, 'good')
+      this.career['d'].changed()
+    }
+    this.audio.chime()
+  }
+  private livelihood(dt: number) {
+    const T = this.trade,
+      c = this.career
+    if (!T) return
+    const me = this.me()
+    const q = c.s.stall?.spot
+    c.attend = !!q && this.onFoot && !this.inShop && !this.inHome && Math.hypot(q.x - me.x, q.z - me.z) < 7
+    c.tick(dt / 45, dt)
+    const n = q ? c.waiting : 0
+    if (n !== T.queued) T.crowd(n, c.s)
+    T.update(this.camera.position.x, this.camera.position.z)
+    T.refresh(Math.floor(c.s.clock / 24), c.s)
+  }
+
   chapter = 0
   storyInfo() {
     const c = CHAPTERS[this.chapter]
@@ -331,7 +511,7 @@ export class Game {
   goalCtx(): GoalCtx {
     let tuned = 0
     for (const m of Object.values(this.allMods)) tuned = Math.max(tuned, m.engine + m.turbo + m.brakes + m.tires + m.weight + m.tank + m.susp + m.armor + m.regen)
-    return { stats: this.stats, money: this.money, owned: this.owned.length, tuned, rating: this.taxiRating, trips: this.taxiTrips }
+    return { stats: this.stats, money: this.money, owned: this.owned.length, tuned, rating: this.taxiRating, trips: this.taxiTrips, shifts: this.career.s.shifts, dips: this.career.s.dips.length, homes: this.career.s.homes.length, biz: this.career.s.biz.length }
   }
   goalList() {
     const c = this.goalCtx()
@@ -436,6 +616,7 @@ export class Game {
       if (Array.isArray(s.goals)) this.goalsDone = s.goals
       if (s.look) this.look = { ...DEFAULT_LOOK, ...s.look }
       if (Array.isArray(s.bag)) this.bag = s.bag
+      if (s.career) Object.assign(this.careerState, s.career)
       if (s.arms) this.savedArms = s.arms
       if (s.mods) for (const k of Object.keys(s.mods)) this.allMods[k] = { ...newMods(), ...s.mods[k] }
       if (typeof s.chapter === 'number') this.chapter = s.chapter
@@ -479,7 +660,7 @@ export class Game {
         localStorage.setItem('mobopt2', '1')
         this.mobFlag = false
       }
-      localStorage.setItem(SAVE, JSON.stringify({ money: Math.round(this.money), bank: Math.round(this.bank), arms: this.combat ? { o: [...this.combat.owned], a: this.combat.ammo, c: this.combat.clip } : (this.savedArms ?? undefined), owned: this.owned, goals: this.goalsDone, mods: this.allMods, look: this.look, bag: this.bag, stats: this.stats, chapter: this.chapter, taxiTrips: this.taxiTrips, taxiRating: this.taxiRating, settings: this.settings }))
+      localStorage.setItem(SAVE, JSON.stringify({ money: Math.round(this.money), bank: Math.round(this.bank), arms: this.combat ? { o: [...this.combat.owned], a: this.combat.ammo, c: this.combat.clip } : (this.savedArms ?? undefined), owned: this.owned, goals: this.goalsDone, mods: this.allMods, look: this.look, bag: this.bag, career: this.careerState, stats: this.stats, chapter: this.chapter, taxiTrips: this.taxiTrips, taxiRating: this.taxiRating, settings: this.settings }))
     } catch {
       /* ignore */
     }
@@ -528,6 +709,9 @@ export class Game {
     this.peds = new Pedestrians(this.ctx.hf, w.graph, w.data.roads, w.plazas)
     this.applyLook()
     this.peds.setNpcs(w.shopNpcs)
+    this.trade = new WorkWorld(w, this.peds)
+    this.scene.add(this.trade.group)
+    this.trade.sync(this.careerState)
     w.villages.onFolk = () => this.peds.setFolk(w.villages.folk)
     w.villages.onFolk()
     this.peds.onSay = (p, t, n) => this.sayOver(p, t, n)
@@ -888,6 +1072,8 @@ export class Game {
 
   resetProgress() {
     this.money = 500
+    Object.assign(this.careerState, newCareer())
+    this.career['d'].changed()
     this.save()
     this.hud.money = 500
     this.emit()
@@ -1020,6 +1206,7 @@ export class Game {
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(e.code)) e.preventDefault()
     this.keys.add(e.code)
     const mode = this.hud.mode
+    if (this.hud.work || this.hud.task) return // these screens listen for themselves
     if (this.shopOpen && (e.code === 'Escape' || e.code === 'KeyE')) {
       this.closeShop()
       return
@@ -1413,12 +1600,12 @@ export class Game {
     if (this.atKin && this.kin) return this.distTo(this.kin.leaveX, this.kin.leaveZ) < 1.5
     return !!hm && this.inHome && this.distTo(hm.leaveX, hm.leaveZ) < 1.7
   }
-  private enterHome() {
+  private enterHome(name = '') {
     this.stats.homeVisits++
     const hm = this.world.home
     if (!hm) return
     const h = this.peds.hero
-    this.homeBack = { x: hm.exitX, z: hm.exitZ, yaw: hm.exitYaw }
+    this.homeBack = name ? { x: h.x, z: h.z, yaw: h.yaw + Math.PI } : { x: hm.exitX, z: hm.exitZ, yaw: hm.exitYaw }
     this.inHome = true
     this.peds.groundY = 0
     hm.interior.visible = true
@@ -1427,7 +1614,7 @@ export class Game {
     this.orbit = 0
     this.camPos.set(h.x, 1.6, h.z)
     this.keys.clear()
-    this.notify('Eve girdin · Kaya Apartmanı')
+    this.notify('Eve girdin · ' + (name || 'Kaya Apartmanı'))
   }
   private leaveHome() {
     if (this.job) return this.leaveFlat()
@@ -1971,6 +2158,7 @@ export class Game {
     this.keys.clear()
     this.emit()
     setTimeout(() => {
+      this.career.sleep((31 - this.sky.hour) % 24)
       this.sky.setHour(7)
       this.heat = 0
       this.player.hp = Math.min(100, this.player.hp + 25)
@@ -2064,6 +2252,8 @@ export class Game {
     return hd && Math.hypot(hd.x + hd.nx * 0.9 - h.x, hd.z + hd.nz * 0.9 - h.z) < st.d ? null : st.shop
   }
   private openShop(s: Shop) {
+    const own = this.trade?.bizOf(s, this.career.s)
+    if (own) return this.openWork('isletme:' + own.key)
     this.shopOpen = s
     this.keys.clear()
     const g = s.greet ?? GREET[s.kind]
@@ -2211,7 +2401,7 @@ export class Game {
       this.combat.hp = Math.min(100, this.combat.hp + fx.hp)
       msg = `${it.n} · afiyet olsun! can +${fx.hp}, hızlı koşu +${fx.s} sn`
     } else if (fx.t === 'time') {
-      this.sky.hour = (this.sky.hour + fx.h) % 24
+      this.career.skip(fx.h)
       msg = `${it.n} · ${fx.h} saat geçti`
     } else if (fx.t === 'heat') {
       this.heat = Math.max(0, this.heat - fx.d)
@@ -2282,6 +2472,8 @@ export class Game {
       return this.emit()
     }
     if (this.onFoot && this.matchSpot()) return this.useMatch()
+    const ws = this.workSpot()
+    if (ws) return ws.go()
     if (this.onFoot) {
       const sh = this.nearShop()
       const cd = Math.hypot(this.peds.hero.x - this.player.x, this.peds.hero.z - this.player.z)
@@ -2579,6 +2771,7 @@ export class Game {
   }
 
   acceptJob(j: Job) {
+    this.errand = null
     if (j.fare) {
       if (!['taxi', 'marti'].includes(this.carId) || this.onFoot) return this.notify('Taksi şoförlüğü için Martı TAG veya Taksi ile ol (Garaj)', 'bad')
       this.startMissionTo(j.poi, 'Yolcu al')
@@ -2839,6 +3032,7 @@ export class Game {
 
   private cancelMission() {
     this.fare = null
+    this.errand = null
     this.dropPax()
     if (!this.mission && !this.waypoint) return
     this.mission = null
@@ -3236,6 +3430,7 @@ export class Game {
       this.notify('Tribünler boşaldı · stadyumdan çıktın')
     }
     this.crimeTick(dt)
+    this.livelihood(dt)
     this.storyTick(dt)
     this.combat.update(dt)
     if (this.locked && (!this.onFoot || this.shopOpen || this.hud.chat || this.hud.bell)) document.exitPointerLock()
@@ -3363,7 +3558,8 @@ export class Game {
           this.notify(`${this.fare.who} bindi · ${this.fare.drop.n}`, 'mission')
           this.audio.chime()
         } else this.cancelMission()
-      } else if (d < 18 && v.speed < 16 && !(this.fare && this.fare.phase === 'pick')) {
+      } else if (this.errand && d < 18 && v.speed < 6) this.errandStep()
+      else if (!this.errand && d < 18 && v.speed < 16 && !(this.fare && this.fare.phase === 'pick')) {
         const tip = this.fare && this.mission.time > 0 ? Math.round(this.mission.reward * 0.15) : 0
         if (this.fare) {
           this.taxiTrips++
@@ -3392,6 +3588,7 @@ export class Game {
         this.notify('Görev süresi doldu', 'bad')
         this.audio.chime(false)
         this.mission = null
+        this.errand = null
         setTimeout(() => this.hud.mode === 'play' && this.newMission(), 2500)
       }
     } else if (this.waypoint && Math.hypot(this.waypoint.x - v.x, this.waypoint.z - v.z) < 20) {
@@ -3411,12 +3608,13 @@ export class Game {
     this.nameT -= dt
     if (this.nameT <= 0) {
       this.nameT = 0.4
-      const ri = this.ctx.roads.roadIdx(v.x, v.z, 6)
+      const q = this.mapSelf()
+      const ri = this.ctx.roads.roadIdx(q.x, q.z, 6)
       this.roadName = ri >= 0 ? (w.data.roads[ri].n ?? '') : ''
       let best = 1e12,
         name = 'Elazığ'
       for (const p of this.places) {
-        const d = (p.x - v.x) ** 2 + (p.z - v.z) ** 2
+        const d = (p.x - q.x) ** 2 + (p.z - q.z) ** 2
         if (d < best) {
           best = d
           name = p.n
@@ -4170,18 +4368,29 @@ export class Game {
       const hd = this.inHome || this.inShop ? null : this.nearHouseDoor()
       h.prompt = this.hud.sleeping || this.hud.chat || this.hud.bell ? '' : this.inStand ? (this.match.arms ? '[F] Bırak · [E] Stadyumdan çık' : '[F] Omuz omuza · [E] Stadyumdan çık') : this.matchSpot() ? this.matchPrompt() : this.pick ? '[E] Pimi oturt' : this.job ? (lt ? `[E] ${lt.n} · al` : this.nearLeave() ? '[E] Sessizce çık' : 'Eşyaları topla · koşma, ses yapma') : this.inShop ? (this.shopOpen ? '' : this.nearCounter() ? (this.mallCounter() ? `[E] ${this.mallCounter()!.brand.n} · ${this.mallCounter()!.brand.role} ile alışveriş` : `[E] ${this.inShop.npc.role} ile alışveriş`) : this.nearShopDoor() ? '[E] Dışarı çık' : own ? `[E] ${own.name} ile konuş` : (this.inShop.kind === 'mall' ? 'Mağazalara gir, tezgâha yaklaş: alışveriş · çıkış kapısına yaklaş: çık' : 'Tezgâha yaklaş: alışveriş · kapıya yaklaş: çık')) : this.inHome ? (this.nearBed() ? '[E] Uyu · sabaha kadar' : this.atKin && this.talkFirst() ? `[E] ${this.talkFirst()!.name} ile konuş` : this.nearLeave() ? '[E] Evden çık' : own ? `[E] ${own.name} ile konuş` : this.atKin ? ( 'Yanlarına git: sohbet et · kapıya yaklaş: çık') : 'Yatağa yaklaş: uyu · kapıya yaklaş: çık') : this.nearHomeDoor() ? '[E] Kaya Apartmanı · evin ya da babaannenle deden' : !this.shopOpen && !sh && this.nearCar() ? '[E] Araca bin' : !this.shopOpen && !sh && steal ? (steal.own ? `[E] ${steal.own.spec.name} · araca bin` : `[E] ${steal.kerb ? SPECS[steal.kerb.spec].name : steal.ai!.v.spec.name} · aracı çal`) : this.nearBusStop() && !this.shopOpen ? '[E] Otobüse bin · ₺5 · ' + this.nearBusStop()!.n : this.shopOpen ? '' : sh ? ((INTERIOR_KINDS as string[]).includes(sh.kind) ? `[E] ${sh.n} · içeri gir` : `[E] ${sh.n} · ${sh.npc.role} ile konuş`) : hd && !talker && !this.nearCar() ? (hd.robbed ? 'Bu ev boşaltılmış' : '[E] Kilidi zorla · ev soy') : talker ? `[E] ${talker.name ?? 'Yaya'} ile konuş` : this.nearCar() ? '[E] Araca bin' : own ? `[E] ${own.name} ile konuş` : !h.hero!.lock ? 'Nişan ve dövüş için ekrana tıkla' : ''
     }
-    else if (v.speed < 3 && !h.prompt && h.mode === 'play') h.prompt = '[E] Araçtan çık'
+    if (this.onFoot && !h.sleeping && !h.chat && !h.bell && !this.pick) {
+      if (this.inShop && !this.shopOpen && this.nearCounter() && this.trade?.bizOf(this.inShop, this.career.s)) h.prompt = '[E] Dükkânını yönet'
+      else if (!this.nearHomeDoor() && !this.matchSpot()) h.prompt = this.workSpot()?.text ?? h.prompt
+    } else if (!this.onFoot && v.speed < 3 && !h.prompt && h.mode === 'play') h.prompt = '[E] Araçtan çık'
     h.mode = this.hud.mode
   }
 
   // ---------- map API for the UI ----------
+  private self = { x: 0, z: 0, psi: 0 }
+  /** where the player is on the map: on foot the walker, not the parked car; inside a building the door they went in by */
+  private mapSelf() {
+    if (!this.onFoot) return this.player
+    const h = this.peds.hero
+    if (!this.inShop && !this.inHome) this.self = { x: h.x, z: h.z, psi: h.yaw }
+    return this.self
+  }
   drawMini(ctx: CanvasRenderingContext2D, w: number, h: number) {
     if (!this.map) return
-    const v = this.player
-    this.map.drawMini(ctx, w, h, v.x, v.z, v.psi, 360 + v.speed * 4, this.markers())
+    const v = this.mapSelf()
+    this.map.drawMini(ctx, w, h, v.x, v.z, v.psi, this.onFoot ? 300 : 360 + this.player.speed * 4, this.markers())
   }
   drawFull(ctx: CanvasRenderingContext2D, w: number, h: number, view: { cx: number; cz: number; scale: number }) {
-    const v = this.player
+    const v = this.mapSelf()
     this.map.drawFull(ctx, w, h, v.x, v.z, v.psi, this.markers(), view)
   }
   markers(): MapMarkers {
@@ -4200,12 +4409,22 @@ export class Game {
       police: this.traffic?.police.map((p) => ({ x: p.v.x, z: p.v.z })),
     }
   }
+  private workPins() {
+    const s = this.career.s,
+      out: NonNullable<MapMarkers['pins']> = []
+    if (s.job) out.push({ x: s.job.site.x, z: s.job.site.z, ch: 'İ', col: '#1f7a8c', label: `İş yerin · ${s.job.site.n}` })
+    if (s.stall?.spot) out.push({ x: s.stall.spot.x, z: s.stall.spot.z, ch: 'T', col: '#d9861c', label: 'Tezgâhın' })
+    for (const b of s.biz) out.push({ x: b.spot.x, z: b.spot.z, ch: '₺', col: '#1f8a4c', label: b.name })
+    for (const h of s.homes) out.push({ x: h.x, z: h.z, ch: 'E', col: '#3a5fc4', label: h.n })
+    return out
+  }
   private pinList: NonNullable<MapMarkers['pins']> = []
   private mapPins() {
     if (!this.pinList.length)
       this.pinList = [
         ...this.world.shops.filter((s) => s.kind === 'mall').map((s) => ({ x: s.x, z: s.z, ch: 'A', col: '#7a4fd0', label: s.n })),
         ...this.world.shops.filter((s) => s.kind === 'fan').map((s) => ({ x: s.x, z: s.z, ch: '23', col: '#6d1429', label: 'Elazığspor Store' })),
+        ...this.workPins(),
         { ...this.match.office(), ch: 'M', col: '#8c1c36', label: 'Stadyum gişesi · Elazığspor maçı' },
         ...this.world.shops.filter((s) => s.kind === 'fence').map((s) => ({ x: s.x, z: s.z, ch: 'E', col: '#5a5044', label: s.n })),
         ...this.world.plazas.filter((p) => this.world.shops.some((s) => s.kind === 'vendor' && Math.hypot(s.x - p.x, s.z - p.z) < p.r + 4)).map((p) => ({ x: p.x, z: p.z, ch: 'Y', col: '#c4742a', label: 'Yöresel lezzetler' })),

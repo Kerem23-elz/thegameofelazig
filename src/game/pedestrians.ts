@@ -216,6 +216,17 @@ export class Pedestrians {
   setNpcs(defs: NpcDef[]) {
     this.npcList = defs.map((d) => this.person(d))
   }
+  /** somebody at the player's own stall or shop */
+  post(d: NpcDef): Ped {
+    const p = this.person(d)
+    this.npcList.push(p)
+    return p
+  }
+  unpost(p: Ped) {
+    p.active = false
+    const i = this.npcList.indexOf(p)
+    if (i >= 0) this.npcList.splice(i, 1)
+  }
   private folk = new Map<NpcDef, Ped>()
   /** people of the villages nearby: they come and go with their village */
   setFolk(defs: NpcDef[]) {

@@ -1782,3 +1782,87 @@ html.portrait .pause-card, html.portrait .poi-card { max-width: 94vw; }
 .bells .shop-item em{color:#9fb0c3}
 @media (max-height:520px){.talk{bottom:8px;padding:8px 10px;gap:6px}.talk-log{max-height:26vh}.talk-quick{flex-wrap:nowrap;overflow-x:auto}.talk-quick button{white-space:nowrap;padding:6px 10px}}
 @media (prefers-reduced-motion:reduce){.dots i{animation:none;opacity:.8}}
+
+/* ---------- work, school, trade, property ---------- */
+.work{width:min(880px,95vw);height:min(720px,92vh);background:#0c1118;border:1px solid var(--line);border-radius:18px;box-shadow:0 30px 80px rgba(0,0,0,.6);display:flex;flex-direction:column;overflow:hidden;color:#eef2f7;position:relative}
+.work.task{width:min(470px,94vw);height:auto;max-height:92vh}
+.wk-head{display:flex;align-items:center;gap:16px;padding:14px 16px 10px}
+.wk-head>div:first-child{flex:1;min-width:0}
+.wk-head b{display:block;font-size:18px}
+.wk-head small{color:#8fa0b4}
+.wk-cash{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:2px 14px;font-weight:700;color:#7ff0a1;font-size:14px;font-variant-numeric:tabular-nums}
+.wk-tabs{display:grid;grid-template-columns:repeat(6,1fr);border-bottom:1px solid var(--line)}
+.wk-tabs button{background:none;border:0;border-bottom:2px solid transparent;color:#9fb0c3;padding:9px 2px;font:inherit;font-size:13px;cursor:pointer;display:flex;gap:7px;align-items:center;justify-content:center}
+.wk-tabs button.on{color:var(--amber);border-color:var(--amber)}
+.wk-body{color-scheme:dark;scrollbar-width:thin;flex:1;overflow:auto;padding:14px 16px 64px;display:grid;gap:10px;align-content:start}
+.wk-body h3{font-size:15px;margin-top:8px}
+.wk-body h5{font-size:13px;color:#cfd8e3;margin-top:6px}
+.wk-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.wk-card{background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:6px;align-content:start;font-size:13px}
+.wk-card.on{border-color:rgba(255,209,102,.55)}
+.wk-card.off{opacity:.62}
+.wk-card h4{font-size:15px;display:flex;gap:7px;align-items:center}
+.wk-card p{color:#cfd8e3}
+.wk-card small,.wk-note{color:#9db0c4;font-size:12.5px;line-height:1.45}
+.wk-card em{font-style:normal;font-weight:700;color:#8ef0a2}
+.work .bad{color:#ff8d84}
+.wk-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.wk-row button,.wk-line button,.wk-chips button{background:rgba(255,209,102,.14);color:var(--amber);border:1px solid rgba(255,209,102,.4);border-radius:8px;padding:8px 11px;font:inherit;font-size:13px;cursor:pointer}
+.work button.quiet{background:none;border-color:var(--line);color:#b8c6d6}
+.work button:disabled{opacity:.4;cursor:default}
+.work button:focus-visible{outline:2px solid var(--teal);outline-offset:1px}
+.wk-nums{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:12px;color:#9db0c4}
+.wk-nums b{display:block;font-size:16px;color:#fff;font-variant-numeric:tabular-nums}
+.wk-nums b.bad{color:#ff8d84}
+.wk-nums.wk-big b{font-size:21px}
+.wk-bar,.wk-time{height:6px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}
+.wk-bar i{display:block;height:100%;background:var(--teal);border-radius:3px}
+.wk-bar i.hot{background:#ff6b5e}
+.wk-site{display:flex;justify-content:space-between;gap:10px;align-items:center;text-align:left;background:rgba(56,214,255,.09);border:1px solid rgba(56,214,255,.3);border-radius:8px;color:inherit;padding:8px 10px;font:inherit;font-size:13px;cursor:pointer}
+.wk-site small{white-space:nowrap}
+.wk-line{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid rgba(255,255,255,.07)}
+.wk-line span{flex:1;min-width:0}
+.wk-line small{display:block;color:#9db0c4}
+.wk-line b{min-width:34px;text-align:center;font-size:16px;font-variant-numeric:tabular-nums}
+.wk-chips{display:flex;flex-wrap:wrap;gap:8px}
+.wk-chips span{display:inline-flex;gap:5px;align-items:center;background:rgba(127,240,161,.12);color:#a5f2bb;border-radius:20px;padding:5px 12px;font-size:13px}
+.wk-chips button{display:inline-flex;gap:6px;align-items:center}
+.wk-chips button.on{background:var(--amber);color:#1a1305}
+.wk-slide{display:grid;gap:5px;font-size:13px;color:#cfd8e3}
+.wk-check{display:flex;gap:8px;align-items:center;font-size:13px;color:#cfd8e3}
+.wk-ev{background:rgba(56,214,255,.1);border-radius:10px;padding:10px}
+.wk-hist{display:flex;align-items:flex-end;gap:4px;height:58px}
+.wk-hist i{width:14px;background:#4fc98a;border-radius:3px 3px 0 0}
+.wk-hist i.bad{background:#e2665b}
+.wk-hist small{margin-left:10px;align-self:center}
+.wk-log{display:grid;font-size:13px}
+.wk-log div{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.07)}
+.wk-log b{color:#8ef0a2;font-variant-numeric:tabular-nums}
+.wk-log b.bad{color:#ff8d84}
+.wk-say{position:absolute;left:16px;right:16px;bottom:14px;background:#1d2733;border:1px solid rgba(56,214,255,.4);border-radius:10px;padding:10px 14px;font-size:13.5px;text-align:center;pointer-events:none}
+.wk-say.k-good{border-color:#4fc98a}
+.wk-say.k-bad{border-color:#e2665b}
+.work.task .wk-body{padding-bottom:18px}
+.wk-time i{display:block;height:100%;width:100%;background:var(--amber)}
+.wk-q{font-size:18px;line-height:1.4;padding:6px 0 10px}
+.wk-opts{display:grid;gap:8px}
+.wk-opts button{text-align:left;background:rgba(255,255,255,.07);border:1px solid var(--line);border-radius:10px;color:inherit;padding:13px 14px;font:inherit;font-size:15px;cursor:pointer}
+.wk-opts button.yes{background:rgba(79,201,138,.3);border-color:#4fc98a}
+.wk-opts button.no{background:rgba(226,102,91,.3);border-color:#e2665b}
+.wk-opts kbd{font:inherit;font-size:12px;color:#8fa0b4;margin-right:8px}
+.wk-meter{position:relative;height:46px;border-radius:10px;background:rgba(255,255,255,.09);overflow:hidden;margin-bottom:6px}
+.wk-meter i{position:absolute;top:0;bottom:0}
+.wk-meter .zone{background:#3fae74}
+.wk-meter .needle{width:4px;margin-left:-2px;background:#fff}
+.wk-mark{text-align:center;font-weight:800;font-size:17px;color:#7ff0a1}
+.wk-mark.no{color:#ff8d84}
+.wk-body.end{text-align:center;padding-top:20px}
+.wk-body.end h2{color:#7ff0a1;font-size:25px}
+.wk-body.end h2.bad{color:#ff8d84}
+@media (max-width:640px){
+  .work{width:100vw;height:100dvh;border-radius:0;border:0}
+  .work.task{width:94vw;height:auto;border-radius:16px}
+  .wk-tabs button{flex-direction:column;gap:3px;font-size:11px}
+  .wk-head{gap:8px}
+  .wk-cash{flex-direction:column;align-items:flex-end;font-size:12.5px}
+}

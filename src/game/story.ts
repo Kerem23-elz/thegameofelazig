@@ -41,6 +41,10 @@ export interface GoalCtx {
   tuned: number // best total upgrade levels on one car
   rating: number
   trips: number
+  shifts: number
+  dips: number
+  homes: number
+  biz: number
 }
 export interface Goal {
   id: string
@@ -59,5 +63,11 @@ export const GOALS: Goal[] = [
   { id: 'km200', name: '200 km sür', need: 200, value: (c) => Math.floor(c.stats.km), reward: 3000 },
   { id: 'shop30', name: 'Esnaftan 30 alışveriş yap', need: 30, value: (c) => c.stats.buys, reward: 1500 },
   { id: 'outing5', name: 'Ailenle, arkadaşlarınla 5 kez gez', need: 5, value: (c) => c.stats.outings, reward: 1500 },
+  { id: 'work1', name: 'İlk maaşını al', need: 1, value: (c) => c.shifts, reward: 1000 },
+  { id: 'work20', name: '20 vardiya çalış', need: 20, value: (c) => c.shifts, reward: 10000 },
+  { id: 'dip1', name: 'Bir okulu bitir', need: 1, value: (c) => c.dips, reward: 5000 },
+  { id: 'biz1', name: 'Kendi dükkânını aç', need: 1, value: (c) => c.biz, reward: 15000 },
+  { id: 'biz3', name: '3 işletmen olsun', need: 3, value: (c) => c.biz, reward: 50000 },
+  { id: 'home1', name: 'Ev satın al', need: 1, value: (c) => c.homes, reward: 20000 },
   { id: 'sleep10', name: '10 gece uyu', need: 10, value: (c) => c.stats.sleeps, reward: 1000 },
 ]
