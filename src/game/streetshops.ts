@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { forPhone } from './util'
 import { showCopies, tinted } from '../graphics/instances'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { CHAINS } from './chains'
@@ -82,7 +83,7 @@ export function signAtlas(): THREE.CanvasTexture {
     c.strokeRect(x + 3, y + 3, w - 6, h - 6)
     c.restore()
   })
-  atlas = new THREE.CanvasTexture(cv)
+  atlas = new THREE.CanvasTexture(forPhone(cv))
   atlas.colorSpace = THREE.SRGBColorSpace
   atlas.anisotropy = 8
   return atlas

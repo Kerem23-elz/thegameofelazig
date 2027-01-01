@@ -265,8 +265,10 @@ export async function buildTerrain(world: WorldData, hf: Heightfield): Promise<T
     px: GroundTex['pixels']
     cell: number
   }
+  // a phone has no room for the big pictures; its screen does not show the difference either
+  const small = window.matchMedia?.('(pointer: coarse)').matches ? 2 : 1
   const region = async (rect: Rect, fine: Rect, CW: number, cell: number): Promise<Region> => {
-    const p = await paintGround(world, rect, CW, true)
+    const p = await paintGround(world, rect, CW / small, true)
     return { rect, fine, mat: makeMat(p.texture), px: p.pixels, cell }
   }
   const regions: Region[] = []
@@ -283,7 +285,7 @@ export async function buildTerrain(world: WorldData, hf: Heightfield): Promise<T
     regions.push(await region(tr, tr, 4096, CELL))
   }
   const bgRect: Rect = { x0, x1, z0, z1 }
-  const bg = mk ? await paintGround(world, bgRect, 2048, false) : null
+  const bg = mk ? await paintGround(world, bgRect, 2048 / small, false) : null
   const bgMat = bg ? makeMat(bg.texture) : null
 
   const W = x1 - x0,

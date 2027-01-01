@@ -106,3 +106,14 @@ export async function rest() {
   })
   rested = performance.now()
 }
+
+/** half the size on a phone, where video memory is short: when it runs out the browser takes the whole picture away */
+export function forPhone(cv: HTMLCanvasElement): HTMLCanvasElement {
+  if (!window.matchMedia?.('(pointer: coarse)').matches) return cv
+  const out = document.createElement('canvas')
+  out.width = cv.width >> 1
+  out.height = cv.height >> 1
+  out.getContext('2d')!.drawImage(cv, 0, 0, out.width, out.height)
+  cv.width = cv.height = 1
+  return out
+}

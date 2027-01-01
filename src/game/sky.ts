@@ -94,7 +94,7 @@ export class SkySystem {
 			float skG = dot( skC, vec3( 0.2126, 0.7152, 0.0722 ) );
 			skC = mix( vec3( skG ), skC, 0.6 );
 			skC = mix( skC, vec3( skG ) * vec3( 1.02, 1.0, 0.98 ), 0.55 * pow( 1.0 - clamp( direction.y, 0.0, 1.0 ), 7.0 ) );
-			gl_FragColor = vec4( skC + uNightK * mix( vec3( 0.016, 0.022, 0.045 ), vec3( 0.1, 0.075, 0.06 ), pow( 1.0 - clamp( direction.y, 0.0, 1.0 ), 6.0 ) ) + float( ${disc} ) * vec3( 1.0, 0.9, 0.72 ) * 7.0 * smoothstep( 150.0, 900.0, skL ), 1.0 );${disc ? '\n\t\t\tgl_FragColor.rgb *= uExpK;' : ''}`,
+			gl_FragColor = vec4( skC + uNightK * mix( vec3( 0.016, 0.022, 0.045 ), vec3( 0.1, 0.075, 0.06 ), pow( 1.0 - clamp( direction.y, 0.0, 1.0 ), 6.0 ) ) + float( ${disc} ) * vec3( 1.0, 0.9, 0.72 ) * 7.0 * smoothstep( 150.0, 900.0, skL ), 1.0 );\n\t\t\tgl_FragColor.rgb = min( gl_FragColor.rgb, vec3( 3000.0 ) );${disc ? '\n\t\t\tgl_FragColor.rgb *= uExpK;' : ''}`,
     )
     const sm = this.sky.material as THREE.ShaderMaterial
     sm.uniforms.uExpK = this.expU
@@ -386,6 +386,12 @@ export class SkySystem {
     return this.shadows.update(this.keyLight, other, this.keyDir, od, eye, focus, jump)
   }
 
+  /** the light of the sky after the graphics card was lost: the old tools point at pictures that no longer exist */
+  renewEnv() {
+    this.pmrem = new THREE.PMREMGenerator(this.renderer)
+    this.envRT = undefined
+    this.refreshEnv()
+  }
   refreshEnv() {
     this.lastEnvHour = this.hour
     const lit = smoothstep(-0.05, 0.3, this.sunElev)

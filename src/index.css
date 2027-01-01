@@ -1866,3 +1866,52 @@ html.portrait .pause-card, html.portrait .poi-card { max-width: 94vw; }
   .wk-head{gap:8px}
   .wk-cash{flex-direction:column;align-items:flex-end;font-size:12.5px}
 }
+/* on a phone the hint is the button */
+.prompt.tap {
+  pointer-events: auto;
+  z-index: 30;
+  bottom: 5%;
+  padding: 14px 22px;
+  min-height: 52px;
+  max-width: 46vw;
+  font: inherit;
+  font-weight: 700;
+  border-width: 2px;
+  touch-action: manipulation;
+}
+.prompt.tap:active {
+  background: var(--amber);
+  color: #16130a;
+}
+.shop-item.shop-work {
+  border-color: var(--amber);
+}
+.gl-lost {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: #0b0f15;
+}
+/* phones held sideways: the column of small buttons gets a strip of its own beside the pedals */
+@media (pointer: coarse) and (max-height: 520px), (max-height: 520px) and (orientation: landscape) {
+  .top-btns {
+    top: 114px;
+    right: 8px;
+    gap: 5px;
+  }
+  .top-btns .tbtn.small {
+    width: 46px;
+    height: 41px;
+    min-height: 0;
+    padding: 0;
+  }
+  .pedals,
+  .side-btns {
+    right: 68px;
+  }
+}

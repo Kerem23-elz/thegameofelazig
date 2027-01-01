@@ -88,7 +88,7 @@ function Play() {
         <>
           {hud.mode === 'menu' && <Menu game={game} hud={hud} />}
           {(hud.mode === 'play' || hud.mode === 'pause') && <HudView game={game} hud={hud} />}
-          {hud.mode === 'play' && touch && !hud.chat && !hud.bell && <TouchControls game={game} foot={hud.foot} onMap={() => setMap(true)} onPhone={() => setPhone(true)} />}
+          {hud.mode === 'play' && touch && !hud.chat && !hud.bell && !hud.shop && <TouchControls game={game} foot={hud.foot} onMap={() => setMap(true)} onPhone={() => setPhone(true)} />}
           {hud.mode === 'pause' && !overlay && <Pause game={game} hud={hud} />}
           {phone && <Phone game={game} hud={hud} onClose={() => setPhone(false)} />}
           {hud.work && !hud.task && <Work key={hud.work} game={game} hud={hud} />}

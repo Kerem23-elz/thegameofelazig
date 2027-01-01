@@ -18,6 +18,9 @@ export interface Spot {
   /** radius within which one is at the door */
   r?: number
 }
+/** jobs with a night shift */
+const NIGHT = ['pompaci', 'hemsire', 'doktor', 'polis', 'firinci']
+
 export interface Site {
   x: number
   z: number
@@ -216,7 +219,8 @@ export class Career {
     const j = this.s.job,
       h = this.d.hour()
     if (!j) return 'Önce bir işe gir'
-    if (h < 6 || h >= 18) return 'Mesai 06:00 ile 18:00 arasında başlar'
+    // petrol stations, hospitals, the police and bakeries work round the clock
+    if (!NIGHT.includes(j.id) && (h < 6 || h >= 20)) return 'Mesai 06:00 ile 20:00 arasında başlar'
     if (this.s.energy < 55) return 'Çok yorgunsun · evinde uyu'
     return ''
   }
@@ -285,7 +289,7 @@ export class Career {
     if (s.kind === 'interview') {
       const good = s.ok >= 1
       if (good) st.job = { id: s.job!.id, site: s.site!, xp: 0, rank: 0, shifts: 0, warn: 0, rested: 0 }
-      s.done = good ? { good, head: 'İşe alındın!', lines: [`${s.site!.n} · ${s.job!.ranks[0]}`, `Aylık net ${tl(s.job!.pay[0])} · vardiya başı ${tl(s.job!.pay[0] / WORKDAYS)}`, 'İş yerine git, kapısında E’ye bas.'] } : { good, head: 'Olmadı', lines: ['Görüşmede en az bir soruyu bilmen gerekiyordu. Tekrar deneyebilirsin.'] }
+      s.done = good ? { good, head: 'İşe alındın!', lines: [`${s.site!.n} · ${s.job!.ranks[0]}`, `Aylık net ${tl(s.job!.pay[0])} · vardiya başı ${tl(s.job!.pay[0] / WORKDAYS)}`, 'İş yerinin kapısında ya da içeride, tezgâhta mesaiye başla.'] } : { good, head: 'Olmadı', lines: ['Görüşmede en az bir soruyu bilmen gerekiyordu. Tekrar deneyebilirsin.'] }
     } else if (s.kind === 'shift') {
       const j = st.job!,
         def = s.job!
