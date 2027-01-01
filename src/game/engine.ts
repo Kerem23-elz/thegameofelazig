@@ -383,11 +383,10 @@ export class Game {
     if (!j) return null
     const d = this.distTo(j.site.x, j.site.z)
     if (d > j.site.r || (this.atCar() && d > 2.6) || (j.site.r >= 20 && this.nearBusStop())) return null
-    const why = c.noShift()
-    if (!why) return { text: `[E] Vardiyaya başla · ${c.jobDef()!.ranks[j.rank]}`, go: () => c.shift() }
+    if (!c.noShift()) return { text: `[E] Vardiyaya başla · ${c.jobDef()!.ranks[j.rank]}`, go: () => c.shift() }
     // places with a till offer this inside
     if (this.nearShop()) return null
-    return { text: /Mesai/.test(why) ? '[E] Sabah mesaisini bekle' : '[E] Dinlen, sonra mesaiye başla', go: () => this.awaitShift() }
+    return { text: '[E] Sabah mesaisini bekle', go: () => this.awaitShift() }
   }
   /** what E does here because of work, trade or property */
   private workSpot(): { text: string; go: () => void } | null {
@@ -2511,7 +2510,7 @@ export class Game {
     if (this.employedAt(s)) {
       const why = c.noShift()
       if (!why) return [row('shift', 'Vardiyaya başla', `${c.jobDef()!.ranks[c.s.job!.rank]} · burada çalışıyorsun`)]
-      return [row('wait', /Mesai/.test(why) ? 'Sabah mesaisini bekle' : 'Dinlen, sonra mesaiye başla', why)]
+      return [row('wait', 'Sabah mesaisini bekle', why)]
     }
     const ids = s.look === 'tech' || s.look === 'book' || s.look === 'sport' || s.look === 'beauty' ? ['satis'] : { market: ['kasiyer'], pharmacy: ['kalfa'], bakery: ['firinci'], cafe: ['garson'], restaurant: ['garson', 'asci'], bank: ['gise'], clothes: ['satis'], fan: ['satis'], fuel: ['pompaci'], garage: ['usta'] }[s.kind as string] ?? []
     return ids.map((id) => {
@@ -2519,17 +2518,10 @@ export class Game {
       return row('apply:' + id, `İş başvurusu yap · ${j.n}`, `Ayda net ₺${j.pay[c.startRank(j)].toLocaleString('tr-TR')} · kısa bir görüşme`)
     })
   }
-  /** rests at the place of work until the next shift can begin */
+  /** waits at the place of work for the morning */
   private awaitShift() {
-    const c = this.career
-    const tired = /yorgun/.test(c.noShift())
-    if (tired) {
-      c.skip(8)
-      c.s.energy = 100
-    }
-    const late = !!c.noShift()
-    if (late) c.skip((30.1 - this.sky.hour + 24) % 24)
-    this.notify(late ? 'Sabah oldu · mesai başlıyor' : 'Dinlendin · mesaiye hazırsın', 'good')
+    this.career.skip((30.1 - this.sky.hour + 24) % 24)
+    this.notify('Sabah oldu · mesai başlıyor', 'good')
   }
   private workItem(s: Shop, id: string) {
     const c = this.career

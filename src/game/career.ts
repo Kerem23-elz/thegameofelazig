@@ -224,7 +224,6 @@ export class Career {
     if (!j) return 'Önce bir işe gir'
     // petrol stations, hospitals, the police and bakeries work round the clock
     if (!NIGHT.includes(j.id) && (h < 6 || h >= 20)) return 'Mesai 06:00 ile 20:00 arasında başlar'
-    if (this.s.energy < 55) return 'Çok yorgunsun · iş yerinde dinlen ya da evinde uyu'
     return ''
   }
   shift() {
@@ -304,7 +303,8 @@ export class Career {
       j.xp += 10 + s.ok * 5
       j.shifts++
       st.shifts++
-      st.energy = Math.max(0, st.energy - 55)
+      // work tires but never stops anybody from working on, nor from a lesson afterwards
+      st.energy = Math.min(st.energy, Math.max(25, st.energy - 55))
       const lines = [`${n} işten ${s.ok} doğru`, `Yevmiye ${tl(base)}${bonus ? ` · kusursuz iş primi ${tl(bonus)}` : ''}${tips ? ` · bahşiş ${tl(tips)}` : ''}`]
       const need = [150, 420][j.rank]
       let head = s.ok >= n - 1 ? 'Harika bir gün!' : s.ok * 2 >= n ? 'Mesai bitti' : 'Zor bir gündü'
@@ -364,7 +364,7 @@ export class Career {
         b.cust += s.ok
         b.stock = Math.max(0, b.stock - v * def.cogs)
         b.rep = clamp(b.rep + s.ok * 0.9 - (n - s.ok), 0, 100)
-        st.energy = Math.max(0, st.energy - 30)
+        st.energy = Math.min(st.energy, Math.max(25, st.energy - 30))
         this.skip(3)
         s.done = { good: s.ok * 2 >= n, head: 'Tezgâhtan çekildin', lines: [`${n} müşteriden ${s.ok} tanesi memnun`, `Kasaya ${tl(v)} girdi`] }
       }
@@ -757,7 +757,6 @@ export class Career {
   }
   /** the owner looks after the customers in person */
   counter(b: Biz) {
-    if (this.s.energy < 30) return this.d.notify('Çok yorgunsun · evinde uyu', 'bad')
     if (b.stock < 100) return this.d.notify('Rafta mal yok · önce sipariş ver', 'bad')
     const d = this.def(b)
     this.open({ kind: 'till', key: b.key, title: b.name, tasks: Array.from({ length: 5 }, () => orderTask(d.goods)), i: 0, ok: 0 })
