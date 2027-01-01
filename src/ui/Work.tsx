@@ -51,7 +51,7 @@ export function Work({ game, hud }: { game: Game; hud: Hud }) {
           <div>
             <b>İş ve hayat</b>
             <small>
-              {Math.floor(s.clock / 24) + 1}. gün · enerji %{Math.round(s.energy)}
+              {Math.floor(s.clock / 24) + 1}. gün
             </small>
           </div>
           <div className="wk-cash">
