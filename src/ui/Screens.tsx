@@ -151,6 +151,20 @@ export function SettingsPanel({ game, compact }: { game: Game; compact?: boolean
         <b>{Math.round(s.touchSize * 100)}%</b>
         <input type="range" min={0.7} max={1.4} step={0.05} value={s.touchSize} onChange={(e) => set({ touchSize: Number(e.target.value) })} />
       </label>
+      <label>
+        <span>Kamera hızı</span>
+        <b>{s.camSens.toFixed(1)}×</b>
+        <input type="range" min={0.4} max={2.5} step={0.1} value={s.camSens} onChange={(e) => set({ camSens: Number(e.target.value) })} />
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={s.camAuto} onChange={(e) => set({ camAuto: e.target.checked })} />
+        <span>Kamera 3 saniye sonra kendiliğinden arkaya dönsün</span>
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={s.camInvert} onChange={(e) => set({ camInvert: e.target.checked })} />
+        <span>Kamerayı yukarı aşağı ters çevir</span>
+      </label>
+      <small className="hint">Ekranın boş yerinde parmağını sürükle: etrafa bak. İki parmak: yakınlaştır, uzaklaştır. Çift dokun: kamerayı düzelt.</small>
       {!compact && (
         <button
           className="danger"
@@ -185,6 +199,7 @@ function Help() {
       <h3>Dokunmatik (yatay)</h3>
       <ul>
         <li>Sol joystick: direksiyon · GAZ / FREN sağda</li>
+        <li>Boş yerde parmağını sürükle: kamerayı çevir · iki parmak: yakınlaştır · çift dokun: düzelt</li>
         <li>Üst düğmeler: kamera, harita, telefon, duraklat</li>
       </ul>
       <h3>Amaç</h3>

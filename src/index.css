@@ -42,6 +42,7 @@ body,
   color: var(--amber);
 }
 .stage {
+  touch-action: none; /* otherwise the browser takes the finger for scrolling and the camera stops */
   position: fixed;
   inset: 0;
   width: 100vw;
@@ -1045,6 +1046,13 @@ body,
   display: grid;
   gap: 8px;
 }
+.touch .fix {
+  position: absolute;
+  left: calc(4vw + 24px + 170px * var(--touch-scale, 1));
+  bottom: 6vh;
+  border-color: var(--amber);
+  color: var(--amber);
+}
 .top-btns .tbtn {
   font-size: 20px;
   width: 50px;
@@ -1570,6 +1578,7 @@ html.portrait .tbtn.gas { width: 84px; height: 116px; }
 html.portrait .tbtn.brake { width: 70px; height: 82px; }
 html.portrait .touch .side-btns { right: 3vw; bottom: calc(3vh + 126px + env(safe-area-inset-bottom)); }
 html.portrait .touch .side-btns .tbtn { width: 78px; }
+html.portrait .touch .fix { left: 3vw; bottom: calc(3vh + 16px + 170px * var(--touch-scale, 1) + env(safe-area-inset-bottom)); }
 html.portrait .touch .top-btns { top: 250px; right: 8px; }
 html.portrait .touch .arrows { bottom: calc(3vh + env(safe-area-inset-bottom)); }
 html.portrait .hud-top-left { top: calc(8px + env(safe-area-inset-top)); }
@@ -1915,3 +1924,5 @@ html.portrait .pause-card, html.portrait .poi-card { max-width: 94vw; }
     right: 68px;
   }
 }
+/* upright the pedals reach under the middle: the button goes above them */
+html.portrait .prompt.tap { bottom: calc(3vh + 196px + env(safe-area-inset-bottom)); max-width: 52vw; }
