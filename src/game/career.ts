@@ -224,7 +224,7 @@ export class Career {
     if (!j) return 'Önce bir işe gir'
     // petrol stations, hospitals, the police and bakeries work round the clock
     if (!NIGHT.includes(j.id) && (h < 6 || h >= 20)) return 'Mesai 06:00 ile 20:00 arasında başlar'
-    if (this.s.energy < 55) return 'Çok yorgunsun · evinde uyu'
+    if (this.s.energy < 55) return 'Çok yorgunsun · iş yerinde dinlen ya da evinde uyu'
     return ''
   }
   shift() {

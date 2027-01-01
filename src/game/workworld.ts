@@ -112,7 +112,8 @@ export class WorkWorld {
   refresh(day: number, s: CareerState) {
     if (day === this.day) return
     this.day = day
-    const taken = (x: number, z: number) => [...s.homes, ...s.biz.map((b) => b.spot)].some((o) => Math.hypot(o.x - x, o.z - z) < 7)
+    // an advertisement never hangs on the door of a shop that is open
+    const taken = (x: number, z: number) => this.w.shops.some((o) => o.id < OWN && Math.hypot(o.x - x, o.z - z) < 6) || [...s.homes, ...s.biz.map((b) => b.spot)].some((o) => Math.hypot(o.x - x, o.z - z) < 7)
     const middle = (b: { x: number; z: number }) => Math.hypot(b.x, b.z) < 4800
     const doors = this.w.doors
     // the two lists never share a door
@@ -158,7 +159,7 @@ export class WorkWorld {
   }
   private arrivals = new Map<string, { x: number; z: number }>()
   /** the pavement in front of a building, on the side of the street: where somebody going there arrives */
-  private approach(x: number, z: number): { x: number; z: number } {
+  approach(x: number, z: number): { x: number; z: number } {
     const key = `${Math.round(x)},${Math.round(z)}`
     const was = this.arrivals.get(key)
     if (was) return was
