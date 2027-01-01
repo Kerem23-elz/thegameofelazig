@@ -138,6 +138,21 @@ function TiltPad({ game }: { game: Game }) {
   )
 }
 
+/** shown only while the camera has been turned by hand: puts it back behind */
+function CameraFix({ game }: { game: Game }) {
+  const [off, setOff] = useState(false)
+  useEffect(() => {
+    const t = setInterval(() => setOff(game.camOff), 250)
+    return () => clearInterval(t)
+  }, [game])
+  if (!off) return null
+  return (
+    <button className="tbtn small fix" aria-label="Kamerayı düzelt" onClick={() => game.centreCamera()}>
+      <Icon name="focus" size={20} />
+    </button>
+  )
+}
+
 export function TouchControls({ game, foot, onMap, onPhone }: { game: Game; foot: boolean; onMap: () => void; onPhone: () => void }) {
   const base = useRef<HTMLDivElement>(null)
   const knob = useRef<HTMLDivElement>(null)
@@ -225,6 +240,7 @@ export function TouchControls({ game, foot, onMap, onPhone }: { game: Game; foot
         <Hold label="EL FRENİ" cls="small" onDown={() => (game.touch.hb = 1)} onUp={() => (game.touch.hb = 0)} />
         <Hold label="KORNA" cls="small" onDown={() => game.pressHorn(true)} onUp={() => game.pressHorn(false)} />
       </div>
+      <CameraFix game={game} />
       <div className="top-btns">
         <button className="tbtn small" onClick={() => game.toggleFoot()}>
           <Icon name="door" size={20} />

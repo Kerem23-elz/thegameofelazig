@@ -143,6 +143,10 @@ export interface Settings {
   steerMode: 'stick' | 'wheel' | 'tilt' | 'buttons'
   sens: number
   tiltInvert: boolean
+  /** looking around with a finger: speed, direction, and whether the camera goes back behind by itself */
+  camSens: number
+  camInvert: boolean
+  camAuto: boolean
   autoPerf: boolean
 }
 
@@ -218,7 +222,7 @@ export class Game {
     chat: null,
     bell: false, job: null, picking: false, work: '', task: false,
   }
-  settings: Settings = { quality: 'medium', traffic: 45, volume: 0.7, fov: 62, units: 'kmh', showFps: false, showHints: true, lookUp: true, motionFx: true, dof: false, grain: true, radioStart: 0, touchSize: 1, steerMode: 'stick', sens: 1, tiltInvert: false, autoPerf: true }
+  settings: Settings = { quality: 'medium', traffic: 45, volume: 0.7, fov: 62, units: 'kmh', showFps: false, showHints: true, lookUp: true, motionFx: true, dof: false, grain: true, radioStart: 0, touchSize: 1, steerMode: 'stick', sens: 1, tiltInvert: false, camSens: 1, camInvert: false, camAuto: true, autoPerf: true }
   private listeners = new Set<() => void>()
   renderer: THREE.WebGLRenderer
   scene = skipHiddenMatrices(new THREE.Scene())
@@ -249,6 +253,15 @@ export class Game {
   private orbit = 0
   private orbitPitch = 0
   private orbitIdle = 0
+  /** how far the camera stands off, 1 as built; two fingers change it */
+  private camZoom = 1
+  /** the camera is on its way back behind the hero or the car */
+  private camHome = false
+  private homeAt = 0
+  /** fingers on the picture itself, not on a button */
+  private fingers = new Map<number, { x: number; y: number }>()
+  private byTouch = false
+  private tap = { t: 0, x: 0, y: 0, moved: 0 }
   private lookBack = false
   private shake = 0
   private fovBoost = 0
@@ -630,6 +643,7 @@ export class Game {
     document.addEventListener('pointerlockchange', this.onLock)
     window.addEventListener('pointermove', this.onPointerMove)
     window.addEventListener('pointerup', this.onPointerUp)
+    window.addEventListener('pointercancel', this.onPointerUp)
     window.addEventListener('blur', () => this.keys.clear())
     canvas.addEventListener('webglcontextlost', this.onLost)
     canvas.addEventListener('webglcontextrestored', this.onBack)
@@ -1334,8 +1348,83 @@ export class Game {
   private onWheel = (e: WheelEvent) => {
     if (this.onFoot && this.hud.mode === 'play' && !this.shopOpen) this.combat.cycle(e.deltaY > 0 ? 1 : -1)
   }
+  /** seconds the camera stays where it was put before it goes back behind */
+  private camWait(s: number) {
+    return !this.byTouch ? s : this.settings.camAuto ? 3 : Infinity
+  }
+  private turnCamera(dx: number, dy: number) {
+    this.orbit -= dx
+    this.orbitPitch = clamp(this.orbitPitch + dy, this.onFoot ? -0.75 : -0.2, 0.9)
+    this.orbitIdle = 0
+    this.camHome = false
+  }
+  /** the camera was turned or moved by hand */
+  get camOff() {
+    const d = this.onFoot ? this.peds.hero.yaw - this.footYaw - this.orbit : this.orbit
+    return Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) > (this.onFoot ? 0.7 : 0.35) || Math.abs(this.orbitPitch) > 0.12 || Math.abs(this.camZoom - 1) > 0.06
+  }
+  centreCamera() {
+    this.camHome = true
+    // fixed at the start: a walking hero turns with the camera and would be chased round and round
+    this.homeAt = this.onFoot ? this.peds.hero.yaw - this.footYaw : 0
+    this.orbit = Math.atan2(Math.sin(this.orbit), Math.cos(this.orbit))
+  }
+  private homeCamera(dt: number) {
+    if (!this.camHome) return
+    const d = Math.atan2(Math.sin(this.homeAt - this.orbit), Math.cos(this.homeAt - this.orbit))
+    this.orbit += d * Math.min(1, 9 * dt)
+    this.orbitPitch = damp(this.orbitPitch, 0, 9, dt)
+    this.camZoom = damp(this.camZoom, 1, 9, dt)
+    if (Math.abs(d) < 0.01 && Math.abs(this.orbitPitch) < 0.01 && Math.abs(this.camZoom - 1) < 0.01) {
+      this.camHome = false
+      this.camZoom = 1
+    }
+  }
+  private fingerDown(e: PointerEvent) {
+    if (this.hud.mode !== 'play') return
+    // a finger that was lifted outside the page never said so
+    if (e.isPrimary) this.fingers.clear()
+    this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    this.byTouch = this.dragging = true
+    const t = this.tap,
+      now = performance.now()
+    if (this.fingers.size > 1) t.t = 0
+    else {
+      if (now - t.t < 320 && t.moved < 12 && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 40) {
+        this.centreCamera()
+        t.t = 0
+      } else t.t = now
+      t.x = e.clientX
+      t.y = e.clientY
+      t.moved = 0
+    }
+  }
+  private fingerMove(e: PointerEvent) {
+    const f = this.fingers.get(e.pointerId)
+    if (!f || this.hud.mode !== 'play') return
+    // phones do not all report movementX, so the way is measured here
+    const dx = e.clientX - f.x,
+      dy = e.clientY - f.y
+    const other = this.fingers.size > 1 ? [...this.fingers].find(([id]) => id !== e.pointerId)![1] : null
+    if (other) {
+      const was = Math.hypot(f.x - other.x, f.y - other.y),
+        is = Math.hypot(e.clientX - other.x, e.clientY - other.y)
+      if (was > 20 && is > 20) this.camZoom = clamp((this.camZoom * was) / is, 0.55, 2)
+    }
+    f.x = e.clientX
+    f.y = e.clientY
+    this.tap.moved += Math.hypot(dx, dy)
+    if (this.tap.moved < 4) return
+    const k = this.settings.camSens * (this.onFoot && this.combat.aiming ? 0.45 : 1) * (other ? 0.5 : 1)
+    this.turnCamera(dx * 0.0062 * k, dy * 0.0046 * k * (this.settings.camInvert ? -1 : 1))
+  }
+  private fingerUp(e: PointerEvent) {
+    if (this.fingers.delete(e.pointerId) && !this.fingers.size) this.dragging = false
+  }
   private onPointer = (e: PointerEvent) => {
-    if (this.onFoot && this.hud.mode === 'play' && !this.shopOpen && e.pointerType !== 'touch') {
+    if (e.pointerType === 'touch') return this.fingerDown(e)
+    this.byTouch = false
+    if (this.onFoot && this.hud.mode === 'play' && !this.shopOpen) {
       // on foot the mouse aims: the first click captures it, after that left = attack, right = aim
       if (!this.locked && !this.noLock) {
         try {
@@ -1354,13 +1443,13 @@ export class Game {
     this.dragging = true
   }
   private onPointerMove = (e: PointerEvent) => {
+    if (e.pointerType === 'touch') return this.fingerMove(e)
     if ((!this.dragging && !this.locked) || this.hud.mode !== 'play') return
     const k = this.onFoot && this.combat.aiming ? 0.45 : this.locked ? 0.55 : 1
-    this.orbit -= e.movementX * 0.005 * k
-    this.orbitPitch = clamp(this.orbitPitch + e.movementY * 0.004 * k, this.onFoot ? -0.75 : -0.2, 0.9)
-    this.orbitIdle = 0
+    this.turnCamera(e.movementX * 0.005 * k, e.movementY * 0.004 * k)
   }
   private onPointerUp = (e: PointerEvent) => {
+    if (e.pointerType === 'touch') return this.fingerUp(e)
     this.dragging = false
     if (e.button === 2) {
       if (this.combat) this.combat.aimHeld = false
@@ -4155,6 +4244,7 @@ export class Game {
     const cam = this.camera
     const hero = this.peds.hero
     this.orbitIdle += dt
+    this.homeCamera(dt)
     const fp = this.footFP && !this.inShop && !this.inHome && !this.boarding
     if (this.boarding && !this.dragging && !this.locked) {
       // over the left shoulder of the car, where the door is seen
@@ -4164,14 +4254,14 @@ export class Game {
     }
     this.peds.hideHead = fp
     // camera yaw: mouse drag turns it, otherwise it eases behind the walking direction
-    if (!this.footFP && this.footHold > 0.3 && !this.dragging && !this.locked && !this.combat.aiming && this.orbitIdle > 0.6) {
+    if (!this.footFP && this.footHold > 0.3 && !this.dragging && !this.locked && !this.combat.aiming && this.orbitIdle > this.camWait(0.6)) {
       let d = hero.yaw - (this.footYaw + this.orbit)
       d = Math.atan2(Math.sin(d), Math.cos(d))
       this.orbit += d * Math.min(1, 1.6 * dt)
     }
     const yaw = this.footYaw + this.orbit
     this.footYaw += 0
-    const dist = 4.6
+    const dist = 4.6 * this.camZoom
     const height = 1.9 + this.orbitPitch * dist * 0.9
     let target = new THREE.Vector3(hero.x - Math.sin(yaw) * dist, hero.y + height, hero.z - Math.cos(yaw) * dist)
     const mate = this.mate
@@ -4523,7 +4613,9 @@ export class Game {
     }
     this.camDir.lerp(fwd, 1 - Math.exp(-4.2 * dt)).normalize()
     this.orbitIdle += dt
-    if (!this.dragging && this.orbitIdle > 1.8) {
+    this.homeCamera(dt)
+    if (!this.dragging && this.orbitIdle > this.camWait(1.8)) {
+      this.orbit = Math.atan2(Math.sin(this.orbit), Math.cos(this.orbit))
       this.orbit = damp(this.orbit, 0, 2.5, dt)
       this.orbitPitch = damp(this.orbitPitch, 0, 2.5, dt)
     }
@@ -4562,7 +4654,7 @@ export class Game {
       this.camPull = damp(this.camPull, clamp(v.aF * 0.06, -0.45, 0.5), 2, dt)
       this.camSide = damp(this.camSide, clamp(v.omega * Math.min(v.speed, 22) * 0.16, -2, 2), 2.4, dt)
       const far = this.camMode === 2
-      const dist = (far ? 15 : 7.2 + L * 0.5) + clamp(spk * 0.012, 0, 2.5) + this.camPull
+      const dist = (far ? 15 : 7.2 + L * 0.5) * this.camZoom + clamp(spk * 0.012, 0, 2.5) + this.camPull
       const height = (far ? 7 : 2.4) + v.spec.height * 0.6 + this.orbitPitch * dist * 0.8 - clamp(spk * 0.0025, 0, 0.4)
       let target = new THREE.Vector3(v.x - Math.sin(yaw) * dist, v.y + height, v.z - Math.cos(yaw) * dist)
       // pull the camera in front of walls
@@ -4740,6 +4832,7 @@ export class Game {
     window.removeEventListener('resize', this.onResize)
     window.removeEventListener('pointermove', this.onPointerMove)
     window.removeEventListener('pointerup', this.onPointerUp)
+    window.removeEventListener('pointercancel', this.onPointerUp)
     window.removeEventListener('wheel', this.onWheel)
     document.removeEventListener('pointerlockchange', this.onLock)
     this.probe?.dispose()
