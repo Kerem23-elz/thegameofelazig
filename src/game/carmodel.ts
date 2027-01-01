@@ -7,6 +7,7 @@ import { mulberry } from './data'
 import { makeCanvas } from './util'
 import { seatDefs } from './humans'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import type { DoorSpec } from './cardoor'
 import { buildShell, shapeOf } from './carshell'
 import { bodyPart } from './body'
 import { bodyMaterial } from '../graphics/bodyMaterials'
@@ -1045,6 +1046,19 @@ function buildFull(spec: CarSpec, color?: string, withLights = false, cust?: Car
       const doorF = Math.min(zFB - 0.12, zf - 0.02)
       const cuts = k === 'bus' ? [front - 1.0, front - 2.1, 0.9, -0.3] : [doorF, ...pillars.slice(0, k === 'van' ? 2 : 1), ...(ev ? [] : [k === 'pickup' ? zRT + 0.1 : k === 'coupe' ? pillars[0] - 0.02 : Math.max(zr - 0.14, shape.sideRear + 0.1)])]
       const yb = k === 'bus' ? g0 + 0.05 : g0 + 0.12
+      // what swings when somebody gets in (cardoor.ts)
+      if (sx > 0)
+        body.userData.door = {
+          f: cuts[0],
+          b: k === 'bus' ? cuts[1] : cuts[1] ?? doorF - 1.1,
+          yb: yb - 0.005,
+          belt,
+          top: H - (k === 'bus' ? 0.5 : boxy ? 0.16 : 0.07),
+          w: W / 2,
+          tumble: shape.tumble,
+          // the windscreen pillar: foot and head
+          a: k === 'bus' ? null : [zFB - 0.05, belt, zFT + 0.02, H - 0.06],
+        } satisfies DoorSpec
       for (const z of new Set(cuts)) sideStrip(sx, z - 0.004, z + 0.004, z < zr ? R * 2 + 0.05 : yb, belt - 0.005, 0.0025, gap)
       if (k !== 'bus') {
         for (let i = 0; i < cuts.length - 1; i++) {

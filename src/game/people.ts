@@ -1,3 +1,4 @@
+import type { Rig } from './rig'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { bodyMaterial, type BodyKind } from '../graphics/bodyMaterials'
@@ -344,6 +345,8 @@ export interface Pose {
   sit?: boolean
   limp?: number // 0..1 lying down
   far?: boolean
+  squat?: number // knees under the body, on the way up from the ground
+  rig?: Rig // places to reach for
 }
 const M = () => new THREE.Matrix4()
 const e = new THREE.Euler(),
@@ -391,7 +394,40 @@ const foot = (th: number, kn: number, an: number) => {
 }
 /** works out the bones of one person; the 3x4 matrices land in `out`, the elbow and shoulder joints stay readable */
 export const joints = J
+const inv = M(),
+  spot = new THREE.Vector3()
+/**
+ * Angles of a two-bone limb so that its end comes to the goal. `m` is the space the limb hangs in, `o` its root there; `bend` is the sign of
+ * the joint in the middle and `ay` the way it points. Returns false when nothing is asked for.
+ */
+const limb = { x: 0, y: 0, z: 0, b: 0 }
+function reach(m: THREE.Matrix4, ox: number, oy: number, oz: number, g: { x: number; y: number; z: number }, l1: number, l2: number, sign: number, ay: number | null) {
+  spot.set(g.x, g.y, g.z).applyMatrix4(inv.copy(m).invert())
+  const dx = spot.x - ox,
+    dy = spot.y - oy,
+    dz = spot.z - oz
+  const d = Math.max(Math.abs(l1 - l2) + 0.06, Math.min(l1 + l2 - 0.008, Math.hypot(dx, dy, dz)))
+  const b = sign * (Math.PI - Math.acos(Math.max(-1, Math.min(1, (l1 * l1 + l2 * l2 - d * d) / (2 * l1 * l2)))))
+  const hy = -l1 - l2 * Math.cos(b),
+    hz = -l2 * Math.sin(b)
+  const Y = ay ?? Math.max(-1.1, Math.min(1.1, Math.atan2(dx, Math.max(0.12, dz)) * 0.6))
+  const k = d / (Math.hypot(dx, dy, dz) || 1)
+  const c = Math.cos(Y),
+    s = Math.sin(Y)
+  const ex = (dx * c - dz * s) * k,
+    ez = (dx * s + dz * c) * k,
+    ey = dy * k
+  const az = Math.asin(Math.max(-0.98, Math.min(0.98, -ex / (hy || -1e-3))))
+  const qy = hy * Math.cos(az)
+  limb.x = Math.atan2(ez, ey) - Math.atan2(hz, qy)
+  limb.x = Math.atan2(Math.sin(limb.x), Math.cos(limb.x))
+  limb.y = Y
+  limb.z = az
+  limb.b = b
+}
+const mixA = (a: number, b: number, w: number) => a + (b - a) * w
 export function solve(p: Pose, out: Float32Array): void {
+  const rig = p.rig
   const w = p.walk,
     r = p.run
   const k = (p.short ? 0.62 : 1) * w
@@ -425,13 +461,18 @@ export function solve(p: Pose, out: Float32Array): void {
       knee += (i ? 0.75 : 0.25) * limp
       ank -= 0.4 * limp
     }
+    if (p.squat) {
+      hip += 1.5 * p.squat
+      knee += (i ? 1.9 : 2.1) * p.squat
+      ank += 0.45 * p.squat
+    }
     T[i] = hip
     K[i] = knee
     A[i] = ank
   }
   // the hips ride on whichever foot is on the ground; running leaves it for a moment
   let y = 0.0785 + 0.855
-  if (!p.sit && !limp) {
+  if (!p.sit && (!limp || p.squat)) {
     y = -Math.min(foot(T[0], K[0], A[0]), foot(T[1], K[1], A[1])) + 0.012
     if (r > 0) y += r * w * 0.035 * Math.max(0, Math.cos((p.cyc * 2 - 0.86) * Math.PI * 2))
   }
@@ -442,10 +483,20 @@ export function solve(p: Pose, out: Float32Array): void {
   const drop = Math.cos(c2 + 0.5) * w * (p.fem ? 0.075 : 0.045) - p.sway * (1 - w) * 0.07
   const turn = Math.cos(c2) * 0.09 * k
   // hips, spine, chest: they turn against each other
-  J[BONE.hips].copy(loc(side * 0.018 + p.sway * (1 - w) * -0.035, y + 0.02, 0, r * w * 0.1, turn, drop))
-  J[BONE.spine].multiplyMatrices(J[BONE.hips], loc(0, 0.1, 0, 0.02 + r * w * 0.04, -turn * 0.9 + p.twist * 0.4, -drop * 0.75))
-  J[BONE.chest].multiplyMatrices(J[BONE.spine], loc(0, 0.13, 0, -0.02 + r * w * 0.05 + p.breath * 0.4, -turn * 1.15 + p.twist * 0.6, -drop * 0.55))
-  J[BONE.neck].multiplyMatrices(J[BONE.chest], loc(0, 0.27, -0.025, -r * w * 0.1 + p.headX * 0.4 + limp * 0.2, turn * 0.6 + p.headY * 0.4, drop * 0.15))
+  let hx = side * 0.018 + p.sway * (1 - w) * -0.035,
+    hy = y + 0.02,
+    hz = 0
+  const lean = rig?.lean ?? 0,
+    roll = rig?.roll ?? 0
+  if (rig?.hip) {
+    hx = mixA(hx, rig.hip.x, rig.hip.w)
+    hy = mixA(hy, rig.hip.y, rig.hip.w)
+    hz = mixA(hz, rig.hip.z, rig.hip.w)
+  }
+  J[BONE.hips].copy(loc(hx, hy, hz, r * w * 0.1 + lean * 0.35, turn, drop + roll * 0.3))
+  J[BONE.spine].multiplyMatrices(J[BONE.hips], loc(0, 0.1, 0, 0.02 + r * w * 0.04 + lean * 0.35, -turn * 0.9 + p.twist * 0.4, -drop * 0.75 + roll * 0.35))
+  J[BONE.chest].multiplyMatrices(J[BONE.spine], loc(0, 0.13, 0, -0.02 + r * w * 0.05 + p.breath * 0.4 + lean * 0.3, -turn * 1.15 + p.twist * 0.6, -drop * 0.55 + roll * 0.35))
+  J[BONE.neck].multiplyMatrices(J[BONE.chest], loc(0, 0.27, -0.025, -r * w * 0.1 + p.headX * 0.4 + limp * 0.2 - lean * 0.25, turn * 0.6 + p.headY * 0.4, drop * 0.15 - roll * 0.35))
   J[BONE.head].multiplyMatrices(J[BONE.neck], loc(0, 0.09, 0.013, -r * w * 0.08 + p.headX * 0.6, turn * 0.55 + p.headY * 0.6, drop * 0.1))
   J[BONE.lids].multiplyMatrices(J[BONE.head], loc(0, EYE[1] - 1.54, EYE[2] + 0.012, p.blink * 0.62, 0, 0))
   J[BONE.jaw].multiplyMatrices(J[BONE.head], loc(0, 0.045, 0.014, p.jaw * 0.16, 0, 0))
@@ -455,8 +506,20 @@ export function solve(p: Pose, out: Float32Array): void {
     // the collarbone follows a raised arm
     const lift = Math.max(0, -a.x - 0.9) * 0.16 + Math.max(0, Math.abs(a.z) - 0.8) * 0.2
     J[BONE.clav + i].multiplyMatrices(J[BONE.chest], loc(s * 0.03, 0.22, 0, 0, 0, s * (lift + p.breath * 1.2)))
-    J[BONE.arm + i].multiplyMatrices(J[BONE.clav + i], loc(s * (p.shoulder * (0.5 + 0.5 * g) - 0.03), -0.025, 0, a.x, a.y, a.z))
-    J[BONE.fore + i].multiplyMatrices(J[BONE.arm + i], loc(0, -0.31, 0, a.bend, 0, 0))
+    const sx = s * (p.shoulder * (0.5 + 0.5 * g) - 0.03)
+    let { x: ax, y: ay, z: az, bend } = a
+    const to = rig?.hand[i]
+    if (to && to.w > 0) {
+      reach(J[BONE.clav + i], sx, -0.025, 0, to, 0.31, 0.315, -1, null)
+      // an arm that is asked to go far back turns the short way round
+      if (limb.x > 1.6) limb.x -= Math.PI * 2
+      ax = mixA(ax, limb.x, to.w)
+      ay = mixA(ay, limb.y, to.w)
+      az = mixA(az, limb.z, to.w)
+      bend = mixA(bend, limb.b, to.w)
+    }
+    J[BONE.arm + i].multiplyMatrices(J[BONE.clav + i], loc(sx, -0.025, 0, ax, ay, az))
+    J[BONE.fore + i].multiplyMatrices(J[BONE.arm + i], loc(0, -0.31, 0, bend, 0, 0))
     const cu = i ? p.curlL : p.curl
     J[BONE.hand + i].multiplyMatrices(J[BONE.fore + i], loc(0, -0.235, 0, -0.06, 0, 0))
     if (p.far) {
@@ -467,7 +530,21 @@ export function solve(p: Pose, out: Float32Array): void {
       J[BONE.tips + i].multiplyMatrices(J[BONE.fing + i], loc(0, -0.032, 0, 0, 0, -s * (0.12 + cu * 1.5)))
     }
     // legs hang from the hips but stay under the body
-    J[BONE.thigh + i].multiplyMatrices(J[BONE.hips], loc(s * HIP, -0.02, 0, -T[i] - r * w * 0.1, -turn + s * 0.06, -drop - s * (0.01 + (p.sit ? 0.12 : 0) + limp * 0.12)))
+    let tx = -T[i] - r * w * 0.1 - lean * 0.35,
+      ty = -turn + s * 0.06,
+      tz = -drop - roll * 0.3 - s * (0.01 + (p.sit ? 0.12 : 0) + limp * 0.12)
+    const down = rig?.foot[i]
+    if (down && down.w > 0) {
+      reach(J[BONE.hips], s * HIP, -0.02, 0, down, 0.4, 0.445, 1, s * (0.06 + rig.knee[i]))
+      tx = mixA(tx, limb.x, down.w)
+      ty = mixA(ty, limb.y, down.w)
+      tz = mixA(tz, limb.z, down.w)
+      K[i] = mixA(K[i], limb.b, down.w)
+      // the sole stays level
+      T[i] = mixA(T[i], -limb.x - lean * 0.35, down.w)
+      A[i] = mixA(A[i], Math.max(-0.7, Math.min(0.9, K[i] - T[i])), down.w)
+    }
+    J[BONE.thigh + i].multiplyMatrices(J[BONE.hips], loc(s * HIP, -0.02, 0, tx, ty, tz))
     J[BONE.shin + i].multiplyMatrices(J[BONE.thigh + i], loc(0, -0.4, 0, K[i], 0, 0))
     J[BONE.foot + i].multiplyMatrices(J[BONE.shin + i], loc(0, -0.445, 0, -A[i], 0, s * 0.01))
     // toes stay flat while the heel comes up

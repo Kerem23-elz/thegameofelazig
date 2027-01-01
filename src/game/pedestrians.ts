@@ -9,6 +9,7 @@ import { Crowd, joints, restPose, solve, type PartName } from './people'
 import { BONE, BONES, SHOULDER, SHOULDER_F } from './skeleton'
 import { gossip, shout, type Mind } from './brain'
 import type { Who } from './pals'
+import type { Rig } from './rig'
 import { HAIR, JACKETS, PANTS, PART, SCARF, SHIRTS, SKIN } from './humans'
 import { bodyPart } from './body'
 import type { NpcDef } from './shops'
@@ -93,6 +94,10 @@ export interface Ped {
   cheer?: boolean
   hug?: boolean // arms round the shoulders of the two beside
   grief?: boolean // hands on the head
+  rig?: Rig // where hands, feet and hips have to be (rig.ts)
+  fell?: number // how far the person still lies after a fall
+  fellAt?: number
+  aboard?: boolean // at the door of a car: its body does not push this person away
   hop?: { x: number; y: number } // off the spot: to the own left and up
   wave?: 0 | 1 // at a window, waving with this arm
   waving?: number
@@ -147,7 +152,7 @@ const mixC = new THREE.Color()
 const IRIS = ['#5a3218', '#4a2a14', '#6b4423', '#3a2212', '#6d5a2c', '#4c5f4a', '#5a3a1e']
 
 type Gun = 'bat' | 'pistol' | 'smg' | 'shotgun' | 'rpg'
-type Names = Gun | 'kitArm' | 'kitArm#'
+type Names = Gun | 'food' | 'cup' | 'kitArm' | 'kitArm#'
 /** sculpted full-detail bodies are drawn for at most this many people */
 const HI_MAX = 7
 /** metres within which the finest bodies are used */
@@ -206,6 +211,8 @@ export class Pedestrians {
       cap(hi ? 'kitArm#' : 'kitArm', a, (hi ? HI_MAX : this.max + 150) * 2, bodyMaterial('knit', kitMaterial(bodyPart('torso', true), 'sleeve', a)))
     }
     for (const g of GUNS) cap(g as Names, PART[g as Gun], this.max, std(g === 'bat' ? 0.7 : 0.38, g === 'bat' ? 0 : 0.6, false))
+    cap('food', PART.food, 24, std(0.9, 0, false))
+    cap('cup', PART.cup, 24, std(0.2, 0.1, false))
     const blank = () => this.blank()
     for (let i = 0; i < this.max; i++) this.peds.push(blank())
     this.hero = blank()
@@ -979,7 +986,7 @@ export class Pedestrians {
         h.y = this.hf.at(h.x, h.z) + 0.18
         h.move = 0
         if (h.down > 2.6 && !h.dead) h.down = -1
-      } else this.collide(h, player, others)
+      } else if (!h.aboard) this.collide(h, player, others)
     }
     this.draw()
   }
@@ -1125,9 +1132,16 @@ export class Pedestrians {
     o.jaw = talk ? Math.max(0, Math.sin(t * 15 + seed) * 0.6 + Math.sin(t * 9.3) * 0.5)  : p.hug ? 0.25 + 0.5 * Math.abs(Math.sin(t * 6.5 + seed)) : p.cheer ? 0.8 : p.mode === 'flee' ? 0.5 : 0
     o.kick = p.shoot ? p.shoot / 0.35 : undefined
     o.sit = p.sit
+    const rig = (o.rig = down ? undefined : p.rig)
     o.far = lv === 2
-    const fall = down ? Math.min(1, p.down / 0.55) : 0
-    o.limp = fall * fall
+    // after a fall people get up again: over the knees, in about a second
+    if (this.clock - (p.fellAt ?? -9) > 0.5) p.fell = 0
+    p.fellAt = this.clock
+    const fall = down ? Math.min(1, p.down / 0.55) : Math.max(0, (p.fell ?? 0) - dt * 1.15)
+    p.fell = fall
+    const up = !down && fall > 0
+    o.limp = up ? Math.max(0, fall * 2 - 1) : fall * fall
+    o.squat = up ? Math.sin(Math.PI * Math.min(1, fall * 1.15)) * 0.85 : 0
     // ---- arms ----
     const c2 = o.cyc * Math.PI * 2
     const grip = p.punch !== undefined || p.mode === 'fight'
@@ -1193,7 +1207,18 @@ export class Pedestrians {
         ay = side * -0.2
         bend = -0.95
       }
-      if (down) {
+      if (rig && rig.wheel > 0) {
+        ax += (-0.72 - ax) * rig.wheel
+        ay += (side * -0.1 - ay) * rig.wheel
+        az += (0 - az) * rig.wheel
+        bend += (-0.75 - bend) * rig.wheel
+      }
+      if (up) {
+        // a hand on the ground pushes the body up
+        ax = -0.9 * fall
+        az = side * (0.12 + 0.5 * fall)
+        bend = -0.9 * fall
+      } else if (down) {
         ax = -0.5 * fall
         az = side * (0.2 + 1.0 * fall)
         bend = -0.5 * fall
@@ -1258,12 +1283,20 @@ export class Pedestrians {
       a.bend = m[i * 4 + 3]
     }
     p.armSet = true
+    if (rig) {
+      o.headX = rig.headX
+      o.headY = rig.headY + o.headY * 0.3
+      o.sway *= 0.2
+      o.curl = rig.grip[0]
+      o.curlL = rig.grip[1]
+      if (rig.jaw !== undefined) o.jaw = rig.jaw
+    }
     solve(o, this.bones)
     const row = this.people.pose(this.bones)
     if (row < 0) return
     // falling: over the heels, then flat on the ground
-    const tilt = down ? -(1 - (1 - fall) ** 2) * 1.5 : (p.stagger ?? 0) > 0 ? -0.22 : 0
-    e.set(p.wave !== undefined ? 0.07 : tilt, p.yaw, down ? 0 : p.hop ? -p.hop.x : p.bank, 'YXZ')
+    const tilt = down || up ? -(1 - (1 - fall) ** 2) * 1.5 * (up ? fall * fall : 1) : (p.stagger ?? 0) > 0 ? -0.22 : 0
+    e.set(p.wave !== undefined ? 0.07 : tilt, p.yaw, down ? 0 : p.hop ? -p.hop.x : rig ? 0 : p.bank, 'YXZ')
     q.setFromEuler(e)
     pp.set(p.x, p.y - 0.012 + fall * 0.1 * s + (p.hop?.y ?? 0), p.z)
     root.compose(pp, q, sc.setScalar(s * p.fade))
@@ -1311,6 +1344,7 @@ export class Pedestrians {
     // ---- what hangs on a single bone: shirt sleeves of the club, weapons ----
     if (lv < 2 && kit !== undefined)
       for (const i of [0, 1]) this.put(lv ? 'kitArm' : 'kitArm#', m4.multiplyMatrices(root, joints[BONE.arm + i]), i ? KIT_CODE[kit] : kit ? '#ff00ff' : '#0000ff')
-    if (p.gun && !down) this.put(p.gun, m4.multiplyMatrices(root, joints[BONE.fore]), GUN_COL[p.gun])
+    if (rig?.prop && lv < 2) this.put(rig.prop, m4.multiplyMatrices(root, joints[BONE.fore]), rig.prop === 'food' ? '#e9dfc8' : '#a8461c')
+    else if (p.gun && !down) this.put(p.gun, m4.multiplyMatrices(root, joints[BONE.fore]), GUN_COL[p.gun])
   }
 }

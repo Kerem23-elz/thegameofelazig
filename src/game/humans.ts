@@ -27,6 +27,9 @@ export const PART = {
     new THREE.BoxGeometry(0.03, 0.04, 0.13).translate(0, -0.33, 0.02).toNonIndexed(), // grip
   ])!,
   bat: new THREE.CylinderGeometry(0.018, 0.038, 0.82, 10).translate(0, -0.68, 0.01).toNonIndexed(),
+  // a wrap in paper, and a glass of tea
+  food: new THREE.CapsuleGeometry(0.03, 0.13, 4, 10).rotateX(1.35).translate(0, -0.33, 0.07).toNonIndexed(),
+  cup: new THREE.CylinderGeometry(0.03, 0.026, 0.09, 12).rotateX(1.5).translate(0, -0.34, 0.075).toNonIndexed(),
 }
 
 /** A seated driver/passenger bust with vertex colours baked (one mesh, one draw call). */

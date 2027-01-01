@@ -634,6 +634,17 @@ export class GameAudio {
   click(pitch = 1) {
     this.burst('highpass', 2600 * pitch, 1800 * pitch, 0.22, 0.045)
   }
+  /** a car door: the latch lets go, or the door falls shut */
+  door(shut: boolean) {
+    if (shut) {
+      this.thump(95, 42, 0.5, 0.14)
+      this.burst('lowpass', 900, 160, 0.34, 0.1)
+      this.burst('highpass', 2100, 1500, 0.1, 0.03)
+    } else {
+      this.burst('bandpass', 1900, 900, 0.26, 0.05, 2)
+      this.thump(170, 90, 0.12, 0.06)
+    }
+  }
   boom() {
     this.burst('lowpass', 2600, 60, 1.1, 1.5)
     this.thump(90, 24, 1.1, 0.9)
