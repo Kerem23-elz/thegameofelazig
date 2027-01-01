@@ -254,7 +254,6 @@ export class Career {
     const h = this.d.hour()
     if (!this.s.prog) return 'Önce bir okula kaydol'
     if (h < 8 || h >= 20) return 'Dersler 08:00 ile 20:00 arasında'
-    if (this.s.energy < 25) return 'Çok yorgunsun · evinde uyu'
     return ''
   }
   lesson() {
@@ -303,7 +302,7 @@ export class Career {
       j.xp += 10 + s.ok * 5
       j.shifts++
       st.shifts++
-      // work tires but never stops anybody from working on, nor from a lesson afterwards
+      // work and school tire, but never stop anybody from going on
       st.energy = Math.min(st.energy, Math.max(25, st.energy - 55))
       const lines = [`${n} işten ${s.ok} doğru`, `Yevmiye ${tl(base)}${bonus ? ` · kusursuz iş primi ${tl(bonus)}` : ''}${tips ? ` · bahşiş ${tl(tips)}` : ''}`]
       const need = [150, 420][j.rank]
@@ -323,7 +322,7 @@ export class Career {
     } else if (s.kind === 'lesson') {
       const p = this.program()!
       const good = s.ok >= 3
-      st.energy = Math.max(0, st.energy - 25)
+      st.energy = Math.min(st.energy, Math.max(25, st.energy - 25))
       const lines = [`5 sorudan ${s.ok} doğru · geçmek için 3 gerekli`]
       let head = good ? 'Dönemi geçtin' : 'Bu dönem kaldın'
       if (good && ++st.prog!.done >= p.lessons) {

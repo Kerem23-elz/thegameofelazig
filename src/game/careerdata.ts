@@ -13,14 +13,15 @@ export const WORKDAYS = 5
 export const DAYK = 30 / MONTH
 export const HOUSE_M2 = 26570
 export const RENT_M2 = 120
-export const SHOP_RENT_M2 = 210
+/** well below the real rents, so a first shop comes within reach */
+export const SHOP_RENT_M2 = 100
 export const HOUSE_RATE = 0.0288
 export const HOUSE_MONTHS = 120
 export const TRADE_RATE = 0.035
 export const TRADE_MONTHS = 12
 export const DOWN = 0.3
 
-export type Subject = 'genel' | 'saglik' | 'para' | 'trafik' | 'mutfak' | 'motor' | 'evrak' | 'satis' | 'teknoloji'
+export type Subject = 'genel' | 'saglik' | 'para' | 'trafik' | 'mutfak' | 'motor' | 'evrak' | 'satis' | 'teknoloji' | 'tamir'
 export type TaskKind = 'order' | 'change' | 'timing' | Subject
 
 export interface JobDef {
@@ -53,6 +54,9 @@ export const JOBS: JobDef[] = [
   { id: 'gise', n: 'Banka gişe görevlisi', icon: 'bank', pay: up(Math.round(MIN_WAGE * 1.8)), ranks: ['Gişe görevlisi', 'Bireysel danışman', 'Şube yöneticisi'], real: false, need: 'iktisat', at: ['bank'], tasks: ['change', 'para', 'evrak'], d: 'Kuruşu kuruşuna.' },
   { id: 'memur', n: 'Devlet memuru', icon: 'gov', pay: [72103, 77500, 107144], ranks: ['Memur', 'Şef', 'Şube müdürü'], real: true, need: 'iktisat', at: ['government', 'townhall'], tasks: ['evrak', 'evrak', 'para'], d: 'Evrakı doğru masaya gönder.' },
   { id: 'hemsire', n: 'Hemşire', icon: 'health', pay: up(76323), ranks: ['Hemşire', 'Servis hemşiresi', 'Sorumlu hemşire'], real: true, need: 'hemsirelik', at: ['hospital', 'clinic'], tasks: ['saglik', 'saglik', 'timing'], d: 'Hastayı doğru bölüme yönlendir.' },
+  { id: 'teknodanisman', n: 'Teknoloji danışmanı', icon: 'phone', pay: up(Math.round(MIN_WAGE * 1.15)), ranks: ['Teknoloji danışmanı', 'Kıdemli danışman', 'Mağaza müdürü'], real: false, at: ['computer', 'mall'], tasks: ['teknoloji', 'order', 'change'], d: 'Telefon, bilgisayar, tablet: müşteriye doğrusunu seç.' },
+  { id: 'teknisyen', n: 'Bilgisayar teknisyeni', icon: 'wrench', pay: up(Math.round(MIN_WAGE * 1.45)), ranks: ['Teknisyen', 'Kıdemli teknisyen', 'Servis şefi'], real: false, need: 'bilisim', at: ['computer'], tasks: ['tamir', 'timing', 'tamir'], tips: 80, d: 'Bozulan bilgisayarı ve telefonu ayağa kaldır.' },
+  { id: 'adlibilisim', n: 'Adli bilişim uzmanı', icon: 'shield', pay: up(Math.round(MIN_WAGE * 2.4)), ranks: ['Adli bilişim uzmanı', 'Kıdemli uzman', 'Laboratuvar sorumlusu'], real: false, need: 'teknoloji', at: ['police'], tasks: ['teknoloji', 'evrak', 'teknoloji'], d: 'Dijital delili bozmadan incele.' },
   { id: 'yazilim', n: 'Yazılım mühendisi', icon: 'phone', pay: up(Math.round(MIN_WAGE * 2.6)), ranks: ['Yazılım geliştirici', 'Kıdemli geliştirici', 'Takım lideri'], real: false, need: 'teknoloji', at: ['n:Fırat Teknokent'], tasks: ['teknoloji', 'timing', 'teknoloji'], d: 'Hatayı bul, sistemi ayakta tut.' },
   { id: 'ogretmen', n: 'Öğretmen', icon: 'school', pay: up(77702), ranks: ['Öğretmen', 'Uzman öğretmen', 'Başöğretmen'], real: true, need: 'ogretmenlik', at: ['school'], tasks: ['genel', 'genel', 'genel'], d: 'Çocukların sorularını cevapla.' },
   { id: 'polis', n: 'Polis memuru', icon: 'shield', pay: up(86283), ranks: ['Polis memuru', 'Kıdemli memur', 'Komiser yardımcısı'], real: true, need: 'pomem', at: ['police'], tasks: ['trafik', 'evrak', 'trafik'], d: 'Şehrin huzuru sana emanet.' },
@@ -72,9 +76,10 @@ export interface ProgramDef {
 export const PROGRAMS: ProgramDef[] = [
   { id: 'ascilik', n: 'Aşçılık kursu', at: ['school'], place: 'Halk eğitim · en yakın okul', lessons: 2, fee: 0, topics: ['mutfak'], opens: 'Aşçı ve fırıncılıkta kıdemli başlangıç' },
   { id: 'motor', n: 'Oto tamir kursu', at: ['school'], place: 'Halk eğitim · en yakın okul', lessons: 2, fee: 0, topics: ['motor'], opens: 'Oto tamirciliğinde kıdemli başlangıç' },
+  { id: 'bilisim', n: 'Bilgisayar ve telefon tamiri kursu', at: ['n:100. Yıl Mesleki ve Teknik Anadolu Lisesi'], place: '100. Yıl Mesleki ve Teknik Anadolu Lisesi', lessons: 2, fee: 0, topics: ['tamir', 'teknoloji'], opens: 'Bilgisayar teknisyenliğinde kıdemli başlangıç' },
   { id: 'girisim', n: 'Girişimcilik kursu', at: ['school'], place: 'Halk eğitim · en yakın okul', lessons: 2, fee: 0, topics: ['para', 'satis'], opens: 'Tezgâh ve dükkânına +%10 müşteri' },
   { id: 'iktisat', n: 'İktisat Fakültesi', at: ['university'], place: 'Fırat Üniversitesi', lessons: 5, fee: 1500, topics: ['para', 'evrak', 'genel'], opens: 'Banka ve memurlukta kıdemli başlangıç' },
-  { id: 'teknoloji', n: 'Teknoloji Fakültesi', at: ['n:Teknoloji Fakültesi'], place: 'Fırat Üniversitesi · Teknoloji Fakültesi', lessons: 5, fee: 1500, topics: ['teknoloji', 'motor', 'teknoloji'], opens: 'Yazılım mühendisliğinde kıdemli başlangıç' },
+  { id: 'teknoloji', n: 'Teknoloji Fakültesi', at: ['n:Teknoloji Fakültesi'], place: 'Fırat Üniversitesi · Teknoloji Fakültesi', lessons: 5, fee: 1500, topics: ['teknoloji', 'motor', 'teknoloji'], opens: 'Yazılım mühendisliği ve adli bilişimde kıdemli başlangıç' },
   { id: 'ogretmenlik', n: 'Eğitim Fakültesi', at: ['university'], place: 'Fırat Üniversitesi', lessons: 5, fee: 1500, topics: ['genel'], opens: 'Öğretmenlikte kıdemli başlangıç, kurs merkezi açma' },
   { id: 'hemsirelik', n: 'Hemşirelik', at: ['university'], place: 'Fırat Üniversitesi', lessons: 5, fee: 1500, topics: ['saglik', 'genel'], opens: 'Hemşirelikte kıdemli başlangıç' },
   { id: 'pomem', n: 'Polis Meslek Eğitimi', at: ['police'], place: 'Polis merkezi', lessons: 4, fee: 0, topics: ['trafik', 'genel'], opens: 'Poliste kıdemli başlangıç' },
@@ -134,14 +139,14 @@ export interface BizDef {
   d: string
 }
 export const BIZ: BizDef[] = [
-  { id: 'cayocagi', n: 'Çay ocağı', kind: 'cafe', icon: 'coffee', m2: 50, setup: 220000, basket: 62, cogs: 0.24, base: 190, cap: 110, goods: [g('cay', 'Çay', 20, 5), g('oralet', 'Oralet', 25, 6), g('kahve', 'Türk kahvesi', 70, 18), g('soda', 'Soda', 30, 12)], names: ['Gakgoş Çay Evi', 'Demli Çay Ocağı', 'Kürsübaşı Çay Evi'], d: 'Küçük sermaye, sadık müşteri.' },
-  { id: 'bakkal', n: 'Bakkal', kind: 'market', icon: 'cart', m2: 80, setup: 480000, basket: 185, cogs: 0.77, base: 230, cap: 125, goods: [g('ekmek', 'Ekmek', 20, 15), g('sut', 'Süt 1 L', 55, 44), g('yumurta', 'Yumurta 10’lu', 90, 72), g('makarna', 'Makarna', 30, 22)], names: ['Mahalle Bakkalı', 'Çınar Market', 'Bereket Bakkaliyesi'], d: 'Çok müşteri, az kâr payı.' },
-  { id: 'firin', n: 'Fırın', kind: 'bakery', icon: 'bread', m2: 110, setup: 950000, basket: 74, cogs: 0.46, base: 430, cap: 190, goods: [g('ekmek', 'Ekmek', 20, 9), g('simit', 'Simit', 20, 9), g('peynirli', 'Peynirli ekmek', 90, 42), g('pogaca', 'Poğaça', 25, 11)], names: ['Harput Taş Fırın', 'Köşe Fırın', 'Bereket Fırını'], d: 'Sabahın ilk kokusu.' },
-  { id: 'kafe', n: 'Kafe', kind: 'cafe', icon: 'coffee', m2: 120, setup: 1100000, basket: 195, cogs: 0.31, base: 150, cap: 60, goods: [g('latte', 'Latte', 130, 38), g('filtre', 'Filtre kahve', 110, 28), g('cheesecake', 'Cheesecake', 170, 62), g('limonata', 'Limonata', 100, 28)], names: ['Hazar Kafe', 'Kafe 23', 'Gazi Kahve'], d: 'Öğrenciye yakınsa dolar taşar.' },
-  { id: 'lokanta', n: 'Lokanta', kind: 'restaurant', icon: 'food', m2: 140, setup: 1500000, basket: 330, cogs: 0.43, base: 140, cap: 46, goods: [g('kofte', 'Harput köftesi', 220, 96), g('corba', 'Mercimek çorbası', 90, 28), g('pilav', 'Pilav', 80, 24), g('ayran', 'Ayran', 30, 13)], names: ['Ana Eli Lokantası', 'Harput Sofrası', 'Gakgoş Lokantası'], d: 'Çok emek, çok kazanç.' },
-  { id: 'giyim', n: 'Giyim mağazası', kind: 'clothes', icon: 'bag', m2: 90, setup: 850000, basket: 920, cogs: 0.58, base: 38, cap: 24, goods: [g('tisort', 'Tişört', 350, 200), g('gomlek', 'Gömlek', 650, 380), g('pantolon', 'Pantolon', 900, 520), g('corap', 'Çorap', 60, 30)], names: ['Moda Elazığ', 'Şık Giyim', 'Butik 23'], d: 'Az müşteri, büyük fiş.' },
-  { id: 'eczane', n: 'Eczane', kind: 'pharmacy', icon: 'pill', m2: 70, setup: 1700000, basket: 430, cogs: 0.72, base: 105, cap: 55, need: 'eczacilik', goods: [g('agri', 'Ağrı kesici', 90, 64), g('vit', 'C vitamini', 160, 112), g('krem', 'El kremi', 140, 92), g('bant', 'Yara bandı', 50, 32)], names: ['Şifa Eczanesi', 'Merkez Eczanesi', 'Umut Eczanesi'], d: 'Eczacılık diploması ister.' },
-  { id: 'kurs', n: 'Özel kurs merkezi', kind: 'bank', icon: 'school', m2: 250, setup: 2400000, basket: 560, cogs: 0.07, base: 44, cap: 22, need: 'ogretmenlik', goods: [g('deneme', 'Deneme sınavı', 150, 20), g('kitap', 'Soru bankası', 320, 180), g('kalem', 'Kalem', 30, 12), g('defter', 'Defter', 60, 32)], names: ['Başarı Kurs Merkezi', 'Fırat Akademi', 'Hedef 23 Kurs'], d: 'Kendi okulunu yönet. Öğretmenlik diploması ister.' },
+  { id: 'cayocagi', n: 'Çay ocağı', kind: 'cafe', icon: 'coffee', m2: 50, setup: 80000, basket: 62, cogs: 0.24, base: 190, cap: 110, goods: [g('cay', 'Çay', 20, 5), g('oralet', 'Oralet', 25, 6), g('kahve', 'Türk kahvesi', 70, 18), g('soda', 'Soda', 30, 12)], names: ['Gakgoş Çay Evi', 'Demli Çay Ocağı', 'Kürsübaşı Çay Evi'], d: 'Küçük sermaye, sadık müşteri.' },
+  { id: 'bakkal', n: 'Bakkal', kind: 'market', icon: 'cart', m2: 80, setup: 180000, basket: 185, cogs: 0.77, base: 230, cap: 125, goods: [g('ekmek', 'Ekmek', 20, 15), g('sut', 'Süt 1 L', 55, 44), g('yumurta', 'Yumurta 10’lu', 90, 72), g('makarna', 'Makarna', 30, 22)], names: ['Mahalle Bakkalı', 'Çınar Market', 'Bereket Bakkaliyesi'], d: 'Çok müşteri, az kâr payı.' },
+  { id: 'firin', n: 'Fırın', kind: 'bakery', icon: 'bread', m2: 110, setup: 350000, basket: 74, cogs: 0.46, base: 430, cap: 190, goods: [g('ekmek', 'Ekmek', 20, 9), g('simit', 'Simit', 20, 9), g('peynirli', 'Peynirli ekmek', 90, 42), g('pogaca', 'Poğaça', 25, 11)], names: ['Harput Taş Fırın', 'Köşe Fırın', 'Bereket Fırını'], d: 'Sabahın ilk kokusu.' },
+  { id: 'kafe', n: 'Kafe', kind: 'cafe', icon: 'coffee', m2: 120, setup: 400000, basket: 195, cogs: 0.31, base: 150, cap: 60, goods: [g('latte', 'Latte', 130, 38), g('filtre', 'Filtre kahve', 110, 28), g('cheesecake', 'Cheesecake', 170, 62), g('limonata', 'Limonata', 100, 28)], names: ['Hazar Kafe', 'Kafe 23', 'Gazi Kahve'], d: 'Öğrenciye yakınsa dolar taşar.' },
+  { id: 'lokanta', n: 'Lokanta', kind: 'restaurant', icon: 'food', m2: 140, setup: 550000, basket: 330, cogs: 0.43, base: 140, cap: 46, goods: [g('kofte', 'Harput köftesi', 220, 96), g('corba', 'Mercimek çorbası', 90, 28), g('pilav', 'Pilav', 80, 24), g('ayran', 'Ayran', 30, 13)], names: ['Ana Eli Lokantası', 'Harput Sofrası', 'Gakgoş Lokantası'], d: 'Çok emek, çok kazanç.' },
+  { id: 'giyim', n: 'Giyim mağazası', kind: 'clothes', icon: 'bag', m2: 90, setup: 300000, basket: 920, cogs: 0.58, base: 38, cap: 24, goods: [g('tisort', 'Tişört', 350, 200), g('gomlek', 'Gömlek', 650, 380), g('pantolon', 'Pantolon', 900, 520), g('corap', 'Çorap', 60, 30)], names: ['Moda Elazığ', 'Şık Giyim', 'Butik 23'], d: 'Az müşteri, büyük fiş.' },
+  { id: 'eczane', n: 'Eczane', kind: 'pharmacy', icon: 'pill', m2: 70, setup: 650000, basket: 430, cogs: 0.72, base: 105, cap: 55, need: 'eczacilik', goods: [g('agri', 'Ağrı kesici', 90, 64), g('vit', 'C vitamini', 160, 112), g('krem', 'El kremi', 140, 92), g('bant', 'Yara bandı', 50, 32)], names: ['Şifa Eczanesi', 'Merkez Eczanesi', 'Umut Eczanesi'], d: 'Eczacılık diploması ister.' },
+  { id: 'kurs', n: 'Özel kurs merkezi', kind: 'bank', icon: 'school', m2: 250, setup: 900000, basket: 560, cogs: 0.07, base: 44, cap: 22, need: 'ogretmenlik', goods: [g('deneme', 'Deneme sınavı', 150, 20), g('kitap', 'Soru bankası', 320, 180), g('kalem', 'Kalem', 30, 12), g('defter', 'Defter', 60, 32)], names: ['Başarı Kurs Merkezi', 'Fırat Akademi', 'Hedef 23 Kurs'], d: 'Kendi okulunu yönet. Öğretmenlik diploması ister.' },
 ]
 
 export interface Quiz {
@@ -271,6 +276,17 @@ export const QUIZ: Record<Subject, Quiz[]> = {
     q('Çelik esas olarak hangi iki elementten oluşur?', 'Demir ve karbon', 'Bakır ve kalay', 'Altın ve gümüş'),
     q('Arızalı elektrik panosunda ilk iş nedir?', 'Enerjiyi kesmek', 'Islak bezle silmek', 'Kabloyu çekmek'),
   ],
+  tamir: [
+    q('Bilgisayar hiç açılmıyor. Önce neye bakarsın?', 'Fiş ve güç kablosuna', 'Fare altlığına', 'Duvar kâğıdına'),
+    q('Bilgisayar çok ısınıyor, fan gürültülü.', 'Fan ve tozu temizlerim', 'Ekranı değiştiririm', 'Klavyeyi sökerim'),
+    q('Bilgisayar çok yavaş açılıyor, diski eski tip. Ne önerirsin?', 'SSD takmak', 'Yeni fare', 'Daha büyük masa'),
+    q('Telefonun şarjı çabuk bitiyor, üç yıllık.', 'Bataryayı ölçer, gerekirse değiştiririm', 'Kılıfını değiştiririm', 'Ekranı silerim'),
+    q('Telefon suya düştü. İlk ne yapılır?', 'Kapatılır, şarja takılmaz', 'Hemen şarja takılır', 'Saç kurutmayla kavrulur'),
+    q('Parça takmadan önce vücuttaki durağan elektrik için ne yaparsın?', 'Topraklı metale dokunurum', 'Elimi ıslatırım', 'Halıda yürürüm'),
+    q('Tamirden önce müşterinin dosyaları için ne yaparsın?', 'İzin alır, yedeklerim', 'Silerim', 'Arkadaşıma gösteririm'),
+    q('Ekranda görüntü yok ama bilgisayar çalışıyor.', 'Ekran kablosunu kontrol ederim', 'Modemi atarım', 'Yazıcıyı açarım'),
+    q('Batarya şişmiş. Ne yaparsın?', 'Kullanmam, güvenle değiştiririm', 'İğneyle delerim', 'Üstüne bastırırım'),
+  ],
   satis: [
     q('Müşteri: “Kışın giyeceğim, kar var.” Ne önerirsin?', 'Mont', 'Keten gömlek', 'Sandalet'),
     q('Müşteri: “Düğüne gideceğim.” Ne önerirsin?', 'Takım elbise', 'Eşofman', 'Şort'),
@@ -333,6 +349,7 @@ const TIMING: Record<string, string[]> = {
   asci: ['Köfteyi yanmadan çevir!', 'Pilavın altını tam vaktinde kapat!'],
   usta: ['Cıvatayı tam tork değerinde bırak!', 'Motor ayarını yeşilde tut!'],
   pompaci: ['Depoyu taşırmadan dur!', 'Tam istenen litrede bırak!'],
+  teknisyen: ['Lehimi tam ısıda yap!', 'Ekranı yeşilde yerine oturt!'],
   yazilim: ['Yeni sürümü trafik sakinken yayına al!', 'Sunucu yükünü yeşilde tut!'],
   hemsire: ['Serumun hızını doğru ayarla!', 'Tansiyon aletini doğru yerde durdur!'],
 }
@@ -354,6 +371,7 @@ export const JOB_GOODS: Record<string, Good[]> = {
   asci: BIZ.find((b) => b.id === 'lokanta')!.goods,
   kasiyer: BIZ.find((b) => b.id === 'bakkal')!.goods,
   satis: BIZ.find((b) => b.id === 'giyim')!.goods,
+  teknodanisman: [g('kulaklik', 'Kulaklık', 900, 600), g('kablo', 'Şarj kablosu', 250, 120), g('mouse', 'Kablosuz fare', 600, 380), g('usb', 'USB bellek', 350, 220)],
   kalfa: BIZ.find((b) => b.id === 'eczane')!.goods,
 }
 export const WORKERS = ['Ahmet', 'Mustafa', 'Hatice', 'Emine', 'Murat', 'Derya', 'Serkan', 'Gül', 'Oğuz', 'Nurcan', 'Halil', 'Sevgi', 'Cemal', 'Yasemin']

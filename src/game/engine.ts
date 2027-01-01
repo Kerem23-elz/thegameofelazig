@@ -409,13 +409,13 @@ export class Game {
     const quiet = () => !this.nearShop() && !this.atCar() && !this.nearBusStop()
     if (work && s.job!.site.r >= 20) return work
     const p = c.program()
-    if (p && !c.noLesson()) {
+    if (p) {
       if (performance.now() - this.siteT > 1500) {
         this.siteT = performance.now()
         this.schoolSite = T.sites(p.at, this.peds.hero.x, this.peds.hero.z)[0] ?? null
       }
       const a = this.schoolSite
-      if (a && this.distTo(a.x, a.z) < a.r && quiet()) return { text: `[E] Derse gir · ${p.n}`, go: () => c.lesson() }
+      if (a && this.distTo(a.x, a.z) < a.r && quiet()) return c.noLesson() ? { text: '[E] Sabah dersini bekle', go: () => this.awaitLesson() } : { text: `[E] Derse gir · ${p.n}`, go: () => c.lesson() }
     }
     return null
   }
@@ -1749,7 +1749,7 @@ export class Game {
   /** a counter as a regular shop, so the normal buy screen can be reused */
   private mallShop(k: NonNullable<ReturnType<Game['mallCounter']>>): Shop {
     const b = k.brand
-    return { id: this.inShop?.id ?? 0, n: b.n, kind: b.kind, x: k.x, z: k.z, fuel: false, items: b.items, greet: b.greet, npc: { x: k.x, z: k.z, yaw: 0, name: 'Çalışan', role: b.role, shopId: 0, shirt: b.bg, coat: false, female: false, scarf: false, skin: 0, hair: 0 } }
+    return { id: this.inShop?.id ?? 0, n: b.n, kind: b.kind, look: b.look === 'tech' ? 'tech' : undefined, x: k.x, z: k.z, fuel: false, items: b.items, greet: b.greet, npc: { x: k.x, z: k.z, yaw: 0, name: 'Çalışan', role: b.role, shopId: 0, shirt: b.bg, coat: false, female: false, scarf: false, skin: 0, hair: 0 } }
   }
   private nearShopDoor() {
     const r = this.shopRoom()
@@ -2512,11 +2512,15 @@ export class Game {
       if (!why) return [row('shift', 'Vardiyaya başla', `${c.jobDef()!.ranks[c.s.job!.rank]} · burada çalışıyorsun`)]
       return [row('wait', 'Sabah mesaisini bekle', why)]
     }
-    const ids = s.look === 'tech' || s.look === 'book' || s.look === 'sport' || s.look === 'beauty' ? ['satis'] : { market: ['kasiyer'], pharmacy: ['kalfa'], bakery: ['firinci'], cafe: ['garson'], restaurant: ['garson', 'asci'], bank: ['gise'], clothes: ['satis'], fan: ['satis'], fuel: ['pompaci'], garage: ['usta'] }[s.kind as string] ?? []
+    const ids = s.look === 'tech' ? ['teknodanisman'] : s.look === 'book' || s.look === 'sport' || s.look === 'beauty' ? ['satis'] : { market: ['kasiyer'], pharmacy: ['kalfa'], bakery: ['firinci'], cafe: ['garson'], restaurant: ['garson', 'asci'], bank: ['gise'], clothes: ['satis'], fan: ['satis'], fuel: ['pompaci'], garage: ['usta'] }[s.kind as string] ?? []
     return ids.map((id) => {
       const j = JOBS.find((q) => q.id === id)!
       return row('apply:' + id, `İş başvurusu yap · ${j.n}`, `Ayda net ₺${j.pay[c.startRank(j)].toLocaleString('tr-TR')} · kısa bir görüşme`)
     })
+  }
+  private awaitLesson() {
+    this.career.skip((32.1 - this.sky.hour + 24) % 24)
+    this.notify('Sabah oldu · ders başlıyor', 'good')
   }
   /** waits at the place of work for the morning */
   private awaitShift() {
