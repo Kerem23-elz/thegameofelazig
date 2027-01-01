@@ -20,7 +20,7 @@ export const TRADE_RATE = 0.035
 export const TRADE_MONTHS = 12
 export const DOWN = 0.3
 
-export type Subject = 'genel' | 'saglik' | 'para' | 'trafik' | 'mutfak' | 'motor' | 'evrak' | 'satis'
+export type Subject = 'genel' | 'saglik' | 'para' | 'trafik' | 'mutfak' | 'motor' | 'evrak' | 'satis' | 'teknoloji'
 export type TaskKind = 'order' | 'change' | 'timing' | Subject
 
 export interface JobDef {
@@ -53,6 +53,7 @@ export const JOBS: JobDef[] = [
   { id: 'gise', n: 'Banka gişe görevlisi', icon: 'bank', pay: up(Math.round(MIN_WAGE * 1.8)), ranks: ['Gişe görevlisi', 'Bireysel danışman', 'Şube yöneticisi'], real: false, need: 'iktisat', at: ['bank'], tasks: ['change', 'para', 'evrak'], d: 'Kuruşu kuruşuna.' },
   { id: 'memur', n: 'Devlet memuru', icon: 'gov', pay: [72103, 77500, 107144], ranks: ['Memur', 'Şef', 'Şube müdürü'], real: true, need: 'iktisat', at: ['government', 'townhall'], tasks: ['evrak', 'evrak', 'para'], d: 'Evrakı doğru masaya gönder.' },
   { id: 'hemsire', n: 'Hemşire', icon: 'health', pay: up(76323), ranks: ['Hemşire', 'Servis hemşiresi', 'Sorumlu hemşire'], real: true, need: 'hemsirelik', at: ['hospital', 'clinic'], tasks: ['saglik', 'saglik', 'timing'], d: 'Hastayı doğru bölüme yönlendir.' },
+  { id: 'yazilim', n: 'Yazılım mühendisi', icon: 'phone', pay: up(Math.round(MIN_WAGE * 2.6)), ranks: ['Yazılım geliştirici', 'Kıdemli geliştirici', 'Takım lideri'], real: false, need: 'teknoloji', at: ['n:Fırat Teknokent'], tasks: ['teknoloji', 'timing', 'teknoloji'], d: 'Hatayı bul, sistemi ayakta tut.' },
   { id: 'ogretmen', n: 'Öğretmen', icon: 'school', pay: up(77702), ranks: ['Öğretmen', 'Uzman öğretmen', 'Başöğretmen'], real: true, need: 'ogretmenlik', at: ['school'], tasks: ['genel', 'genel', 'genel'], d: 'Çocukların sorularını cevapla.' },
   { id: 'polis', n: 'Polis memuru', icon: 'shield', pay: up(86283), ranks: ['Polis memuru', 'Kıdemli memur', 'Komiser yardımcısı'], real: true, need: 'pomem', at: ['police'], tasks: ['trafik', 'evrak', 'trafik'], d: 'Şehrin huzuru sana emanet.' },
   { id: 'doktor', n: 'Doktor', icon: 'health', pay: [98421, 112000, 128612], ranks: ['Pratisyen hekim', 'Asistan hekim', 'Uzman hekim'], real: true, need: 'tip', at: ['hospital', 'clinic'], tasks: ['saglik', 'saglik', 'saglik'], d: 'Ekmeğini en uzun okuldan sonra kazanırsın.' },
@@ -73,6 +74,7 @@ export const PROGRAMS: ProgramDef[] = [
   { id: 'motor', n: 'Oto tamir kursu', at: ['school'], place: 'Halk eğitim · en yakın okul', lessons: 2, fee: 0, topics: ['motor'], opens: 'Oto tamirciliğinde kıdemli başlangıç' },
   { id: 'girisim', n: 'Girişimcilik kursu', at: ['school'], place: 'Halk eğitim · en yakın okul', lessons: 2, fee: 0, topics: ['para', 'satis'], opens: 'Tezgâh ve dükkânına +%10 müşteri' },
   { id: 'iktisat', n: 'İktisat Fakültesi', at: ['university'], place: 'Fırat Üniversitesi', lessons: 5, fee: 1500, topics: ['para', 'evrak', 'genel'], opens: 'Banka ve memurlukta kıdemli başlangıç' },
+  { id: 'teknoloji', n: 'Teknoloji Fakültesi', at: ['n:Teknoloji Fakültesi'], place: 'Fırat Üniversitesi · Teknoloji Fakültesi', lessons: 5, fee: 1500, topics: ['teknoloji', 'motor', 'teknoloji'], opens: 'Yazılım mühendisliğinde kıdemli başlangıç' },
   { id: 'ogretmenlik', n: 'Eğitim Fakültesi', at: ['university'], place: 'Fırat Üniversitesi', lessons: 5, fee: 1500, topics: ['genel'], opens: 'Öğretmenlikte kıdemli başlangıç, kurs merkezi açma' },
   { id: 'hemsirelik', n: 'Hemşirelik', at: ['university'], place: 'Fırat Üniversitesi', lessons: 5, fee: 1500, topics: ['saglik', 'genel'], opens: 'Hemşirelikte kıdemli başlangıç' },
   { id: 'pomem', n: 'Polis Meslek Eğitimi', at: ['police'], place: 'Polis merkezi', lessons: 4, fee: 0, topics: ['trafik', 'genel'], opens: 'Poliste kıdemli başlangıç' },
@@ -252,6 +254,23 @@ export const QUIZ: Record<Subject, Quiz[]> = {
     q('Vatandaşın kişisel bilgisi kime verilir?', 'Yetkisi olmayan kimseye verilmez', 'Soran herkese', 'Komşusuna'),
     q('Eksik evrakla gelene ne yapılır?', 'Eksiği söylenir, yol gösterilir', 'Evrak atılır', 'Sıradan çıkarılır'),
   ],
+  teknoloji: [
+    q('İkilik sayı sisteminde 101 kaç eder?', '5', '3', '101'),
+    q('Bir bayt kaç bittir?', '8', '10', '2'),
+    q('Bilgisayarın geçici belleği hangisidir?', 'RAM', 'SSD', 'Ekran kartı'),
+    q('Güneş paneli neyi elektriğe çevirir?', 'Işığı', 'Sesi', 'Rüzgârı'),
+    q('Mekatronik hangi alanları birleştirir?', 'Makine, elektronik ve yazılım', 'Kimya ve tarih', 'Hukuk ve iktisat'),
+    q('Ohm yasası hangisidir?', 'V = I × R', 'E = m × c²', 'F = m × a'),
+    q('Elektrik direncinin birimi nedir?', 'Ohm', 'Volt', 'Watt'),
+    q('Güçlü parola hangisidir?', 'Uzun, harf, rakam ve işaret karışık', '123456', 'Doğum tarihin'),
+    q('Bankandan geldiğini söyleyen bir ileti parolanı istiyor.', 'Yanıtlamam, bankayı ararım', 'Hemen yazarım', 'Arkadaşıma iletirim'),
+    q('Adli bilişim ne yapar?', 'Dijital delilleri inceler', 'Bina boyar', 'Reçete yazar'),
+    q('Programdaki hatayı bulup düzeltmeye ne denir?', 'Hata ayıklama', 'Biçimlendirme', 'Yazdırma'),
+    q('Aynı işi tekrar tekrar yaptırmak için ne yazılır?', 'Döngü', 'Yorum satırı', 'Başlık'),
+    q('Dosyaların kaybolmasın diye ne yaparsın?', 'Düzenli yedek alırım', 'Ekranı silerim', 'Fişi çekerim'),
+    q('Çelik esas olarak hangi iki elementten oluşur?', 'Demir ve karbon', 'Bakır ve kalay', 'Altın ve gümüş'),
+    q('Arızalı elektrik panosunda ilk iş nedir?', 'Enerjiyi kesmek', 'Islak bezle silmek', 'Kabloyu çekmek'),
+  ],
   satis: [
     q('Müşteri: “Kışın giyeceğim, kar var.” Ne önerirsin?', 'Mont', 'Keten gömlek', 'Sandalet'),
     q('Müşteri: “Düğüne gideceğim.” Ne önerirsin?', 'Takım elbise', 'Eşofman', 'Şort'),
@@ -314,6 +333,7 @@ const TIMING: Record<string, string[]> = {
   asci: ['Köfteyi yanmadan çevir!', 'Pilavın altını tam vaktinde kapat!'],
   usta: ['Cıvatayı tam tork değerinde bırak!', 'Motor ayarını yeşilde tut!'],
   pompaci: ['Depoyu taşırmadan dur!', 'Tam istenen litrede bırak!'],
+  yazilim: ['Yeni sürümü trafik sakinken yayına al!', 'Sunucu yükünü yeşilde tut!'],
   hemsire: ['Serumun hızını doğru ayarla!', 'Tansiyon aletini doğru yerde durdur!'],
 }
 export function makeTask(job: JobDef, kind: TaskKind, used: Set<string>, goods: Good[]): Task {

@@ -143,7 +143,7 @@ export class WorkWorld {
     }
     this.signs()
   }
-  /** real places one can work or study at, nearest first */
+  /** real places one can work or study at, nearest first; 'n:…' asks for one place by its name */
   sites(kinds: string[], x: number, z: number): Site[] {
     const out: Site[] = []
     const big = ['school', 'hospital', 'university', 'government', 'townhall', 'police', 'mall', 'clinic']
@@ -152,12 +152,13 @@ export class WorkWorld {
     const entered = new Set(Object.values(KIND).flat().concat('convenience', 'fast_food'))
     entered.delete('garage')
     for (const s of this.w.shops) if (s.id < OWN && KIND[s.kind]?.some((k) => kinds.includes(k))) out.push(s.poly || s.fuel ? { ...this.approach(s.x, s.z), r: s.fuel ? 9 : 14, n: s.n } : { x: s.x, z: s.z, r: 5, n: s.n })
-    for (const p of this.w.data.pois) if (kinds.includes(p.k) && !entered.has(p.k) && p.n.length > 2 && !/Lojman|^(Uzm|Op|Prof|Doç|Dr|Dt)\b/.test(p.n)) out.push({ x: p.x, z: p.z, r: big.includes(p.k) ? 26 : 12, n: p.n })
+    for (const p of this.w.data.pois) if (kinds.includes('n:' + p.n) || (kinds.includes(p.k) && !entered.has(p.k) && p.n.length > 2 && !/Lojman|^(Uzm|Op|Prof|Doç|Dr|Dt)\b/.test(p.n))) out.push({ x: p.x, z: p.z, r: big.includes(p.k) || kinds.includes('n:' + p.n) ? 26 : 12, n: p.n })
     out.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
     const seen = new Set<string>()
     return out.filter((s) => !seen.has(s.n) && seen.add(s.n)).slice(0, 5).map((s) => (s.r === 5 ? s : { ...s, ...this.approach(s.x, s.z) }))
   }
-  private arrivals = new Map<string, { x: number; z: number }>()
+  // the faculty is entered from the east, not from the courtyard its longest wall faces
+  private arrivals = new Map<string, { x: number; z: number }>([['-2552,-741', { x: -2538.5, z: -740.2 }]])
   /** the pavement in front of a building, on the side of the street: where somebody going there arrives */
   approach(x: number, z: number): { x: number; z: number } {
     const key = `${Math.round(x)},${Math.round(z)}`

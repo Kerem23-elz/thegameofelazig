@@ -657,6 +657,92 @@ function university(k: Ctx, o: { tower?: boolean; glass?: string; floors: number
   for (let i = -3; i <= 3; i++) lampPost(c, i * (w / 8), l / 2 + 14)
 }
 
+/** Fırat Üniversitesi Teknoloji Fakültesi on its true outline (OSM way 1353144287): three long wings on a spine, entrance to the east.
+ * No usable photograph of the facade was found, so that follows the look of the campus around it. */
+const TEKNOLOJI = [-2640.4, -757.1, -2640.3, -755.6, -2611.2, -755, -2611.6, -762, -2607.1, -762.1, -2606.9, -760.8, -2578.1, -759.9, -2578.1, -761.2, -2573.7, -760.6, -2573.4, -791.8, -2599.8, -792.6, -2600.7, -790.7, -2606, -791.2, -2606, -795.1, -2602, -795.2, -2601.8, -797.4, -2603.3, -797.2, -2603.2, -800.5, -2601.8, -800.9, -2601.5, -801.5, -2603.2, -801.5, -2602.8, -806.9, -2599.3, -807.3, -2598.9, -806.1, -2564.2, -804.2, -2564.1, -805.9, -2560.6, -805, -2560.6, -800.4, -2562.4, -800.4, -2562.5, -799.2, -2560.4, -799.2, -2560.2, -795.7, -2561.7, -795.2, -2561.6, -793.5, -2557.4, -793, -2557.8, -790.1, -2560.3, -789.8, -2560.2, -759.8, -2557.9, -759.4, -2558, -757.2, -2556.2, -757, -2555.7, -760.7, -2543.5, -759.9, -2543.8, -753.7, -2545.9, -753.7, -2546, -726.8, -2565.1, -727, -2564.6, -740.1, -2598.3, -740.9, -2598.4, -733.5, -2602.5, -733.9, -2602.2, -736.6, -2637.2, -737, -2637.5, -734.8, -2640.8, -735.4, -2641.4, -741.5, -2647.1, -741.2, -2647.2, -757]
+function teknolojiFakultesi(k: Ctx) {
+  const { c, wx } = k
+  const [ox, oz] = wx(0, 0),
+    [ux, uz] = wx(1, 0)
+  const ca = ux - ox,
+    sa = uz - oz
+  const turn = Math.atan2(sa, ca)
+  // from the map into the frame of the model
+  const P: [number, number][] = []
+  for (let i = 0; i < TEKNOLOJI.length; i += 2) {
+    const dx = TEKNOLOJI[i] - ox,
+      dz = TEKNOLOJI[i + 1] - oz
+    P.push([dx * ca + dz * sa, -dx * sa + dz * ca])
+  }
+  const H = 3 * CELL
+  const wall = facadeMat('plaster', '#dcd3bf'),
+    grey = plain('#8f9498', 0.7),
+    white = plain('#eceae4', 0.8),
+    steel = plain('#2f3a44', 0.4, 0.6)
+  let area = 0
+  P.forEach(([x, z], i) => {
+    const [a, b] = P[(i + 1) % P.length]
+    area += x * b - a * z
+  })
+  const s = area > 0 ? 1 : -1
+  P.forEach(([x, z], i) => {
+    const [a, b] = P[(i + 1) % P.length]
+    const len = Math.hypot(a - x, b - z)
+    const nx = (s * (b - z)) / len,
+      nz = (-s * (a - x)) / len
+    const ry = Math.atan2(nx, nz)
+    const mx = (x + a) / 2,
+      mz = (z + b) / 2
+    const g = new THREE.PlaneGeometry(len, H)
+    const uv = g.attributes.uv
+    // whole windows only: the texture repeats a round number of times along each wall
+    const n = Math.round(len / CELL)
+    for (let q = 0; q < uv.count; q++) uv.setXY(q, n ? uv.getX(q) * n : uv.getX(q) * 0.12, (uv.getY(q) * H) / CELL)
+    c.add(g, wall, c.place(mx, H / 2, mz, ry))
+    c.box(len + 0.3, 0.7, 0.3, mx, 0, mz, grey, grey, ry)
+    c.box(len + 0.4, 0.9, 0.36, mx, H - 0.1, mz, white, white, ry)
+    if (len > 8) for (let f = 1; f < 3; f++) c.box(len, 0.22, 0.16, mx + nx * 0.06, f * CELL - 0.12, mz + nz * 0.06, white, white, ry)
+  })
+  const roof = new THREE.ShapeGeometry(new THREE.Shape(P.map(([x, z]) => new THREE.Vector2(x, -z))))
+  roof.rotateX(-Math.PI / 2)
+  c.add(roof, plain('#8a8782', 0.9), c.place(0, H + 0.02, 0))
+  /** a point of the map in the frame of the model */
+  const at = (x: number, z: number): [number, number] => [(x - ox) * ca + (z - oz) * sa, -(x - ox) * sa + (z - oz) * ca]
+  // machines on the roofs of the wings
+  for (const [x, z] of [[-2622, -746], [-2600, -748], [-2580, -750], [-2567, -776], [-2590, -799], [-2574, -798]]) {
+    const [lx, lz] = at(x, z)
+    c.box(2.4, 1.3, 1.5, lx, H, lz, grey, grey, turn)
+  }
+  // glazed entrance block on the east side: ry turns its front towards +x of the map
+  const east = Math.PI / 2 + turn
+  const glass = facadeMat('glass', '#7d95a6')
+  const [gx, gz] = at(-2550.6, -740.2)
+  c.box(15, H + CELL, 10, gx, 0, gz, glass, zinc(), east)
+  c.box(15.6, 0.6, 10.6, gx, H + CELL, gz, white, white, east)
+  const [kx, kz] = at(-2543.2, -740.2)
+  c.box(11, 0.4, 4.6, kx, 3.5, kz, white, white, east)
+  for (const dz of [-4.6, -1.6, 1.6, 4.6]) {
+    const [px, pz] = at(-2541.4, -740.2 + dz)
+    c.cyl(0.16, 0.16, 3.5, px, 0, pz, steel, 12)
+  }
+  for (const dz of [-1.05, 1.05]) {
+    const [px, pz] = at(-2545.5, -740.2 + dz)
+    c.box(1.9, 2.6, 0.08, px, 0.1, pz, plain('#26333d', 0.15, 0.5), steel, east)
+  }
+  for (const [h, y, w, t] of [[1.3, H + CELL - 1.1, 13.4, 'TEKNOLOJİ FAKÜLTESİ'], [0.8, 4.45, 8.4, 'FIRAT ÜNİVERSİTESİ']] as [number, number, number, string][]) {
+    const [px, pz] = at(-2545.35, -740.2)
+    c.sign(t, w, h, px, y, pz, east)
+  }
+  for (const dz of [-9.5, 9.5]) {
+    const [px, pz] = at(-2541.2, -740.2 + dz)
+    c.flag(px, 0, pz, 9)
+  }
+  for (const [x, z] of [[-2541.5, -729.5], [-2541.5, -751], [-2612, -770], [-2590, -775], [-2625, -772]]) {
+    const [px, pz] = at(x, z)
+    leafTree(c, px, pz, 0.9)
+  }
+}
+
 function glassCubes(k: Ctx, tek = false) {
   const { c, name } = k
   const w = clamp(k.W, 30, 50),
@@ -1582,6 +1668,7 @@ const SIGS: SigDef[] = [
   { re: /^Fethi Sekin Şehir Hastanesi$/, fn: (k) => hospital(k, { wall: '#f1f2f0', towers: 3, cross: false }) },
   { re: /^Fırat Teknokent$/, fn: (k) => glassCubes(k, true), extra: { n: 'Fırat Teknokent', a: 'office', x: -4315, z: -837 } },
   { re: /^Fırat Üniversitesi Spor Salonu$/, fn: sportHall, extra: { n: 'Fırat Üniversitesi Spor Salonu', a: 'sporthall', x: -2710, z: -892 } },
+  { re: /^Teknoloji Fakültesi$/, fn: teknolojiFakultesi, extra: { n: 'Teknoloji Fakültesi', a: 'university', x: -2552, z: -741 } },
   { re: /^Eğitim Fakültesi A Blok$/, fn: (k) => university(k, { floors: 4, glass: '#d9d6cc' }) },
   { re: /Polis Merkezi/, fn: (k) => civic(k, { floors: 3, wall: '#e9ecee', band: '#1f4aa8', tower: 'steeple', w: [20, 34], l: [12, 20] }) },
   { re: /^Süryani Kadim Kilisesi$/, fn: (k) => kilise(k, { wall: '#cdbf9f', dome: true }) },

@@ -1,4 +1,4 @@
-export type ShopKind = 'pharmacy' | 'market' | 'bakery' | 'cafe' | 'restaurant' | 'bank' | 'clothes' | 'fuel' | 'garage' | 'mall' | 'vendor' | 'fan' | 'fence'
+export type ShopKind = 'pharmacy' | 'market' | 'bakery' | 'cafe' | 'restaurant' | 'bank' | 'clothes' | 'fuel' | 'garage' | 'mall' | 'vendor' | 'fan'
 
 export type Effect =
   | { t: 'boost'; s: number } // faster running for s seconds
@@ -116,7 +116,6 @@ export const CATALOG: Record<ShopKind, Item[]> = {
   mall: [],
   vendor: [],
   fan: FAN_ITEMS,
-  fence: [],
   clothes: [
     { id: 'mavi', n: 'Mavi ceket', d: 'Yeni görünüm', p: 450, fx: { t: 'shirt', c: '#2f5d8a' } },
     { id: 'kirmizi', n: 'Kırmızı tişört', d: 'Yeni görünüm', p: 300, fx: { t: 'shirt', c: '#c0392b' } },
@@ -138,7 +137,6 @@ export const ROLE: Record<ShopKind, string> = {
   mall: 'Güvenlik görevlisi',
   vendor: 'Seyyar satıcı',
   fan: 'Mağaza görevlisi',
-  fence: 'Emanetçi',
 }
 
 export const GREET: Record<ShopKind, string[]> = {
@@ -154,7 +152,6 @@ export const GREET: Record<ShopKind, string[]> = {
   mall: ['Hoş geldiniz.'],
   vendor: ['Buyur gakgoş!'],
   fan: ['Hoş geldin gakgoş, yeni sezon formaları geldi!', 'Bordo-beyaz sana çok yakışır.'],
-  fence: ['Nereden geldi diye sormam. Göster bakalım.', 'Temiz mal alırım, temiz para veririm.'],
 }
 
 export const FIRST = ['Ahmet', 'Mehmet', 'Mustafa', 'Ali', 'Hasan', 'Hüseyin', 'Emre', 'Burak', 'Ayşe', 'Fatma', 'Zeynep', 'Elif', 'Esra', 'Merve', 'Selin', 'Büşra', 'Yusuf', 'Kerem', 'Can', 'Deniz']
