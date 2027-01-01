@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { Game, Hud } from '../game/engine'
 import { MultiHudView } from './Multi'
 import { Icon } from './Icon'
+import { isTouchDevice } from './Touch'
 import { BellView, ChatView } from './Chat'
 
 const fmtClock = (h: number) => {
@@ -125,6 +126,7 @@ function LockPick({ game }: { game: Game }) {
 }
 
 export function HudView({ game, hud }: { game: Game; hud: Hud }) {
+  const touch = isTouchDevice()
   const locKey = hud.road || hud.district
   const lastLoc = useRef('')
   const locRef = useRef<HTMLDivElement>(null)
@@ -261,6 +263,14 @@ export function HudView({ game, hud }: { game: Game; hud: Hud }) {
               {hud.shop.kind === 'bank' && <span>Hesap ₺{hud.shop.bank.toLocaleString('tr-TR')}</span>}
             </div>
             <div className="shop-list">
+              {hud.shop.work?.map((it) => (
+                <button key={it.id} className="shop-item shop-work" disabled={it.id === 'work:no'} onClick={() => game.buyItem(it.id)}>
+                  <span>
+                    <b>{it.n}</b>
+                    <small>{it.d}</small>
+                  </span>
+                </button>
+              ))}
               {hud.shop.items.map((it) => (
                 <button key={it.id} className="shop-item" disabled={!it.bank && hud.shop!.money < it.p} onClick={() => game.buyItem(it.id)}>
                   <span>
@@ -277,7 +287,20 @@ export function HudView({ game, hud }: { game: Game; hud: Hud }) {
       )}
       {hud.chat && <ChatView key={hud.chat.name} game={game} chat={hud.chat} />}
       {hud.bell && <BellView game={game} />}
-      {hud.prompt && <div className="prompt">{hud.prompt}</div>}
+      {hud.prompt &&
+        (touch && /^\[[EF]\]/.test(hud.prompt) ? (
+          <button className="prompt tap" onClick={() => (hud.prompt[1] === 'F' ? game.service() : game.toggleFoot())}>
+            {hud.prompt.slice(4).replace(/ · \[[EF]\].*$/, '')}
+          </button>
+        ) : (
+          <div className="prompt">{hud.prompt}</div>
+        ))}
+      {hud.lost && (
+        <div className="gl-lost">
+          <b>Görüntü tazeleniyor</b>
+          <small>Telefonun belleği doldu · oyunun kaydedildi</small>
+        </div>
+      )}
       {hud.notice && (
         <div key={hud.notice.id} className={`toast ${hud.notice.kind}`}>
           {hud.notice.text}

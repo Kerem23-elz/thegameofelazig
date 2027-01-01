@@ -129,7 +129,7 @@ function Jobs({ game, go, far, redraw }: P & { redraw: () => void }) {
               <Bar v={(j.xp / need) * 100} />
             </>
           )}
-          <small>{why || 'İş yerinin kapısında E’ye basınca mesai başlar.'}</small>
+          <small>{why || 'İş yerinin kapısında ya da içeride, tezgâhta mesaiye başlarsın.'}</small>
           <div className="wk-row">
             <button onClick={() => go(j.site)}>Yol tarifi</button>
             <button className="quiet" onClick={() => c.quit()}>

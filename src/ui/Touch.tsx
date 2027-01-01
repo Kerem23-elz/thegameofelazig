@@ -177,12 +177,12 @@ export function TouchControls({ game, foot, onMap, onPhone }: { game: Game; foot
 
   return (
     <div className="touch">
-      {game.settings.steerMode === 'wheel' && <Wheel game={game} />}
-      {game.settings.steerMode === 'buttons' && <ArrowButtons game={game} />}
-      {game.settings.steerMode === 'tilt' && <TiltPad game={game} />}
+      {!foot && game.settings.steerMode === 'wheel' && <Wheel game={game} />}
+      {!foot && game.settings.steerMode === 'buttons' && <ArrowButtons game={game} />}
+      {!foot && game.settings.steerMode === 'tilt' && <TiltPad game={game} />}
       <div
         className="stick"
-        style={game.settings.steerMode === 'stick' ? undefined : { display: 'none' }}
+        style={foot || game.settings.steerMode === 'stick' ? undefined : { display: 'none' }}
         ref={base}
         onPointerDown={(e) => {
           e.preventDefault()
@@ -203,7 +203,7 @@ export function TouchControls({ game, foot, onMap, onPhone }: { game: Game; foot
           <button className="tbtn small" onClick={() => game.linkArms()}>OMUZ OMUZA</button>
         </div>
       )}
-      {foot && !game.inStand && (
+      {foot && !game.inStand && !game.inShop && (
         <div className="pedals">
           <button className="tbtn small" onClick={() => game.combat.cycle(1)}>SİLAH</button>
           <button className="tbtn small" onClick={() => game.combat.reload()}>DOLDUR</button>

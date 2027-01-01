@@ -9,7 +9,7 @@ import { makeCanvas } from './util'
 
 /** What work and trade put into the streets: the player's stall with its customers, the fronts of their shops, signs on what is to let or for sale. */
 
-const OWN = 900000
+export const OWN = 900000
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 
 function signMat(text: string, bg: string, fg: string, w = 1024, h = 160, small = '') {
@@ -147,11 +147,53 @@ export class WorkWorld {
     const out: Site[] = []
     const big = ['school', 'hospital', 'university', 'government', 'townhall', 'police', 'mall', 'clinic']
     const KIND: Record<string, string[]> = { market: ['supermarket'], pharmacy: ['pharmacy'], bakery: ['bakery'], cafe: ['cafe'], restaurant: ['restaurant'], bank: ['bank'], clothes: ['clothes'], fuel: ['fuel'], garage: ['garage'], mall: ['mall'] }
-    for (const s of this.w.shops) if (s.id < OWN && KIND[s.kind]?.some((k) => kinds.includes(k))) out.push({ x: s.x, z: s.z, r: 5, n: s.n })
-    for (const p of this.w.data.pois) if (kinds.includes(p.k) && p.n.length > 2 && !/Lojman|^(Uzm|Op|Prof|Doç|Dr|Dt)\b/.test(p.n)) out.push({ x: p.x, z: p.z, r: big.includes(p.k) ? 55 : 16, n: p.n })
+    // a shop is its door; its point in the map data lies somewhere inside the building, or belongs to a shop nobody can enter
+    const entered = new Set(Object.values(KIND).flat().concat('convenience', 'fast_food'))
+    entered.delete('garage')
+    for (const s of this.w.shops) if (s.id < OWN && KIND[s.kind]?.some((k) => kinds.includes(k))) out.push(s.poly || s.fuel ? { ...this.approach(s.x, s.z), r: s.fuel ? 9 : 14, n: s.n } : { x: s.x, z: s.z, r: 5, n: s.n })
+    for (const p of this.w.data.pois) if (kinds.includes(p.k) && !entered.has(p.k) && p.n.length > 2 && !/Lojman|^(Uzm|Op|Prof|Doç|Dr|Dt)\b/.test(p.n)) out.push({ x: p.x, z: p.z, r: big.includes(p.k) ? 26 : 12, n: p.n })
     out.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
     const seen = new Set<string>()
-    return out.filter((s) => !seen.has(s.n) && seen.add(s.n)).slice(0, 5)
+    return out.filter((s) => !seen.has(s.n) && seen.add(s.n)).slice(0, 5).map((s) => (s.r === 5 ? s : { ...s, ...this.approach(s.x, s.z) }))
+  }
+  private arrivals = new Map<string, { x: number; z: number }>()
+  /** the pavement in front of a building, on the side of the street: where somebody going there arrives */
+  private approach(x: number, z: number): { x: number; z: number } {
+    const key = `${Math.round(x)},${Math.round(z)}`
+    const was = this.arrivals.get(key)
+    if (was) return was
+    const B = this.w.bIndex
+    let i = B.findAt(x, z)
+    if (i < 0) i = B.nearestBuilding(x, z, 20)
+    let out = { x, z }
+    if (i >= 0) {
+      const p = B.buildings[i].p
+      let best = 1e9,
+        area = 0
+      for (let a = 0, b = p.length - 2; a < p.length; b = a, a += 2) area += p[b] * p[a + 1] - p[a] * p[b + 1]
+      const s = area > 0 ? 1 : -1
+      for (let a = 0, b = p.length - 2; a < p.length; b = a, a += 2) {
+        const ex = p[a] - p[b],
+          ez = p[a + 1] - p[b + 1]
+        const len = Math.hypot(ex, ez)
+        if (len < 3) continue
+        const px = p[b] + ex / 2 + ((s * ez) / len) * 1.8,
+          pz = p[b + 1] + ez / 2 - ((s * ex) / len) * 1.8
+        if (B.insideAny(px, pz, 0.4)) continue
+        const d = this.w.roadIndex.clearance(px, pz, 90) - len * 0.05
+        if (d < best) {
+          best = d
+          out = { x: px, z: pz }
+        }
+      }
+    }
+    this.arrivals.set(key, out)
+    return out
+  }
+  /** a place of work saved by an older version may still point into the middle of its building */
+  mend(site: Site, kinds: string[]): Site {
+    const near = this.sites(kinds, site.x, site.z).find((s) => s.n === site.n)
+    return near && Math.hypot(near.x - site.x, near.z - site.z) < 90 ? near : site
   }
 
   // ---------- signs on doors ----------

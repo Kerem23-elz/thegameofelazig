@@ -3,7 +3,7 @@ import type { Heightfield, WorldData } from './data'
 import type { BuildingIndex, RoadIndex } from './roadnet'
 import { drawQR } from './qr'
 import { shared } from './shared'
-import { makeCanvas } from './util'
+import { forPhone, makeCanvas } from './util'
 
 /** roadside hoardings along the main roads: steel legs, a lit panel on both faces. About every third face carries the WhatsApp QR code. */
 const PW = 6,
@@ -278,7 +278,7 @@ function atlas(): THREE.CanvasTexture {
     draw(x)
     x.restore()
   })
-  const t = new THREE.CanvasTexture(c)
+  const t = new THREE.CanvasTexture(forPhone(c))
   t.colorSpace = THREE.SRGBColorSpace
   t.anisotropy = 16
   return t

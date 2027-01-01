@@ -64,7 +64,6 @@ export interface ShopsResult {
 type Group = THREE.Group
 
 const KIND: Record<string, ShopKind> = { pharmacy: 'pharmacy', supermarket: 'market', convenience: 'market', bakery: 'bakery', cafe: 'cafe', restaurant: 'restaurant', fast_food: 'restaurant', bank: 'bank', clothes: 'clothes', fuel: 'fuel' }
-const PHARMACY_CAP = 89
 
 const awnCache = new Map<string, THREE.MeshStandardMaterial>()
 function awning(hex: string): THREE.MeshStandardMaterial {
@@ -137,7 +136,7 @@ export function buildShops(data: WorldData, hf: Heightfield, roadIndex: RoadInde
 
   // choose the POIs: all brands/shops, capped pharmacies nearest to the centre
   const cand = data.pois.filter((p) => !p.m && p.n && p.n.length > 1 && (KIND[p.k] || brandFor(p.n, p.k).fuel))
-  const pharm = cand.filter((p) => p.k === 'pharmacy').sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z)).slice(0, PHARMACY_CAP)
+  const pharm = cand.filter((p) => p.k === 'pharmacy').sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))
   const list = [...cand.filter((p) => p.k !== 'pharmacy'), ...pharm]
 
   const addNpc = (shopId: number, kind: ShopKind, x: number, z: number, yaw: number, rnd: () => number): NpcDef => {
