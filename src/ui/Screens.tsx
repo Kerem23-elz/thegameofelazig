@@ -174,7 +174,7 @@ function Help() {
       <h3>Klavye</h3>
       <ul>
         <li><kbd>W A S D</kbd> / oklar — sür</li>
-        <li><kbd>Boşluk</kbd> el freni · <kbd>H</kbd> korna · <kbd>B</kbd> arkaya bak</li>
+        <li><kbd>Boşluk</kbd> el freni, yürürken zıpla · <kbd>H</kbd> korna · <kbd>B</kbd> arkaya bak</li>
         <li><kbd>V</kbd> kamera · fare sürükle: etrafa bak</li>
         <li><kbd>M</kbd> harita · <kbd>K</kbd> telefon · <kbd>N</kbd> radyo</li>
         <li><kbd>F</kbd> istasyonda yakıt/onarım · <kbd>R</kbd> aracı düzelt</li>

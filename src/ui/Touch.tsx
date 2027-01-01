@@ -218,6 +218,7 @@ export function TouchControls({ game, foot, onMap, onPhone }: { game: Game; foot
       {foot && (
         <div className="side-btns">
           <Hold label="KOŞ" cls="small" onDown={() => (game.touch.thr = 1)} onUp={() => (game.touch.thr = 0)} />
+          <Hold label="ZIPLA" cls="small" onDown={() => game.jump()} onUp={() => undefined} />
         </div>
       )}
       <div className="side-btns" style={foot ? { display: 'none' } : undefined}>
