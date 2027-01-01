@@ -2515,7 +2515,7 @@ export class Game {
     const j = JOBS.find((q) => q.id === id.slice(6))
     // indoors the hero stands in a room far outside the city: the address is the door they came in by
     const at = this.inShop ? (this.inShop.poly ? this.shopBack : this.inShop) : s
-    if (j) c.apply(j, { x: at.x, z: at.z, r: 5, n: s.n })
+    if (j) c.apply(j, this.trade!.mend({ x: at.x, z: at.z, r: 5, n: s.n }, j.at))
   }
   private openShop(s: Shop) {
     const own = this.trade?.bizOf(s, this.career.s)

@@ -150,7 +150,7 @@ export class WorkWorld {
     // a shop is its door; its point in the map data lies somewhere inside the building, or belongs to a shop nobody can enter
     const entered = new Set(Object.values(KIND).flat().concat('convenience', 'fast_food'))
     entered.delete('garage')
-    for (const s of this.w.shops) if (s.id < OWN && KIND[s.kind]?.some((k) => kinds.includes(k))) out.push(s.poly ? { ...this.approach(s.x, s.z), r: 14, n: s.n } : { x: s.x, z: s.z, r: 5, n: s.n })
+    for (const s of this.w.shops) if (s.id < OWN && KIND[s.kind]?.some((k) => kinds.includes(k))) out.push(s.poly || s.fuel ? { ...this.approach(s.x, s.z), r: s.fuel ? 9 : 14, n: s.n } : { x: s.x, z: s.z, r: 5, n: s.n })
     for (const p of this.w.data.pois) if (kinds.includes(p.k) && !entered.has(p.k) && p.n.length > 2 && !/Lojman|^(Uzm|Op|Prof|Doç|Dr|Dt)\b/.test(p.n)) out.push({ x: p.x, z: p.z, r: big.includes(p.k) ? 26 : 12, n: p.n })
     out.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
     const seen = new Set<string>()
