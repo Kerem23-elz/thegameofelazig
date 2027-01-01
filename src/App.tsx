@@ -3,6 +3,7 @@ import { Game, type Hud } from './game/engine'
 import { HudView } from './ui/Hud'
 import { FullMap, Menu, Pause, Splash } from './ui/Screens'
 import { Phone } from './ui/Phone'
+import { TaskView, Work } from './ui/Work'
 import { TouchControls, isTouchDevice } from './ui/Touch'
 
 const canDraw = () => {
@@ -65,13 +66,14 @@ function Play() {
     const k = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || game?.hud.chat || game?.hud.bell) return
       if (e.code === 'KeyM' && game?.hud.mode === 'play' && !map) setMap(true)
+      if (e.code === 'KeyU' && !(e.target instanceof HTMLInputElement) && game?.hud.mode === 'play' && !map && !phone && !game.hud.shop) game.openWork()
       if (e.code === 'KeyK' && game?.hud.mode === 'play' && !phone) setPhone(true)
     }
     window.addEventListener('keydown', k)
     return () => window.removeEventListener('keydown', k)
   }, [game, map, phone])
 
-  const overlay = map || phone
+  const overlay = map || phone || !!hud?.work || !!hud?.task
   useEffect(() => {
     if (!game) return
     if (overlay) game.setPaused(true)
@@ -89,6 +91,8 @@ function Play() {
           {hud.mode === 'play' && touch && !hud.chat && !hud.bell && <TouchControls game={game} foot={hud.foot} onMap={() => setMap(true)} onPhone={() => setPhone(true)} />}
           {hud.mode === 'pause' && !overlay && <Pause game={game} hud={hud} />}
           {phone && <Phone game={game} hud={hud} onClose={() => setPhone(false)} />}
+          {hud.work && !hud.task && <Work key={hud.work} game={game} hud={hud} />}
+          {hud.task && game.career.session && <TaskView game={game} s={game.career.session} />}
           {map && <FullMap game={game} onClose={() => setMap(false)} />}
         </>
       )}

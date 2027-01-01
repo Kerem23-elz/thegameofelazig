@@ -10,7 +10,7 @@
 - Harita: OpenStreetMap yol ve bina verisi; Elazığ merkez, Harput, 10 ilçe merkezi, 770 köy ve mezra, 25.000'den fazla bina, Hazar Gölü. İlçeler ve köyler arası mesafeler kısaltılmıştır.
 - Yapıtlar: elle modellenmiş 110 yapıt (Harput Kalesi, Harput Ulu Camii, Elazığ Atatürk Stadyumu, Elazığ Garı ve başkaları)
 - Araçlar: 16 sürülebilir araç, 18 modifiye parçası, gözle görülür hasar
-- Oynanış: taksi, kurye ve VIP görevleri, 8 bölümlük hikâye, 9 uzun vadeli hedef, girilebilen dükkânlar, Elazığspor maç günleri, gece-gündüz ve hava durumu
+- Oynanış: taksi, kurye ve VIP görevleri, 8 bölümlük hikâye, 16 uzun vadeli hedef, girilebilen dükkânlar, 14 meslek, okul ve diploma, tezgâh açma, 8 tür işletme yönetimi, ev alıp kiraya verme, banka kredisi, Elazığspor maç günleri, gece-gündüz ve hava durumu
 - Teknik: three.js, React ve TypeScript
 - Yapımcı: Kerem Demir
 

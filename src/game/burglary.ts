@@ -151,6 +151,18 @@ export class HouseDoors {
   at(x: number, z: number, r: number): HouseDoor | null {
     return this.near.find((d) => Math.hypot(d.x + d.nx * 0.9 - x, d.z + d.nz * 0.9 - z) < r) ?? null
   }
+  /** entrances drawn by lot among the blocks that pass the test: flats and shops on offer */
+  lot(n: number, rnd: () => number, ok: (b: { x: number; z: number }) => boolean): (HouseDoor & { floors: number })[] {
+    const out: (HouseDoor & { floors: number })[] = []
+    for (let i = 0; i < n * 60 && out.length < n; i++) {
+      const b = this.blocks[Math.floor(rnd() * this.blocks.length)]
+      if (!b || !ok(b)) continue
+      let d = this.cache.get(b)
+      if (d === undefined) this.cache.set(b, (d = this.find(b)))
+      if (d && !out.some((o) => o.x === d.x && o.z === d.z)) out.push(Object.assign({ floors: b.floors }, d))
+    }
+    return out
+  }
   /** a door some way off, for the burglar who comes running out */
   random(x: number, z: number, lo: number, hi: number): HouseDoor | null {
     const c = this.near.filter((d) => Math.hypot(d.x - x, d.z - z) > lo && Math.hypot(d.x - x, d.z - z) < hi)

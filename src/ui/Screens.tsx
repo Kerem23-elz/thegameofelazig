@@ -179,6 +179,7 @@ function Help() {
         <li><kbd>M</kbd> harita · <kbd>K</kbd> telefon · <kbd>N</kbd> radyo</li>
         <li><kbd>F</kbd> istasyonda yakıt/onarım · <kbd>R</kbd> aracı düzelt</li>
         <li><kbd>T</kbd> zamanı ilerlet · <kbd>Y</kbd> yağmur · <kbd>P</kbd> duraklat</li>
+        <li><kbd>U</kbd> meslek, okul, tezgâh, dükkân ve ev</li>
         <li><kbd>J</kbd> çok oyunculuda hazır sözler</li>
       </ul>
       <h3>Dokunmatik (yatay)</h3>
