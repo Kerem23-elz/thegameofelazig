@@ -26,7 +26,7 @@ import { CarDoor } from './cardoor'
 import { gesture, hump, LASTS, newRig, type Gesture } from './rig'
 import { addPassenger, DEFAULT_LOOK, populateCar, type Look } from './humans'
 import { EXTRA_LANDMARKS } from './signature'
-import { JOBS, PROGRAMS } from './careerdata'
+import { JOBS } from './careerdata'
 import { CATALOG, GREET, type Item } from './shopdata'
 import type { Shop } from './shops'
 import { HOME, grandparentsAtHome } from './home'
@@ -390,7 +390,12 @@ export class Game {
     if (rent) return { text: `[E] Kiralık dükkân · ${rent.m2} m² · ayda ₺${rent.rent.toLocaleString('tr-TR')}`, go: () => this.openWork('isletme') }
     const quiet = () => !this.nearShop() && !this.nearCar() && !this.stealTarget() && !this.nearBusStop() && !this.peds.nearestTalker(this.peds.hero.x, this.peds.hero.z, 2.7)
     const j = s.job
-    if (j && this.distTo(j.site.x, j.site.z) < j.site.r && !c.noShift() && (j.site.r < 20 || quiet())) return { text: `[E] Vardiyaya başla · ${c.jobDef()!.ranks[j.rank]}`, go: () => c.shift() }
+    if (j && this.distTo(j.site.x, j.site.z) < j.site.r && (j.site.r < 20 || (!this.nearCar() && !this.nearBusStop()))) {
+      const why = c.noShift()
+      if (!why) return { text: `[E] Vardiyaya başla · ${c.jobDef()!.ranks[j.rank]}`, go: () => c.shift() }
+      // places without a till to ask at say here why nothing happens
+      if (!this.nearShop()) return /Mesai/.test(why) ? { text: '[E] Sabah mesaisini bekle', go: () => this.awaitMorning() } : { text: why, go: () => this.notify(why, 'bad') }
+    }
     const p = c.program()
     if (p && !c.noLesson()) {
       if (performance.now() - this.siteT > 1500) {
@@ -2494,20 +2499,21 @@ export class Game {
       if (!why) return [row('shift', 'Vardiyaya başla', `${c.jobDef()!.ranks[c.s.job!.rank]} · burada çalışıyorsun`)]
       return /Mesai/.test(why) ? [row('wait', 'Sabah mesaisini bekle', why)] : [row('no', 'Şu an çalışamazsın', why)]
     }
-    const ids = s.look === 'tech' || s.look === 'book' || s.look === 'sport' || s.look === 'beauty' ? ['satis'] : { market: ['kasiyer'], pharmacy: ['kalfa'], bakery: ['firinci'], cafe: ['garson'], restaurant: ['garson', 'asci'], bank: ['gise'], clothes: ['satis'], fan: ['satis'], fuel: ['pompaci'] }[s.kind as string] ?? []
+    const ids = s.look === 'tech' || s.look === 'book' || s.look === 'sport' || s.look === 'beauty' ? ['satis'] : { market: ['kasiyer'], pharmacy: ['kalfa'], bakery: ['firinci'], cafe: ['garson'], restaurant: ['garson', 'asci'], bank: ['gise'], clothes: ['satis'], fan: ['satis'], fuel: ['pompaci'], garage: ['usta'] }[s.kind as string] ?? []
     return ids.map((id) => {
       const j = JOBS.find((q) => q.id === id)!
-      const ok = c.has(j.need)
-      return row(ok ? 'apply:' + id : 'no', ok ? `İş başvurusu yap · ${j.n}` : `${j.n} arıyorlar`, ok ? `Ayda net ₺${j.pay[0].toLocaleString('tr-TR')} · kısa bir görüşme` : `Önce gerekli: ${PROGRAMS.find((q) => q.id === j.need)?.n}`)
+      return row('apply:' + id, `İş başvurusu yap · ${j.n}`, `Ayda net ₺${j.pay[c.startRank(j)].toLocaleString('tr-TR')} · kısa bir görüşme`)
     })
+  }
+  private awaitMorning() {
+    this.career.skip((30.1 - this.sky.hour) % 24)
+    this.notify('Sabah oldu · mesai başlıyor', 'good')
   }
   private workItem(s: Shop, id: string) {
     const c = this.career
     if (id === 'no') return
     if (id === 'wait') {
-      const h = this.sky.hour
-      c.skip((30.1 - h) % 24)
-      this.notify('Sabah oldu · mesai başlıyor', 'good')
+      this.awaitMorning()
       return this.shopView(s, 'Günaydın, hazırsan başlayalım.')
     }
     this.closeShop()
@@ -3772,7 +3778,7 @@ export class Game {
         this.hud.overlay = ''
         if (o === 'dead') this.toHospital()
         this.combat.revive()
-        this.respawnPlayer(o === 'dead' ? 500 : o === 'wasted' ? 400 : Math.min(this.money, 350 + Math.floor(this.heat) * 150), o === 'dead' ? 'Hastaneden çıktın · −₺500' : o === 'wasted' ? 'Aracın patladı · −₺400 · yeni araç' : 'Yakalandın · ceza ödendi')
+        this.respawnPlayer(o === 'dead' ? 500 : o === 'wasted' ? 200 : Math.min(this.money, 350 + Math.floor(this.heat) * 150), o === 'dead' ? 'Hastaneden çıktın · −₺500' : o === 'wasted' ? 'Aracın patladı · −₺200 · yeni araç' : 'Yakalandın · ceza ödendi')
       }
     }
     // keep a last known good road position for respawns
