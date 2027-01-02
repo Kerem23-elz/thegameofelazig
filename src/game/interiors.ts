@@ -262,6 +262,44 @@ export function room(kind: ShopKind, o?: RoomLook): ShopInterior {
     // wall shelf of cups / bottles
     for (let i = 0; i < 9; i++) c.cyl(0.05, 0.05, 0.2, -2 + i * 0.5, 1.7, -hd + 0.25, plain(['#e8e0d0', '#7a5232', '#2f6b4f'][i % 3], 0.7), 8)
     c.box(4.6, 0.04, 0.3, 0, 1.65, -hd + 0.25, wood, wood)
+  } else if (o?.look === 'hotel') {
+    // lobby: keys behind the desk, two sitting corners, lift doors, a luggage trolley, palms
+    const brass = plain('#c9a45a', 0.28, 0.85),
+      sofa = plain('#5d2430', 0.9),
+      rug = plain('#7c3a34', 1)
+    c.box(3.0, 1.3, 0.08, 0, 1.35, -hd + 0.08, wood, wood)
+    for (let i = 0; i < 24; i++) {
+      c.box(0.27, 0.22, 0.05, -1.32 + (i % 8) * 0.377, 1.45 + Math.floor(i / 8) * 0.38, -hd + 0.14, dark, dark)
+      if (i % 3) c.cyl(0.02, 0.02, 0.11, -1.32 + (i % 8) * 0.377, 1.5 + Math.floor(i / 8) * 0.38, -hd + 0.19, brass, 8)
+    }
+    for (const [i, t] of ['ELAZIĞ', 'LONDRA', 'TOKYO'].entries()) {
+      c.cyl(0.16, 0.16, 0.04, -0.9 + i * 0.9, 2.84, -hd + 0.1, brass, 20, false, Math.PI / 2)
+      c.add(new THREE.PlaneGeometry(0.42, 0.1), label(t, p.accent), c.place(-0.9 + i * 0.9, 2.6, -hd + 0.14))
+    }
+    c.cyl(0.07, 0.09, 0.05, -1.2, 1.06, cz + 0.1, brass, 16)
+    for (const s of [-1, 1]) {
+      c.box(2.3, 0.012, 2.6, s * 3.2, 0, 0.6, rug, rug)
+      for (const q of [-1, 1]) {
+        c.box(1.7, 0.42, 0.72, s * 3.2, 0, 0.6 + q * 1.15, sofa, sofa)
+        c.box(1.7, 0.48, 0.18, s * 3.2, 0.42, 0.6 + q * 1.42, sofa, sofa)
+        for (const e of [-1, 1]) c.box(0.16, 0.58, 0.72, s * 3.2 + e * 0.86, 0, 0.6 + q * 1.15, sofa, sofa)
+      }
+      c.cyl(0.42, 0.42, 0.04, s * 3.2, 0.4, 0.6, plain('#efe9dd', 0.25), 24)
+      c.cyl(0.04, 0.16, 0.4, s * 3.2, 0, 0.6, brass, 12)
+      cup(c, s * 3.2 + 0.1, 0.44, 0.7, true)
+      c.cyl(0.24, 0.18, 0.42, s * (hw - 0.4), 0, hd - 0.5, white, 16)
+      for (let i = 0; i < 9; i++) c.add(new THREE.ConeGeometry(0.06, 1.15, 4).translate(0, 0.55, 0), plain(i % 2 ? '#3f7a3a' : '#2f5f30', 0.8), c.place(s * (hw - 0.4), 0.4, hd - 0.5, i * 0.7, 0.42 + (i % 3) * 0.16))
+    }
+    // lift
+    c.box(1.5, 2.35, 0.06, hw - 1.0, 0, -hd + 0.05, brass, brass)
+    for (const s of [-1, 1]) c.box(0.6, 2.15, 0.05, hw - 1.0 + s * 0.305, 0, -hd + 0.1, steel, steel)
+    c.add(new THREE.PlaneGeometry(0.4, 0.16), label('ZEMİN', '#1a0c08', '#ffb347'), c.place(hw - 1.0, 2.5, -hd + 0.06))
+    // trolley
+    for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) c.cyl(0.02, 0.02, 1.5, -hw + 0.9 + a * 0.42, 0.16, -hd + 0.9 + b * 0.24, brass, 8)
+    c.box(0.95, 0.05, 0.56, -hw + 0.9, 0.14, -hd + 0.9, rug, rug)
+    for (const a of [-1, 1]) c.add(new THREE.TorusGeometry(0.24, 0.018, 8, 20, Math.PI), brass, c.place(-hw + 0.9 + a * 0.42, 1.66, -hd + 0.9, Math.PI / 2))
+    c.box(0.5, 0.36, 0.26, -hw + 0.8, 0.2, -hd + 0.9, plain('#2c4a6e', 0.6), plain('#2c4a6e', 0.6))
+    c.box(0.42, 0.28, 0.24, -hw + 0.86, 0.56, -hd + 0.9, plain('#7a4a26', 0.6), plain('#7a4a26', 0.6))
   } else if (kind === 'bank') {
     // glass partition + queue posts + desks
     c.box(6.0, 1.1, 0.04, 0, 0.9, cz + 0.45, glass, glass)
@@ -304,6 +342,9 @@ export function room(kind: ShopKind, o?: RoomLook): ShopInterior {
       const tx = -3 + (i % 3) * 3, tz = 0.3 + Math.floor(i / 3) * 1.7
       visitor(tx + side * 0.66, tz, side > 0 ? -Math.PI / 2 : Math.PI / 2, { sit: true, eats: kind === 'cafe' ? 'simit' : i === 2 ? 'durum' : 'kofte' })
     }
+  } else if (o?.look === 'hotel') {
+    visitor(-3.2, 1.72, Math.PI, { sit: true })
+    visitor(3.2, -0.52, 0, { sit: true })
   } else if (kind === 'bank') {
     visitor(-3.4, 2.15, Math.PI)
     visitor(2.6, 2.15, Math.PI)
@@ -312,10 +353,10 @@ export function room(kind: ShopKind, o?: RoomLook): ShopInterior {
     visitor(2.4, 1.6, Math.PI, { way: [2.4, 1.6, 1.3, 1.6, 3.1, 1.6] })
   } else visitor(1.9, 1.45, Math.PI)
   c.build(g, false)
-  const light = new Lamp('#fff2d6', 5, 14, 1.6)
+  const light = new Lamp('#fff2d6', o?.look === 'hotel' ? 10 : 5, 14, 1.6)
   light.position.set(0, h - 0.5, 0)
   g.add(light)
-  g.add(new Glow('#fff6ea', '#8a7a68', 0.5))
+  g.add(new Glow('#fff6ea', '#8a7a68', o?.look === 'hotel' ? 0.95 : 0.5))
   g.position.set(SHOP_IN.x, 0, SHOP_IN.z)
   g.visible = false
   return { group: g, inX: SHOP_IN.x, inZ: SHOP_IN.z + hd - 1.1, counterX: SHOP_IN.x, counterZ: SHOP_IN.z + cz + 0.9, doorX: SHOP_IN.x, doorZ: SHOP_IN.z + hd - 0.6, staff, visitors }

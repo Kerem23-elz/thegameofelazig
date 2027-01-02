@@ -35,7 +35,7 @@ export interface SagaHost {
   say(p: Ped, t: string, secs: number): void
   notify(t: string, k?: 'good' | 'bad' | 'mission'): void
   chime(up?: boolean): void
-  drum(step: number, vol: number): void
+  drum(step: number, vol: number, air: 'cayda-cira' | 'dik-halay'): void
   applause(): void
   pay(n: number): void
   ear(): { x: number; z: number }
@@ -77,6 +77,9 @@ export class Sagas {
   private tick = 0
   private began = false
   private wedding: Wedding | null = null
+  get feasting() {
+    return !!this.wedding
+  }
   private told = false
   /** the dance: bars gone by, hits, and whether this bar was played */
   private play: { bar: number; hits: number; hit: boolean; last: string; lastT: number } | null = null
@@ -380,7 +383,7 @@ export class Sagas {
     const p = this.active === 'cira' || this.wedding ? this.place() : undefined
     if (!p) return
     const want = (this.active === 'cira' && this.near(p, 220)) || (!!this.wedding && this.near(p, 90))
-    if (want && !this.wedding) this.wedding = new Wedding(this.h.scene, this.h.peds, this.h.hf, p.x, p.z, (n, v) => this.h.drum(n, v))
+    if (want && !this.wedding) this.wedding = new Wedding(this.h.scene, this.h.peds, this.h.hf, p.x, p.z, (n, v, id) => this.h.drum(n, v, id))
     if (!want && this.wedding) {
       this.endDance()
       this.wedding.dispose()
@@ -391,6 +394,7 @@ export class Sagas {
     const e = this.h.ear()
     const k = this.play
     w.update(Math.min(dt, 0.1), Math.hypot(e.x - p.x, e.z - p.z), k ? this.h.peds.hero : null)
+    w.halay = this.active !== 'cira' && !k
     w.light(this.h.night())
     if (!k) return
     // a press belongs to the bar in whose middle it falls

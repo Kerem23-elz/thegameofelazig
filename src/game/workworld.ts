@@ -45,6 +45,11 @@ const COL: Record<string, [string, string, string]> = {
   giyim: ['#23304a', '#ffffff', '#c8a04a'],
   eczane: ['#b3141c', '#ffffff', '#2f7a3f'],
   kurs: ['#1f4f8c', '#ffffff', '#ffb52e'],
+  petrol: ['#123b6d', '#ffffff', '#f2b21c'],
+  dugun: ['#6d1429', '#f6dfa8', '#d9b25a'],
+  super: ['#b5261e', '#ffffff', '#f2c53a'],
+  otel: ['#2b1b0f', '#e8c27a', '#c9a45a'],
+  avm: ['#3b2a6b', '#ffffff', '#ff8a4d'],
 }
 
 export class WorkWorld {
@@ -142,8 +147,22 @@ export class WorkWorld {
       const k = 0.34
       this.homes.push({ x: h.x, z: h.z, y: this.w.hf.at(h.x, h.z), nx: 0, nz: 0, r: Math.hypot(h.w, h.l) / 2 + 1.6, village: true, where: `${v.n} Köyü · ${v.d}`, f: 0.1, k, n: `${v.n} köy evi`, rooms: '3+1', m2, price: homePrice(m2, k), rent: homeRent(m2, k) })
     }
+    this.big = []
+    for (const d of BIZ) {
+      if (!d.big) continue
+      const P = this.w.data.pois.filter((p) => (d.id === 'dugun' ? /düğün/i.test(p.n) : d.big!.includes(p.k)) && !/Fiyat/.test(p.n) && Math.hypot(p.x, p.z) < 9000)
+      // other ones come up for sale every day, the few hotels and malls always do
+      for (let i = 0; i < 4 && P.length; i++) {
+        const p = P.splice(P.length > 6 ? Math.floor(Math.random() * P.length) : 0, 1)[0]
+        const q = this.approach(p.x, p.z)
+        const k = this.level(q.x, q.z)
+        this.big.push({ x: q.x, z: q.z, y: this.w.hf.at(q.x, q.z), nx: 0, nz: 0, r: 5, where: this.where(q.x, q.z), f: Math.max(0.45, this.busy(q.x, q.z)), k, m2: d.m2, rent: Math.round((d.m2 * 9 * k) / 100) * 100, def: d.id, was: p.n })
+      }
+    }
     this.signs()
   }
+  /** hotels, malls and the like that change hands */
+  big: ShopAd[] = []
   /** real places one can work or study at, nearest first; 'n:…' asks for one place by its name */
   sites(kinds: string[], x: number, z: number): Site[] {
     const out: Site[] = []
@@ -238,6 +257,23 @@ export class WorkWorld {
     const c = new Collector()
     const [bg, fg, ac] = COL[b.def] ?? COL.bakkal
     const sign = signMat(b.name.toLocaleUpperCase('tr-TR'), bg, fg, 1400, 190)
+    if (BIZ.find((q) => q.id === b.def)?.big) {
+      // the building stays as it is: a pylon with the new name stands at its entrance
+      const steel = plain('#33373c', 0.4, 0.7),
+        face = plain(bg, 0.45)
+      const r = this.w.roadIndex.nearest(b.spot.x, b.spot.z, 90)
+      const a = r ? Math.atan2(r.x - b.spot.x, r.z - b.spot.z) : 0
+      for (const s of [-1, 1]) c.cyl(0.07, 0.09, 4.2, s * 1.1, 0, 0, steel, 12)
+      c.box(3.3, 0.9, 0.24, 0, 3.0, 0, face, face)
+      c.box(3.3, 0.06, 0.3, 0, 2.94, 0, plain(ac, 0.4), plain(ac, 0.4))
+      for (const s of [0, 1]) c.add(new THREE.PlaneGeometry(3.2, 0.5), sign, c.place(0, 3.5, s ? -0.13 : 0.13, s * Math.PI))
+      c.box(2.8, 0.24, 0.5, 0, 0, 0, plain('#8f8b84', 0.9), plain('#8f8b84', 0.9))
+      c.build(g)
+      g.position.set(b.spot.x + Math.cos(a) * 3.4, b.spot.y, b.spot.z - Math.sin(a) * 3.4)
+      g.rotation.y = a
+      this.group.add(g)
+      return g
+    }
     const body = plain(bg, 0.5)
     c.box(6.6, 0.95, 0.24, 0, 3.42, 0.14, body, body)
     c.add(new THREE.PlaneGeometry(6.4, 0.82), sign, c.place(0, 3.9, 0.27))
@@ -274,7 +310,7 @@ export class WorkWorld {
     const d = BIZ.find((q) => q.id === b.def)!
     const [bg, fg] = COL[b.def] ?? COL.bakkal
     const npc: NpcDef = { x: b.spot.x, z: b.spot.z, yaw: 0, name: b.staff[0]?.n ?? 'Kasa', role: 'Dükkânın', shopId: OWN + i, shirt: bg, coat: false, female: false, scarf: false, skin: 1, hair: 1 }
-    return { id: OWN + i, n: b.name, kind: d.kind, x: b.spot.x + b.spot.nx * 1.2, z: b.spot.z + b.spot.nz * 1.2, npc, fuel: false, bg, fg }
+    return { id: OWN + i, n: b.name, kind: d.kind, x: b.spot.x + b.spot.nx * 1.2, z: b.spot.z + b.spot.nz * 1.2, npc, fuel: false, bg, fg, look: b.def === 'otel' ? 'hotel' : undefined }
   }
   bizOf(s: Shop, st: CareerState): Biz | null {
     return s.id >= OWN ? (st.biz[s.id - OWN] ?? null) : null
@@ -398,10 +434,13 @@ export class WorkWorld {
     for (const b of s.biz) if (!this.fronts.has(b.key)) this.fronts.set(b.key, this.front(b))
     const L = this.w.shops
     for (let i = L.length - 1; i >= 0; i--) if (L[i].id >= OWN) L.splice(i, 1)
-    s.biz.forEach((b, i) => L.push(this.shop(b, i)))
+    s.biz.forEach((b, i) => {
+      // a mall has its own door already
+      if (b.def !== 'avm') L.push(this.shop(b, i))
+    })
     // what has been taken is no longer on offer
     const gone = (p: Spot) => [...s.homes, ...s.biz.map((b) => b.spot)].some((o) => Math.hypot(o.x - p.x, o.z - p.z) < 1)
-    for (const l of [this.homes, this.shops] as Spot[][])
+    for (const l of [this.homes, this.shops, this.big] as Spot[][])
       for (let i = l.length - 1; i >= 0; i--)
         if (gone(l[i])) {
           const k = `${l[i].x},${l[i].z}`

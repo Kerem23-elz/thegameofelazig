@@ -232,7 +232,7 @@ export function Menu({ game, hud }: { game: Game; hud: Hud }) {
   const c = CARS[sel]
   const sp = SPECS[c.id]
   return (
-    <div className={'screen menu' + (wait ? ' waiting' : '')}>
+    <div className={'screen menu' + (wait ? ' waiting' : '') + (view === 'char' ? ' dress' : '')}>
       <div className="menu-photo" style={{ backgroundImage: `url(${import.meta.env.BASE_URL.replace(/play\/$/, '')}shots/menu.jpg?v=3)` }} />
       <div className="menu-title">
         <small>Açık dünya · gerçek harita · 38.67°K 39.22°D</small>
@@ -305,7 +305,7 @@ export function Menu({ game, hud }: { game: Game; hud: Hud }) {
           {view === 'settings' && <SettingsPanel game={game} />}
           {view === 'multi' && wait && <p>Şehir kuruluyor, oda birazdan açılacak…</p>}
           {view === 'multi' && !wait && <MultiPanel game={game} onPlay={() => setView('cars')} />}
-          {view === 'char' && <CharacterPanel game={game} />}
+          {view === 'char' && <CharacterPanel game={game} ready={!wait} />}
           {view === 'help' && <Help />}
           {view === 'about' && (
             <div className="help">
@@ -412,7 +412,10 @@ export function FullMap({ game, onClose }: { game: Game; onClose: () => void }) 
     game.mapSelected = null
     game.mapFilters = new Set()
     const k = (e: KeyboardEvent) => {
-      if (e.code === 'KeyM' || e.code === 'Escape') onClose()
+      if (e.code === 'Escape') return onClose()
+      // while a place is being typed the letters belong to the box
+      if (e.target instanceof HTMLInputElement) return
+      if (e.code === 'KeyM') onClose()
       if (e.code === 'Equal' || e.code === 'NumpadAdd') zoom(1.3)
       if (e.code === 'Minus' || e.code === 'NumpadSubtract') zoom(1 / 1.3)
     }

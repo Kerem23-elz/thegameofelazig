@@ -1,4 +1,5 @@
 import { REAL, type SoundId } from './chant'
+import { AIRS, hzOf, recording, score, type Air } from './turku'
 import ChantWorker from './chant.worker?worker'
 
 // Fully procedural audio: engine, tyres, wind, rain, sirens and an in-car radio playing a Hicaz-makam station.
@@ -21,11 +22,15 @@ export interface AudioState {
   scrape: number
 }
 
-export const STATIONS = ['Radyo Kapalı', 'Elazığ FM · Hicaz Saz', 'Fırat Wave · 98.7']
+export const STATIONS = ['Radyo Kapalı', 'FM 23']
 
 export class GameAudio {
   ctx!: AudioContext
   private master!: GainNode
+  private dry!: GainNode
+  private out!: AudioNode
+  private street!: GainNode
+  private streetF!: BiquadFilterNode
   private engOsc: OscillatorNode[] = []
   private engGain!: GainNode
   private intake!: GainNode
@@ -49,8 +54,10 @@ export class GameAudio {
   private timer = 0
   private hornOsc: OscillatorNode[] = []
   private hornGain!: GainNode
-  private melodyPos = 0
-  private chordIdx = 0
+  /** the air on FM 23, and how often it has been round */
+  private song = Math.floor(Math.random() * AIRS.length)
+  private scores = new Map<Air, ReturnType<typeof score>>()
+  private tape: HTMLAudioElement | null = null
   private muted = false
 
   /** opening the sound device takes up to half a second: done behind the loading screen, silent until the first click */
@@ -67,7 +74,15 @@ export class GameAudio {
     this.master = c.createGain()
     this.master.gain.value = 0.7
     const comp = c.createDynamicsCompressor()
-    this.master.connect(comp).connect(c.destination)
+    // all that is heard goes through `dry`; the street passes its own filter first, so that walls can dull it
+    this.out = comp
+    this.dry = c.createGain()
+    this.master.connect(this.dry).connect(comp).connect(c.destination)
+    this.street = c.createGain()
+    this.streetF = c.createBiquadFilter()
+    this.streetF.type = 'lowpass'
+    this.streetF.frequency.value = 20000
+    this.street.connect(this.streetF).connect(this.master)
 
     // noise
     this.noiseBuf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate)
@@ -131,9 +146,9 @@ export class GameAudio {
     enF.Q.value = 0.7
     this.intake = c.createGain()
     this.intake.gain.value = 0
-    en.connect(enF).connect(this.intake).connect(this.master)
+    en.connect(enF).connect(this.intake).connect(this.street)
     this.intakeF = enF
-    this.engFilter.connect(this.engGain).connect(this.master)
+    this.engFilter.connect(this.engGain).connect(this.street)
 
     // wind
     const wn = noise()
@@ -143,7 +158,7 @@ export class GameAudio {
     this.windF.Q.value = 0.5
     this.wind = c.createGain()
     this.wind.gain.value = 0
-    wn.connect(this.windF).connect(this.wind).connect(this.master)
+    wn.connect(this.windF).connect(this.wind).connect(this.street)
 
     // tyre squeal
     const sn = noise()
@@ -153,7 +168,7 @@ export class GameAudio {
     this.skidF.Q.value = 6
     this.skid = c.createGain()
     this.skid.gain.value = 0
-    sn.connect(this.skidF).connect(this.skid).connect(this.master)
+    sn.connect(this.skidF).connect(this.skid).connect(this.street)
 
     this.buildRain(noise)
 
@@ -163,7 +178,7 @@ export class GameAudio {
     this.sirenOsc.frequency.value = 800
     this.siren = c.createGain()
     this.siren.gain.value = 0
-    this.sirenOsc.connect(this.siren).connect(this.master)
+    this.sirenOsc.connect(this.siren).connect(this.street)
     this.sirenOsc.start()
 
     // horn
@@ -180,7 +195,7 @@ export class GameAudio {
       o.start()
       this.hornOsc.push(o)
     }
-    this.hornGain.connect(this.master)
+    this.hornGain.connect(this.street)
 
     // radio bus
     this.radioBus = c.createGain()
@@ -215,9 +230,10 @@ export class GameAudio {
   }
 
   setStation(n: number) {
+    n = n ? 1 : 0
+    const on = n && !this.station
     this.station = n
-    this.step = 0
-    this.nextT = this.ctx ? this.ctx.currentTime + 0.1 : 0
+    if (this.ready && (on || !n)) this.tune(!!on)
     if (this.ready) this.radioBus.gain.setTargetAtTime(n ? 1 : 0, this.ctx.currentTime, 0.2)
   }
 
@@ -357,7 +373,7 @@ export class GameAudio {
     out.type = 'lowpass'
     out.frequency.value = 16000
     out.Q.value = 0.3
-    bus.connect(out).connect(this.master)
+    bus.connect(out).connect(this.street)
     const band = (type: BiquadFilterType, f: number, q: number, to: AudioNode) => {
       const fl = c.createBiquadFilter()
       fl.type = type
@@ -390,10 +406,10 @@ export class GameAudio {
     const [hiss] = band('highpass', 4200, 0.4, bus)
     const [body] = band('bandpass', 1100, 0.35, bus)
     const [low] = band('lowpass', 260, 0.4, bus)
-    const [tyre, tyreF] = band('bandpass', 2600, 0.5, this.master)
+    const [tyre, tyreF] = band('bandpass', 2600, 0.5, this.street)
     // drops on stone and puddles; drumming on sheet metal and window panes
     const drops = loop(() => this.dropLoop(5.3, 900, 1400, 6200, 0.006, 0.5), bus)
-    const roof = loop(() => this.dropLoop(4.1, 1300, 170, 900, 0.011, 0.35), this.master)
+    const roof = loop(() => this.dropLoop(4.1, 1300, 170, 900, 0.011, 0.35), this.street)
     this.rain = { hiss, body, low, drops, roof, tyre, tyreF, out, bus }
   }
 
@@ -501,7 +517,7 @@ export class GameAudio {
     bus.gain.value = 0
     air.type = 'lowpass'
     air.frequency.value = 9000
-    bus.connect(air).connect(this.master)
+    bus.connect(air).connect(this.street)
     this.choir = { bus, air }
     for (const [id, x] of Object.entries(REAL))
       fetch(`${import.meta.env.BASE_URL}sound/${x.file}.mp3`)
@@ -671,7 +687,7 @@ export class GameAudio {
       lfo.connect(d).connect(chop.gain)
       this.rotorG = c.createGain()
       this.rotorG.gain.value = 0
-      s.connect(f).connect(chop).connect(this.rotorG).connect(this.master)
+      s.connect(f).connect(chop).connect(this.rotorG).connect(this.street)
       s.start()
       lfo.start()
     }
@@ -796,35 +812,280 @@ export class GameAudio {
     this.noiseHit(t, 0.05, 700, 0.15)
   }
 
+  private sheet(a: Air) {
+    let q = this.scores.get(a)
+    if (!q) this.scores.set(a, (q = score(a)))
+    return q
+  }
+  /** one eighth of an air: the tune over its drone, and the drum */
+  private beat(a: Air, s: number, t: number, loud = false) {
+    const S = this.sheet(a)
+    const D = a.bar[s % a.bar.length]
+    if (D === 'D') this.dum(t)
+    else if (D === 't') this.noiseHit(t, 0.055, 2700, loud ? 0.22 : 0.16)
+    else if (D === 'k') this.noiseHit(t, 0.03, 4300, loud ? 0.12 : 0.08)
+    if (s % a.bar.length === 0) this.tone(t, hzOf(a.root - 53), a.bar.length * a.e, 'sawtooth', 0.03, 1300, 0.25)
+    for (const n of S[s % S.length]) {
+      const hz = hzOf(n.k),
+        len = n.d * a.e
+      const v = a.voice === 'baglama' ? 'baglama' : loud ? 'zurna' : a.voice
+      if (v === 'zurna') {
+        this.tone(t, hz, len + 0.06, 'sawtooth', 0.1, 4600, 0.3)
+        this.tone(t + 0.008, hz * 1.004, len, 'square', 0.035, 3200, 0.25)
+      } else if (v === 'klarnet') {
+        // the hollow sound of a reed: odd partials, a breath, a little vibrato on what is held
+        this.reed(t, hz, len)
+      } else {
+        // three courses of strings, struck one after the other
+        for (const [m, d, g] of [[1, 0, 0.13], [0.5, 0.012, 0.06], [1.002, 0.02, 0.07]]) this.tone(t + d, hz * m, Math.max(0.5, len * 1.3), 'sawtooth', g, 3800, 0.45)
+      }
+      // a quick touch of the note above, as the players do on long ones
+      if (n.d >= 2 && v !== 'baglama') this.tone(t, hzOf(n.k + 5), 0.05, 'sawtooth', 0.035, 4000, 0.15)
+    }
+  }
+  private reed(t: number, hz: number, len: number) {
+    const c = this.ctx
+    const g = c.createGain()
+    g.gain.setValueAtTime(0.0001, t)
+    g.gain.linearRampToValueAtTime(0.13, t + 0.03)
+    g.gain.setValueAtTime(0.11, t + Math.max(0.04, len * 0.8))
+    g.gain.exponentialRampToValueAtTime(0.0008, t + len + 0.07)
+    const f = c.createBiquadFilter()
+    f.type = 'lowpass'
+    f.frequency.value = Math.min(5200, hz * 5)
+    f.Q.value = 1.4
+    const o = c.createOscillator(),
+      o2 = c.createOscillator(),
+      lfo = c.createOscillator(),
+      dep = c.createGain()
+    o.type = 'square'
+    o2.type = 'triangle'
+    o.frequency.value = o2.frequency.value = hz
+    lfo.frequency.value = 5.6
+    dep.gain.setValueAtTime(0, t)
+    dep.gain.linearRampToValueAtTime(len > 0.4 ? hz * 0.007 : 0, t + Math.min(len, 0.5))
+    lfo.connect(dep)
+    dep.connect(o.frequency)
+    dep.connect(o2.frequency)
+    const half = c.createGain()
+    half.gain.value = 0.55
+    o.connect(half).connect(f)
+    o2.connect(f)
+    f.connect(g).connect(this.radioBus)
+    const send = c.createGain()
+    send.gain.value = 0.3
+    g.connect(send).connect(this.delay)
+    for (const q of [o, o2, lfo]) {
+      q.start(t)
+      q.stop(t + len + 0.1)
+    }
+  }
+
   private feast: GainNode | null = null
-  /** davul and zurna, one eighth note: `s` counts them from the start of the dance */
-  davulZurna(s: number, vol: number) {
+  /** davul and zurna in the open, one eighth of an air: `s` counts them from its start */
+  davulZurna(s: number, vol: number, id: Air['id'] = 'cayda-cira') {
     if (!this.ready || vol < 0.01) return
     const c = this.ctx
     if (!this.feast) {
       this.feast = c.createGain()
-      this.feast.connect(this.master)
+      this.feast.connect(this.street)
     }
     this.feast.gain.setTargetAtTime(vol, c.currentTime, 0.1)
     const own = this.radioBus
     this.radioBus = this.feast
-    const t = c.currentTime + 0.02,
-      st = s % 8
-    if (st === 0 || st === 3) this.dum(t)
-    if (st === 2 || st === 5 || st === 6) this.noiseHit(t, 0.05, 2600, 0.2)
-    if (st === 7) this.noiseHit(t, 0.03, 4200, 0.1)
-    // a slow tune of its own in uşşak, played on the zurna over its drone
-    const tune = [0, -1, 3, -1, 5, -1, 3, 1.5, 0, -1, 1.5, 3, 5, -1, -1, -1, 7, -1, 8, 7, 5, -1, 3, 5, 3, -1, 1.5, -1, 0, -1, -1, -1]
-    const n = tune[s % 32]
-    const hz = (k: number) => 440 * 2 ** (k / 12)
-    if (n >= 0) {
-      const len = tune[(s + 1) % 32] < 0 ? 0.62 : 0.32
-      this.tone(t, hz(n), len, 'sawtooth', 0.1, 4200, 0.35)
-      this.tone(t + 0.008, hz(n) * 1.004, len, 'square', 0.035, 3000, 0.3)
-      if (s % 4 === 0) this.tone(t, hz(n + 1.5), 0.05, 'sawtooth', 0.05, 4200, 0.2)
-    }
-    if (st === 0) this.tone(t, hz(-12), 2.4, 'sawtooth', 0.03, 1500, 0.3)
+    this.beat(AIRS.find((a) => a.id === id)!, s, c.currentTime + 0.02, true)
     this.radioBus = own
+  }
+  // ---------- inside a building ----------
+  private echo: GainNode | null = null
+  private motor: { o: OscillatorNode; g: GainNode } | null = null
+  /** a tiled stairwell: every sound comes back from its walls */
+  private hall() {
+    const c = this.ctx
+    const len = Math.floor(c.sampleRate * 1.3),
+      ir = c.createBuffer(2, len, c.sampleRate)
+    for (let k = 0; k < 2; k++) {
+      const d = ir.getChannelData(k)
+      let low = 0
+      for (let i = 0; i < len; i++) {
+        const t = i / c.sampleRate
+        low += (Math.random() * 2 - 1 - low) * (0.75 - 0.5 * Math.min(1, t))
+        d[i] = low * Math.exp(-t * 4.6) * (t < 0.012 ? 0.2 : 1)
+      }
+    }
+    const v = c.createConvolver()
+    v.buffer = ir
+    this.echo = c.createGain()
+    this.echo.gain.value = 0
+    this.dry.connect(v).connect(this.echo).connect(this.out)
+  }
+  private bell(hz: number, vol: number, len: number, wait = 0) {
+    const c = this.ctx,
+      t = c.currentTime + wait
+    for (const [k, v] of [[1, 1], [2.76, 0.35], [5.4, 0.12]]) {
+      const o = c.createOscillator(),
+        g = c.createGain()
+      o.frequency.value = hz * k
+      g.gain.setValueAtTime(0.0001, t)
+      g.gain.linearRampToValueAtTime(vol * v, t + 0.006)
+      g.gain.exponentialRampToValueAtTime(0.0005, t + len / Math.sqrt(k))
+      o.connect(g).connect(this.master)
+      o.start(t)
+      o.stop(t + len + 0.1)
+    }
+  }
+  house = {
+    relay: () => this.burst('bandpass', 2400, 1500, 0.35, 0.04, 2),
+    tick: () => this.burst('highpass', 3600, 3000, 0.16, 0.025, 1),
+    stop: () => this.thump(95, 48, 0.3, 0.12),
+    ding: (up: boolean) => {
+      if (!this.ready) return
+      this.thump(70, 42, 0.25, 0.16)
+      this.bell(up ? 1046 : 880, 0.16, 1.3, 0.12)
+      if (!up) this.bell(698, 0.14, 1.3, 0.42)
+    },
+    slide: (open: boolean) => {
+      this.burst('bandpass', open ? 500 : 800, open ? 900 : 420, 0.2, 1.1, 1.2)
+      this.burst('bandpass', 3100, 2500, 0.05, 1.0, 5)
+    },
+    hinge: (k: number) => this.burst('bandpass', 620, 980, 0.12 * k, 0.5, 14),
+    latch: () => {
+      this.burst('bandpass', 2000, 1200, 0.3, 0.05, 2)
+      this.thump(150, 80, 0.22, 0.09)
+    },
+    rattle: () => {
+      for (const w of [0, 90, 210, 280]) setTimeout(() => this.burst('bandpass', 1700, 1300, 0.28, 0.045, 3), w)
+    },
+    thud: (k: number) => {
+      this.thump(190, 80, 0.3 * k, 0.1)
+      this.burst('bandpass', 1400, 500, 0.2 * k, 0.1, 1)
+    },
+    hum: (v: number, near: number) => {
+      if (!this.ready) return
+      const c = this.ctx
+      if (!this.motor) {
+        if (!v) return
+        const o = c.createOscillator(),
+          g = c.createGain(),
+          f = c.createBiquadFilter()
+        o.type = 'sawtooth'
+        f.type = 'lowpass'
+        f.frequency.value = 260
+        g.gain.value = 0
+        o.connect(f).connect(g).connect(this.master)
+        o.start()
+        this.motor = { o, g }
+      }
+      this.motor.o.frequency.setTargetAtTime(52 + 46 * v, c.currentTime, 0.05)
+      this.motor.g.gain.setTargetAtTime(v > 0.01 ? (0.05 + 0.11 * v) * near : 0, c.currentTime, 0.06)
+    },
+    /** 1 indoors: the street goes dull behind the walls and comes back through an open door */
+    space: (inside: number, open: number) => {
+      if (!this.ready) return
+      const shut = inside * (1 - 0.65 * open)
+      if (!this.echo) {
+        if (inside < 0.02) return
+        this.hall()
+      }
+      const t = this.ctx.currentTime
+      this.echo!.gain.setTargetAtTime(0.5 * inside, t, 0.1)
+      this.streetF.frequency.setTargetAtTime(20000 * Math.pow(0.022, shut), t, 0.1)
+      this.street.gain.setTargetAtTime(1 - 0.6 * shut, t, 0.1)
+    },
+  }
+  private minaret: { g: GainNode; f: BiquadFilterNode; el?: HTMLAudioElement } | null = null
+  /**
+   * The call to prayer from afar: a single voice without words, in the mode of its hour (sabâ at dawn, uşşak at noon and night,
+   * hicaz in the afternoon, segâh at sunset). A recording in src/sounds/ezan.mp3 takes its place. Returns its length in seconds.
+   */
+  ezan(i: number): number {
+    if (!this.ready) return 0
+    const c = this.ctx
+    if (!this.minaret) {
+      const g = c.createGain(),
+        f = c.createBiquadFilter()
+      g.gain.value = 0
+      f.type = 'lowpass'
+      f.frequency.value = 3000
+      f.connect(g).connect(this.street)
+      // it comes back from the houses and the hills
+      for (const [d, v] of [[0.37, 0.35], [0.83, 0.22]]) {
+        const e = c.createDelay(1),
+          q = c.createGain()
+        e.delayTime.value = d
+        q.gain.value = v
+        f.connect(e).connect(q).connect(g)
+      }
+      this.minaret = { g, f }
+    }
+    const m = this.minaret
+    const url = recording('ezan')
+    if (url) {
+      m.el?.pause()
+      m.el = new Audio(url)
+      c.createMediaElementSource(m.el).connect(m.f)
+      void m.el.play().catch(() => undefined)
+      return 120
+    }
+    // steps of the mode above its root, in commas
+    const S = [[0, 8, 13, 18, 31, 35, 44], [0, 8, 13, 22, 31, 35, 44], [0, 5, 17, 22, 31, 35, 44], [0, 5, 14, 22, 31, 36, 45], [0, 8, 13, 22, 31, 35, 44]][i]
+    const line: [number, number][][] = [
+      [[0, 0.5], [3, 2.6]],
+      [[3, 0.5], [4, 0.8], [3, 0.5], [2, 0.4], [3, 2.8]],
+      [[3, 0.4], [4, 2.2], [5, 0.5], [4, 0.5], [3, 0.5], [2, 0.5], [1, 0.5], [0, 2.6]],
+      [[4, 0.6], [5, 0.5], [6, 1.8], [5, 0.4], [4, 0.4], [5, 0.4], [4, 0.4], [3, 3]],
+      [[3, 0.5], [4, 0.6], [3, 0.4], [2, 0.4], [1, 0.4], [2, 0.4], [1, 0.4], [0, 3.2]],
+      [[4, 0.5], [6, 2.4], [5, 0.4], [4, 0.4], [3, 0.4], [4, 2.2], [3, 0.4], [2, 0.4], [1, 0.4], [0, 3]],
+      [[0, 0.5], [3, 2.6]],
+      [[2, 0.5], [1, 0.5], [0, 4]],
+    ]
+    let t = c.currentTime + 0.3
+    const from = t
+    for (const ph of line) {
+      const len = ph.reduce((a, n) => a + n[1], 0)
+      const o = c.createOscillator(),
+        g = c.createGain(),
+        lfo = c.createOscillator(),
+        dep = c.createGain()
+      o.type = 'sawtooth'
+      lfo.frequency.value = 5.2
+      dep.gain.value = 2.6
+      lfo.connect(dep).connect(o.frequency)
+      let a = t
+      const root = 138
+      o.frequency.setValueAtTime(root * 2 ** (S[ph[0][0]] / 53), a)
+      for (const [k, d] of ph) {
+        o.frequency.setTargetAtTime(root * 2 ** (S[k] / 53), a, 0.05)
+        a += d
+      }
+      g.gain.setValueAtTime(0.0001, t)
+      g.gain.linearRampToValueAtTime(0.5, t + 0.25)
+      g.gain.setValueAtTime(0.5, t + len - 0.6)
+      g.gain.linearRampToValueAtTime(0.0001, t + len)
+      // the mouth: three formants of an open "aa"
+      for (const [hz, q, v] of [[650, 7, 1], [1080, 8, 0.7], [2450, 9, 0.28]]) {
+        const b = c.createBiquadFilter(),
+          w = c.createGain()
+        b.type = 'bandpass'
+        b.frequency.value = hz
+        b.Q.value = q
+        w.gain.value = v
+        o.connect(b).connect(w).connect(g)
+      }
+      g.connect(m.f)
+      for (const q of [o, lfo]) {
+        q.start(t)
+        q.stop(t + len + 0.05)
+      }
+      t += len + 1.5
+    }
+    return t - from
+  }
+  ezanLevel(v: number, inside: boolean) {
+    if (!this.minaret) return
+    const t = this.ctx.currentTime
+    this.minaret.g.gain.setTargetAtTime(v, t, 0.3)
+    this.minaret.f.frequency.setTargetAtTime(inside ? 900 : 3000, t, 0.3)
   }
   /** everybody claps and calls */
   applause(vol: number) {
@@ -832,61 +1093,33 @@ export class GameAudio {
     this.cheer(vol * 0.35, true)
   }
 
+  /** what the display of the radio reads */
+  get onAir() {
+    return this.station ? `FM 23 · ${AIRS[this.song].n}` : STATIONS[0]
+  }
+  /** the next air, or the recording of it if there is one */
+  private tune(next: boolean) {
+    if (next) this.song = (this.song + 1) % AIRS.length
+    this.step = 0
+    this.nextT = this.ctx.currentTime + (next ? 1.6 : 0.3)
+    this.tape?.pause()
+    this.tape = null
+    const url = recording(AIRS[this.song].id)
+    if (!url || !this.station) return
+    const el = (this.tape = new Audio(url))
+    this.ctx.createMediaElementSource(el).connect(this.radioBus)
+    el.onended = () => el === this.tape && this.tune(true)
+    el.onerror = () => el === this.tape && (this.tape = null)
+    void el.play().catch(() => undefined)
+  }
   private schedule() {
-    if (!this.ready || !this.station) return
-    const c = this.ctx
-    while (this.nextT < c.currentTime + 0.14) {
-      if (this.station === 1) this.stepHicaz(this.nextT, this.step)
-      else this.stepWave(this.nextT, this.step)
-      const bpm = this.station === 1 ? 100 : 102
-      this.nextT += 60 / bpm / 4
-      this.step++
+    if (!this.ready || !this.station || this.tape) return
+    const a = AIRS[this.song]
+    while (this.nextT < this.ctx.currentTime + 0.14) {
+      this.beat(a, this.step, this.nextT)
+      this.nextT += a.e
+      // three times round, then the next one
+      if (++this.step >= this.sheet(a).length * 3) return this.tune(true)
     }
-  }
-
-  private stepHicaz(t: number, s: number) {
-    const D = 146.83
-    const scale = [0, 1, 4, 5, 7, 8, 10, 12, 13, 16, 17, 19]
-    const hz = (n: number) => D * Math.pow(2, n / 12)
-    const st = s % 16
-    // darbuka (9/8-ish feel in 4/4): dum tek ka pattern
-    if ([0, 6, 10].includes(st)) this.dum(t)
-    if ([4, 12, 14].includes(st)) this.noiseHit(t, 0.06, 3200, 0.22)
-    if ([2, 8, 15].includes(st)) this.noiseHit(t, 0.035, 5200, 0.12)
-    // drone + saz melody
-    if (st === 0) {
-      this.tone(t, D / 2, 60 / 100 * 4, 'sine', 0.25, 600, 0.1)
-      this.tone(t, D, 60 / 100 * 4, 'sawtooth', 0.05, 500, 0.2)
-    }
-    const phrase = Math.floor(s / 16) % 4
-    if (st % 2 === 0 || (st % 4 === 3 && phrase % 2)) {
-      if (Math.random() < 0.82) {
-        const dir = Math.random() < 0.5 ? -1 : 1
-        let jump = Math.random() < 0.7 ? 1 : 2
-        if (phrase === 3 && st > 10) jump = -Math.abs(jump)
-        this.melodyPos = Math.max(2, Math.min(scale.length - 2, this.melodyPos + dir * jump))
-        if (phrase === 0 && st === 0) this.melodyPos = 4
-        const n = scale[this.melodyPos]
-        const f = hz(n + 12)
-        this.tone(t, f, 0.34, 'sawtooth', 0.17, 3600, 0.6)
-        if (Math.random() < 0.28) this.tone(t + 0.07, hz(scale[Math.min(scale.length - 1, this.melodyPos + 1)] + 12), 0.2, 'sawtooth', 0.1, 3400, 0.6)
-      }
-    }
-  }
-
-  private stepWave(t: number, s: number) {
-    const st = s % 16
-    const bar = Math.floor(s / 16) % 4
-    if (st % 4 === 0) this.kick(t)
-    if (st === 4 || st === 12) this.noiseHit(t, 0.16, 1800, 0.3)
-    if (st % 2 === 0) this.noiseHit(t, 0.04, 9000, 0.1, 'highpass')
-    const roots = [55, 43.65, 49, 41.2]
-    const r = roots[bar]
-    const arp = [1, 1.5, 2, 1.5, 1.2, 1.5, 2.4, 1.5]
-    if (st % 2 === 0) this.tone(t, r * 2 * arp[(st / 2) % 8], 0.22, 'sawtooth', 0.16, 1600, 0.35)
-    if (st === 0) {
-      for (const m of [1, 1.2, 1.5, 1.8]) this.tone(t, r * 4 * m, 60 / 102 * 4, 'sawtooth', 0.04, 1200, 0.5)
-    }
-    if (st % 8 === 3 && Math.random() < 0.6) this.tone(t, r * 8 * [1, 1.2, 1.5, 1.8, 2][Math.floor(Math.random() * 5)], 0.4, 'square', 0.07, 2600, 0.8)
   }
 }

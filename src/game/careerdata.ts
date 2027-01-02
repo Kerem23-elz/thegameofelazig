@@ -137,6 +137,8 @@ export interface BizDef {
   goods: Good[]
   names: string[]
   d: string
+  /** taken over as it stands: kinds of place on the map that are for sale */
+  big?: string[]
 }
 export const BIZ: BizDef[] = [
   { id: 'cayocagi', n: 'Çay ocağı', kind: 'cafe', icon: 'coffee', m2: 50, setup: 80000, basket: 62, cogs: 0.24, base: 190, cap: 110, goods: [g('cay', 'Çay', 20, 5), g('oralet', 'Oralet', 25, 6), g('kahve', 'Türk kahvesi', 70, 18), g('soda', 'Soda', 30, 12)], names: ['Gakgoş Çay Evi', 'Demli Çay Ocağı', 'Kürsübaşı Çay Evi'], d: 'Küçük sermaye, sadık müşteri.' },
@@ -147,6 +149,11 @@ export const BIZ: BizDef[] = [
   { id: 'giyim', n: 'Giyim mağazası', kind: 'clothes', icon: 'bag', m2: 90, setup: 300000, basket: 920, cogs: 0.58, base: 38, cap: 24, goods: [g('tisort', 'Tişört', 350, 200), g('gomlek', 'Gömlek', 650, 380), g('pantolon', 'Pantolon', 900, 520), g('corap', 'Çorap', 60, 30)], names: ['Moda Elazığ', 'Şık Giyim', 'Butik 23'], d: 'Az müşteri, büyük fiş.' },
   { id: 'eczane', n: 'Eczane', kind: 'pharmacy', icon: 'pill', m2: 70, setup: 650000, basket: 430, cogs: 0.72, base: 105, cap: 55, need: 'eczacilik', goods: [g('agri', 'Ağrı kesici', 90, 64), g('vit', 'C vitamini', 160, 112), g('krem', 'El kremi', 140, 92), g('bant', 'Yara bandı', 50, 32)], names: ['Şifa Eczanesi', 'Merkez Eczanesi', 'Umut Eczanesi'], d: 'Eczacılık diploması ister.' },
   { id: 'kurs', n: 'Özel kurs merkezi', kind: 'bank', icon: 'school', m2: 250, setup: 900000, basket: 560, cogs: 0.07, base: 44, cap: 22, need: 'ogretmenlik', goods: [g('deneme', 'Deneme sınavı', 150, 20), g('kitap', 'Soru bankası', 320, 180), g('kalem', 'Kalem', 30, 12), g('defter', 'Defter', 60, 32)], names: ['Başarı Kurs Merkezi', 'Fırat Akademi', 'Hedef 23 Kurs'], d: 'Kendi okulunu yönet. Öğretmenlik diploması ister.' },
+  { id: 'petrol', n: 'Akaryakıt istasyonu', kind: 'market', icon: 'fuel', big: ['fuel'], m2: 900, setup: 2600000, basket: 1150, cogs: 0.84, base: 420, cap: 150, goods: [g('su', 'Su', 15, 6), g('kahve', 'Hazır kahve', 60, 24), g('cam', 'Cam suyu', 90, 48), g('sandvic', 'Sandviç', 110, 55)], names: ['Gakgoş Petrol', 'Hazar Petrol'], d: 'Gece gündüz müşteri, litrede az kâr.' },
+  { id: 'dugun', n: 'Düğün salonu', kind: 'restaurant', icon: 'music', big: ['dugun'], m2: 1600, setup: 2200000, basket: 620, cogs: 0.34, base: 240, cap: 70, goods: [g('serbet', 'Şerbet', 40, 10), g('pasta', 'Düğün pastası', 140, 52), g('kavurma', 'Kavurma', 260, 130), g('ayran', 'Ayran', 30, 13)], names: ['Çayda Çıra Düğün Salonu', 'Hazar Balo Salonu'], d: 'Her akşam davul zurna; mutfak ve garson işi.' },
+  { id: 'super', n: 'Süpermarket', kind: 'market', icon: 'cart', big: ['supermarket'], m2: 700, setup: 1800000, basket: 390, cogs: 0.79, base: 620, cap: 170, goods: [g('un', 'Un 5 kg', 190, 150), g('yag', 'Ayçiçek yağı', 320, 262), g('peynir', 'Beyaz peynir', 280, 214), g('cay', 'Çay 1 kg', 240, 186)], names: ['Gakgoş Market', 'Bereket Süpermarket'], d: 'Koca raflar, hızlı dönen mal.' },
+  { id: 'otel', n: 'Otel', kind: 'bank', icon: 'hotel', big: ['hotel', 'guest_house'], m2: 3200, setup: 4800000, basket: 2400, cogs: 0.2, base: 85, cap: 16, goods: [g('kahvalti', 'Açık büfe kahvaltı', 350, 130), g('havlu', 'Havlu takımı', 180, 90), g('servis', 'Oda servisi', 420, 160), g('transfer', 'Havaalanı transferi', 600, 250)], names: ['Gakgoş Otel', 'Hazar Palas', 'Harput Konak Otel'], d: 'Müşteri değil misafir: kat görevlisi, resepsiyon, kahvaltı.' },
+  { id: 'avm', n: 'Alışveriş merkezi', kind: 'mall', icon: 'bag', big: ['mall'], m2: 9000, setup: 9500000, basket: 260, cogs: 0.12, base: 1900, cap: 420, goods: [g('kira', 'Stant kirası', 900, 120), g('otopark', 'Otopark', 60, 8), g('sinema', 'Sinema bileti', 190, 80), g('hediye', 'Hediye kartı', 500, 430)], names: ['Gakgoş AVM', 'Elazığ Park AVM'], d: 'Mağazaların kirası, otopark, sinema.' },
 ]
 
 export interface Quiz {

@@ -1,4 +1,5 @@
 import type { Rig } from './rig'
+import { FACE_GLSL, faceRow, faceVec } from './face'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { bodyMaterial, type BodyKind } from '../graphics/bodyMaterials'
@@ -62,6 +63,20 @@ export function bodyMesh(n: BodyMesh, level: number): THREE.BufferGeometry {
 }
 
 const EYE = [0.0315, 1.6105, 0.0718]
+/** the triangles of a mesh whose middle passes the test */
+function trim(b: THREE.BufferGeometry, keep: (x: number, y: number) => boolean): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry()
+  for (const [k, a] of Object.entries(b.attributes)) g.setAttribute(k, a)
+  const p = b.attributes.position,
+    i = b.index!,
+    out: number[] = []
+  for (let t = 0; t < i.count; t += 3) {
+    const v = [i.getX(t), i.getX(t + 1), i.getX(t + 2)]
+    if (keep((p.getX(v[0]) + p.getX(v[1]) + p.getX(v[2])) / 3, (p.getY(v[0]) + p.getY(v[1]) + p.getY(v[2])) / 3)) out.push(...v)
+  }
+  g.setIndex(out)
+  return g
+}
 /** eyeballs and lashes; aAux tells them apart */
 function eyes(level: number): THREE.BufferGeometry {
   const pos: number[] = [],
@@ -155,13 +170,20 @@ export function skinned<T extends THREE.Material>(m: T, bones: THREE.Texture, id
     before.call(m, sh, r)
     sh.uniforms.uBones = { value: bones }
     sh.uniforms.uTime = shared.uTime
+    const own = id === 'face' || id === 'hair' || id === 'eye' || id === 'coat'
+    if (own) {
+      sh.uniforms.uFace = faceVec
+      sh.uniforms.uFaceRow = faceRow
+    }
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>' + HEAD)
-      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvec3 objectNormalRest = objectNormal; mat4 pS = pSkin(); objectNormal = mat3(pS) * objectNormal;')
+      .replace('#include <common>', '#include <common>' + HEAD + (own ? FACE_GLSL : ''))
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+vec3 objectNormalRest = objectNormal;${id === 'face' ? ' if (abs(aPed - uFaceRow) < 0.5) objectNormal = faceNormal(position, objectNormal);' : ''} mat4 pS = pSkin(); objectNormal = mat3(pS) * objectNormal;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 ${id === 'face' ? `if (aMix.w < -1.5) { // the headscarf lies on a head without hair: what it covers draws in
   float cv = position.z > 0.0 ? smoothstep(0.86, 1.02, length(vec2(position.x / 0.056, (position.y - 1.592) / 0.0845))) : 1.0;
   transformed = mix(transformed, vec3(0.0, 1.6, -0.01) + (transformed - vec3(0.0, 1.6, -0.01)) * vec3(0.86, position.y > 1.6 ? 0.86 : 1.0, 0.86), cv); }` : ''}
+${own ? `if (abs(aPed - uFaceRow) < 0.5) transformed = ${id === 'eye' ? 'eyeWarp' : 'faceWarp'}(transformed);` : ''}
 ${id === 'denim' ? 'transformed -= objectNormalRest * (0.006 * smoothstep(0.8, 0.84, position.y) + 0.05 * smoothstep(0.85, 0.875, position.y)); // the waistband stays under the shirt' : ''}
 transformed = (${id === 'depth' ? 'pSkin()' : 'pS'} * vec4(transformed, 1.0)).xyz;${SWAY[id] ? `
 { // what hangs loose stays behind the body, swings after it and stirs in the wind
@@ -198,7 +220,7 @@ const KIND: Record<BodyMesh, BodyKind> = {
 }
 export const MESHES = Object.keys(KIND) as BodyMesh[]
 /** kitT: the cut of the club shirt in plain cloth, worn under a jacket */
-export type PartName = BodyMesh | 'eyes' | 'kitT'
+export type PartName = BodyMesh | 'eyes' | 'kitT' | 'biyik' | 'keci'
 
 /** all the instanced garments, heads and hands of the people on the street */
 export class Crowd {
@@ -220,7 +242,7 @@ export class Crowd {
     const mats = new Map<string, THREE.MeshStandardMaterial>()
     const depth = skinned(new THREE.MeshDepthMaterial({ depthPacking: THREE.BasicDepthPacking }), this.tex, 'depth')
     const matOf = (n: PartName) => {
-      const k = n === 'eyes' ? 'eye' : n === 'kitM' ? 'kit' : n === 'kitT' ? 'knit' : n === 'pantsM' || n === 'pantsF' ? 'pants' : KIND[n]
+      const k = n === 'eyes' ? 'eye' : n === 'biyik' || n === 'keci' ? 'hair' : n === 'kitM' ? 'kit' : n === 'kitT' ? 'knit' : n === 'pantsM' || n === 'pantsF' ? 'pants' : KIND[n]
       let m = mats.get(k)
       if (!m) {
         m = k === 'kit' ? bodyMaterial('knit', kitMaterial(bodyPart('torso', true), 'body')) : k === 'pants' ? bodyMaterial('denim') : bodyMaterial(k as BodyKind)
@@ -258,6 +280,12 @@ export class Crowd {
     for (const n of MESHES) for (const l of [0, 1, 2]) add(n, l, bodyMesh(n, l))
     for (const l of [0, 1]) add('eyes', l, eyes(l))
     for (const l of [0, 1, 2]) add('kitT', l, bodyMesh('kitM', l))
+    // two cuts out of the full beard
+    for (const l of [0, 1, 2]) {
+      const b = bodyMesh('beard', l)
+      add('biyik', l, trim(b, (x, y) => y > 1.5525 && Math.abs(x) < 0.033))
+      add('keci', l, trim(b, (x, y) => Math.abs(x) < 0.03 && y > 0))
+    }
   }
   begin() {
     this.row = 0

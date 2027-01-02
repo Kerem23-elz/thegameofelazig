@@ -42,6 +42,9 @@ export interface Home extends HomeAd {
 export interface ShopAd extends Spot {
   m2: number
   rent: number
+  /** a going concern that is handed over: which trade, and whose */
+  def?: string
+  was?: string
 }
 export interface Worker {
   n: string
@@ -557,9 +560,9 @@ export class Career {
     if (!this.has(d.need)) return this.d.notify(`${PROGRAMS.find((p) => p.id === d.need)!.n} diploması gerekli`, 'bad')
     if (this.s.biz.length >= 5) return this.d.notify('En çok 5 işletmen olabilir', 'bad')
     if (!this.take(`${name} açılışı`, this.openCost(d, ad))) return
-    const { m2: _m, rent, ...spot } = ad
-    this.s.biz.push({ key: 'b' + Date.now().toString(36), def: d.id, name: name.slice(0, 26), spot, rent, rep: 45, price: 0, staff: [this.newWorker()], stock: this.fullStock(d) / 2, cash: 0, decor: 1, ad: 3, auto: true, hist: [], rev: 0, cust: 0, lost: 0, ev: null, broke: 0, born: this.s.clock })
-    this.d.notify(`${name} açıldı · hayırlı olsun!`, 'good')
+    const { m2: _m, def: _d, was: _w, rent, ...spot } = ad
+    this.s.biz.push({ key: 'b' + Date.now().toString(36), def: d.id, name: name.slice(0, 26), spot, rent, rep: 45, price: 0, staff: Array.from({ length: d.big ? 4 : 1 }, () => this.newWorker()), stock: this.fullStock(d) / 2, cash: 0, decor: 1, ad: 3, auto: true, hist: [], rev: 0, cust: 0, lost: 0, ev: null, broke: 0, born: this.s.clock })
+    this.d.notify(`${name} ${d.big ? 'artık senin' : 'açıldı'} · hayırlı olsun!`, 'good')
     this.d.changed()
     return true
   }
@@ -568,7 +571,7 @@ export class Career {
     return { n: WORKERS[Math.floor(Math.random() * WORKERS.length)], skill, pay: Math.round(MIN_COST * (0.55 + 0.45 * Math.max(1, skill))) }
   }
   hire(b: Biz) {
-    if (b.staff.length >= 8) return
+    if (b.staff.length >= (this.def(b).big ? 24 : 8)) return
     const w = this.newWorker()
     b.staff.push(w)
     this.d.notify(`${w.n} işe başladı · işverene maliyeti ayda ${tl(w.pay)}`, 'good')

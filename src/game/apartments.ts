@@ -6,10 +6,12 @@ import { cardFoliage } from './props'
 import { signMaterial } from './signage'
 import { Collector, nightMats, plain, type Ctx } from './landmarkmodels'
 
+import { ENTRY } from './block'
+
 const TILE = 1.6 // metres covered by one surface texture
 
 /** box with uvs in metres, base at y, open towards nothing: all six faces */
-function block(c: Collector, m: THREE.Material, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, at?: THREE.Matrix4) {
+export function block(c: Collector, m: THREE.Material, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, at?: THREE.Matrix4) {
   const w = x1 - x0,
     h = y1 - y0,
     d = z1 - z0
@@ -252,7 +254,14 @@ export function huzurlu7(k: Ctx) {
           for (const [mat, l] of open.buckets) for (const g of l) c.add(g, mat, m.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, 0)))
         } else put(win, x, y, m)
       }
-    wall(c, plaster, w, BASE, TOP, holes, m)
+    if (m === FRONT) {
+      // open behind the glass tower: the stairwell of block.ts starts there
+      const a = W / 2 - 1.45,
+        b2 = W / 2 + 1.45
+      wall(c, plaster, a, BASE, TOP, holes.filter((h) => h[1] < a), m)
+      wall(c, plaster, W - b2, BASE, TOP, holes.filter((h) => h[0] > b2).map(([p, q, r, s]): [number, number, number, number] => [p - b2, q - b2, r, s]), m.clone().multiply(new THREE.Matrix4().makeTranslation(b2, 0, 0)))
+      wall(c, plaster, b2 - a, BASE + N * FL - 1.35, TOP, [], m.clone().multiply(new THREE.Matrix4().makeTranslation(a, 0, 0)))
+    } else wall(c, plaster, w, BASE, TOP, holes, m)
   }
   // rooms behind the panes stay dark
   {
@@ -263,9 +272,12 @@ export function huzurlu7(k: Ctx) {
       y1 = y0 + 2.75,
       zf = F - 0.26,
       zb = F - 3.4
-    block(c, dark, -W / 2 + 0.4, W / 2 - 0.4, BASE, TOP, -F + 0.4, zb - 0.1)
+    block(c, dark, -W / 2 + 0.4, -4.35, BASE, TOP, -F + 0.4, zb - 0.1)
+    block(c, dark, 4.35, W / 2 - 0.4, BASE, TOP, -F + 0.4, zb - 0.1)
+    block(c, dark, -4.35, 4.35, BASE, TOP, -F + 0.4, F - 8.75)
+    block(c, dark, -4.35, 4.35, BASE + N * FL, TOP, F - 8.75, F)
     block(c, dark, -W / 2 + 0.4, x0 - 0.1, BASE, TOP, zb - 0.1, F - 0.4)
-    block(c, dark, x1 + 0.1, W / 2 - 0.4, BASE, TOP, zb - 0.1, F - 0.4)
+    block(c, dark, 1.56, W / 2 - 0.4, BASE, TOP, zb - 0.1, F - 0.4)
     block(c, dark, x0 - 0.1, x1 + 0.1, BASE, y0 - 0.1, zb - 0.1, F - 0.4)
     block(c, dark, x0 - 0.1, x1 + 0.1, y1 + 0.1, TOP, zb - 0.1, F - 0.4)
     // the living room of the grandparents: warm walls, a lamp, lace curtains, pictures and flowers on the sill
@@ -327,8 +339,13 @@ export function huzurlu7(k: Ctx) {
   }
 
   // ---- basement: terracotta plaster, string course, left door, right grille of the depot
-  block(c, terra, -W / 2 - 0.02, W / 2 + 0.02, -0.6, BASE - 0.1, -F - 0.02, F + 0.02)
-  block(c, quoin, -W / 2 - 0.1, W / 2 + 0.1, BASE - 0.12, BASE + 0.02, -F - 0.1, F + 0.1)
+  // (a way in is left open for the front door)
+  for (const [x0, x1, z0, z1] of [[-W / 2, W / 2, -F, F - 2.55], [-W / 2, -1.5, F - 2.55, F], [1.5, W / 2, F - 2.55, F]]) {
+    const o = (v: number, e: number, q: number) => (Math.abs(Math.abs(v) - q) < 0.01 ? v + Math.sign(v) * e : v)
+    block(c, terra, o(x0, 0.02, W / 2), o(x1, 0.02, W / 2), -0.6, BASE - 0.1, o(z0, 0.02, F), o(z1, 0.02, F))
+    block(c, quoin, o(x0, 0.1, W / 2), o(x1, 0.1, W / 2), BASE - 0.12, BASE - (z1 < F ? 0.05 : -0.02), o(z0, 0.1, F), o(z1, 0.1, F))
+  }
+  block(c, terra, -1.5, 1.5, -0.6, ENTRY - 0.1, F - 2.55, F + 0.02)
   block(c, plain('#15171a', 0.3, 0.2), -10.6, -9.0, 0.12, 1.32, F + 0.02, F + 0.05)
   for (const x of [-10.64, -9.84, -9.04]) block(c, timber, x, x + 0.08, 0.1, 1.36, F + 0.02, F + 0.09)
   block(c, timber, -10.64, -8.96, 1.32, 1.4, F + 0.02, F + 0.09)
@@ -400,15 +417,11 @@ export function huzurlu7(k: Ctx) {
   // ---- entrance: landing, marble steps down to the right, iron door, railings, gate
   const marble = surface('paving', '#c9c6be', 0.4)
   const Z = F + 2.1
-  block(c, marble, -1.9, 1.7, -0.6, BASE, F, Z)
-  for (let i = 0; i < 8; i++) block(c, marble, 1.7 + i * 0.31, 1.7 + (i + 1) * 0.31 + 0.03, -0.6, BASE - (i + 1) * (BASE / 9), F + 0.25, Z)
-  block(c, terra, -1.62, 1.62, BASE, T0 - 0.28, F, F + 0.03)
-  block(c, iron, -0.95, 0.95, BASE, BASE + 1.55, F + 0.03, F + 0.1)
-  for (const x of [-0.46, 0.46]) {
-    block(c, plain('#37434c', 0.1, 0.5), x - 0.33, x + 0.33, BASE + 0.35, BASE + 1.4, F + 0.1, F + 0.115)
-    for (let b = -2; b <= 2; b++) block(c, iron, x + b * 0.13 - 0.01, x + b * 0.13 + 0.01, BASE + 0.35, BASE + 1.4, F + 0.115, F + 0.135)
-  }
-  for (const x of [-0.07, 0.04]) block(c, steel, x, x + 0.03, BASE + 0.62, BASE + 0.95, F + 0.13, F + 0.17)
+  block(c, marble, -1.9, 1.7, -0.6, ENTRY, F, Z)
+  for (let i = 0; i < 5; i++) block(c, marble, 1.7 + i * 0.31, 1.7 + (i + 1) * 0.31 + 0.03, -0.6, ENTRY - (i + 1) * (ENTRY / 6), F + 0.25, Z)
+  // jambs and lintel; the leaves hang in block.ts
+  for (const q of [-1, 1]) block(c, terra, Math.min(q * 0.97, q * 1.62), Math.max(q * 0.97, q * 1.62), ENTRY, T0 - 0.28, F - 0.1, F + 0.03)
+  block(c, terra, -1.62, 1.62, ENTRY + 2.08, T0 - 0.28, F - 0.1, F + 0.035)
   // name plate over the door
   c.add(new THREE.PlaneGeometry(2.1, 0.42), signMaterial('Kaya Apartmanı', 'home'), new THREE.Matrix4().makeTranslation(0, BASE + 1.83, F + 0.05))
   const rail = (x0: number, y0: number, x1: number, y1: number, z: number) => {
@@ -421,9 +434,9 @@ export function huzurlu7(k: Ctx) {
     const l = Math.hypot(x1 - x0, y1 - y0)
     for (const h of [0.12, 0.92]) c.add(new THREE.BoxGeometry(l, 0.045, 0.045), iron, new THREE.Matrix4().makeRotationZ(Math.atan2(y1 - y0, x1 - x0)).setPosition((x0 + x1) / 2, (y0 + y1) / 2 + h, z))
   }
-  rail(-1.86, BASE, 1.7, BASE, Z - 0.05)
-  rail(1.7, BASE, 4.2, 0.12, Z - 0.05)
-  rail(1.7, BASE, 4.2, 0.12, F + 0.3)
+  rail(-1.86, ENTRY, 1.7, ENTRY, Z - 0.05)
+  rail(1.7, ENTRY, 3.25, 0.12, Z - 0.05)
+  rail(1.7, ENTRY, 3.25, 0.12, F + 0.3)
 
   // ---- wrought-iron grilles on the lowest row: bars belly out at the bottom, spear heads on top
   for (const [win, X] of front) {
@@ -511,8 +524,6 @@ export function huzurlu7(k: Ctx) {
     block(c, plaster, x - 0.2, x + 0.2, -0.6, 2.1, G - 0.2, G + 0.2)
     block(c, sillM, x - 0.27, x + 0.27, 2.1, 2.2, G - 0.27, G + 0.27)
   }
-  for (let x = 2.58; x < 4.25; x += 0.14) block(c, iron, x - 0.012, x + 0.012, 0.12, 1.95 + 0.3 * Math.sin(((x - 2.5) / 1.8) * Math.PI), G - 0.012, G + 0.012)
-  for (const y of [0.16, 1.1, 1.9]) block(c, iron, 2.5, 4.3, y, y + 0.04, G - 0.02, G + 0.02)
   // arched trellis the vine climbs over
   for (const z of [F + 2.3, G - 0.3]) c.add(new THREE.TorusGeometry(1.25, 0.03, 5, 16, Math.PI), iron, new THREE.Matrix4().makeTranslation(3.4, 2.2, z))
   const leaf = (kind: 'round' | 'pine', hex: string, x: number, y: number, z: number, sx: number, sy: number, sz: number) => {

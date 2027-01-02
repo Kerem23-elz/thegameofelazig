@@ -33,6 +33,7 @@ import { EXTRA_LANDMARKS } from './signature'
 import { buildGarages, planGarages } from './garages'
 import { Lamp } from '../graphics/lightPool'
 import { buildHome, grandparents, type HomeInfo } from './home'
+import type { LMTarget } from './landmarkmodels'
 import { buildShops, type Shop, type NpcDef } from './shops'
 import { blocksOnLandmarks, buildLandmarkModels, levelGround, replacedBuildings, resolveLandmarks } from './landmarkmodels'
 import type * as THREE_T from 'three'
@@ -75,6 +76,7 @@ export class World {
   billboards: Billboard[] = []
   shops: Shop[] = []
   home: HomeInfo | null = null
+  block: LMTarget | null = null
   garageExits = new Map<number, { x: number; z: number; psi: number }>()
   shopNpcs: NpcDef[] = []
   shopUpdate: (night: number, x: number, z: number) => void = () => undefined
@@ -82,6 +84,24 @@ export class World {
   kofteUpdate: Awaited<ReturnType<typeof buildKofteciler>>['update'] = () => undefined
 
   constructor(public data: WorldData) {}
+
+  /** whatever was added to the town by hand gets its dot on the map, its card and its place in the search as well */
+  private putOnMap() {
+    const P = this.data.pois
+    const near = new Set(P.map((p) => p.n + Math.round(p.x / 90) + ',' + Math.round(p.z / 90)))
+    const add = (n: string, k: string, x: number, z: number) => {
+      for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) if (near.has(n + (Math.round(x / 90) + i) + ',' + (Math.round(z / 90) + j))) return
+      near.add(n + Math.round(x / 90) + ',' + Math.round(z / 90))
+      P.push({ n, k, x, z })
+    }
+    const KIND: Record<string, string> = { market: 'convenience', garage: 'car_repair', vendor: 'restaurant', fan: 'clothes', mall: 'mall', bakery: 'bakery', cafe: 'cafe', restaurant: 'restaurant', bank: 'bank', pharmacy: 'pharmacy', clothes: 'clothes', fuel: 'fuel' }
+    for (const s of this.shops) add(s.n, KIND[s.kind] ?? 'shop', s.x, s.z)
+    for (const s of this.busStops) add(s.n, 'bus_station', s.x, s.z)
+    for (const s of this.plazas) add(s.name, 'square', s.x, s.z)
+    for (const m of this.mosques) if (!P.some((p) => (p.k === 'place_of_worship' || p.m) && Math.hypot(p.x - m.x, p.z - m.z) < 45)) add(m.name ?? 'Mahalle Camii', 'place_of_worship', m.x, m.z)
+    if (this.home) add('Kaya Apartmanı', 'apartments', this.home.exitX, this.home.exitZ)
+    for (const l of this.data.landmarks ?? []) add(l.n, ({ stadium: 'stadium', hospital: 'hospital', gov: 'government', school: 'school', university: 'university', mosque_big: 'place_of_worship', mosque_old: 'place_of_worship', hotel: 'hotel', tomb: 'tomb' } as Record<string, string>)[l.a] ?? 'attraction', l.x, l.z)
+  }
 
   static async build(data: WorldData, report: (p: number, msg: string) => void): Promise<World> {
     const w = new World(data)
@@ -178,7 +198,8 @@ export class World {
       sh.update(n, x, z)
       ga.update(n, x, z)
     }
-    w.home = buildHome(lmTargets.find((t) => t.n === 'Kaya Apartmanı'))
+    w.block = lmTargets.find((t) => t.n === 'Kaya Apartmanı') ?? null
+    w.home = buildHome(w.block ?? undefined)
     if (w.home) w.group.add(w.home.interior)
     const skipB = replacedBuildings(lmTargets)
     data.buildings.forEach((bd, i) => {
@@ -367,6 +388,7 @@ export class World {
     })
     w.group.add(w.grass.group)
 
+    w.putOnMap()
     // the limbs people are made of
     await prepareBody(['fist', 'foreArm', 'upArm', 'shin', 'shoe'], true)
     await step(0.98, 'Son rötuşlar')

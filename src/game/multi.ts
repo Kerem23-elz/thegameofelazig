@@ -69,10 +69,16 @@ function cleanLook(v: unknown): Look {
     shirt: c('shirt'),
     pants: c('pants'),
     shoe: c('shoe'),
-    style: Math.round(num(o.style, 0, 3)),
+    style: Math.round(num(o.style, 0, 7)),
     beard: o.beard === true,
     female: o.female === true,
     height: num(o.height, 0.9, 1.12, 1),
+    ...(typeof o.scarf === 'number' && o.scarf >= 0 ? { scarf: Math.round(num(o.scarf, 0, 7)) } : {}),
+    build: num(o.build, 0.86, 1.2, 1),
+    ...(o.trim !== undefined ? { trim: Math.round(num(o.trim, 0, 4)) } : {}),
+    ...(hex(o.eye) ? { eye: hex(o.eye)! } : {}),
+    ...(hex(o.jacket) ? { jacket: hex(o.jacket)! } : {}),
+    ...(o.sleeves === false ? { sleeves: false } : {}),
     ...(o.gakgos === true ? { gakgos: true } : {}),
     ...(typeof o.kit === 'number' ? { kit: Math.round(num(o.kit, 0, 1)) } : {}),
   }
@@ -366,7 +372,7 @@ export class Multi {
   private setLook(r: Remote, l: unknown) {
     r.look = cleanLook(l)
     const k = r.look
-    Object.assign(r.ped, { skinHex: k.skin, hairHex: k.hair, hairStyle: k.style, beard: k.beard, kit: k.kit, sleeves: k.kit === undefined, shirtHex: k.shirt, pantsHex: k.pants, shoeHex: k.shoe, female: k.female, scale: k.height, scarf: -1, gakgos: k.gakgos })
+    Object.assign(r.ped, { skinHex: k.skin, hairHex: k.hair, hairStyle: k.style, beard: k.beard, kit: k.kit, sleeves: k.kit === undefined && k.sleeves !== false, shirtHex: k.shirt, pantsHex: k.pants, shoeHex: k.shoe, female: k.female, scale: k.height, scarf: k.scarf ?? -1, girth: k.build, trim: k.trim ?? (k.beard ? 4 : undefined), eyeHex: k.eye, jacket: k.jacket, gakgos: k.gakgos })
     if (r.v) this.seat(r)
   }
   private seat(r: Remote) {
