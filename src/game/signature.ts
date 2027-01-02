@@ -1202,7 +1202,6 @@ function paluKalesi(k: Ctx) {
   c.flag(8.5, top + 13, -1.5, 8, 0)
   // stairs winding up the knoll
   for (let i = 0; i < 14; i++) c.box(3, 0.4, 1.6, 8 - i * 0.3, 1 + i * 0.85, 22 - i * 0.95, M[2], M[2], -0.35)
-  for (const [x, z, s2] of [[-24, 14, 1.2], [26, 10, 1.1], [-26, -10, 1], [22, -18, 1.3], [-4, 26, 1.2]] as [number, number, number][]) pine(c, x, z, s2)
   c.sign(k.name, 9, 1.2, 8, 1.6, 24, 0)
 }
 
