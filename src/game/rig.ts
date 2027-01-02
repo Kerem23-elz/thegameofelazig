@@ -3,6 +3,8 @@
  * so a hand really closes round a door handle and a foot stays where it was put down.
  * All places are metres in the space of the person: feet at y = 0, x to the own left, z ahead.
  */
+import type { PropName } from './handprops'
+
 export interface Goal {
   x: number
   y: number
@@ -26,7 +28,14 @@ export interface Rig {
   grip: [number, number]
   jaw?: number
   /** the thing in the right hand */
-  prop?: 'food' | 'cup'
+  prop?: PropName
+  /** the left one */
+  prop2?: PropName
+  propHex?: string
+  /** how much of it is left, 1 = whole */
+  left?: number
+  wrist?: [number, number]
+  turn?: [number, number]
 }
 export const newRig = (): Rig => ({ hand: [null, null], foot: [null, null], knee: [0, 0], lean: 0, roll: 0, headX: 0, headY: 0, wheel: 0, grip: [0.2, 0.2] })
 
@@ -39,7 +48,7 @@ export const hump = (a: number, b: number, c: number, d: number, t: number) => s
 export const mix = (a: number, b: number, k: number) => a + (b - a) * k
 
 export type Gesture = 'door' | 'pickup' | 'give' | 'eat' | 'drink' | 'sit' | 'pat'
-export const LASTS: Record<Gesture, number> = { door: 0.75, pickup: 1.1, give: 1.1, eat: 3.6, drink: 3.2, sit: 1.5, pat: 0.9 }
+export const LASTS: Record<Gesture, number> = { door: 0.75, pickup: 1.1, give: 1.1, eat: 7.2, drink: 5.4, sit: 1.5, pat: 0.9 }
 
 /** everyday movements; t runs in seconds */
 export function gesture(k: Gesture, t: number): Rig {
@@ -76,13 +85,23 @@ export function gesture(k: Gesture, t: number): Rig {
     const o = hump(0, 0.3, 0.6, T, t)
     r.hand[0] = { x: -0.12, y: 1.34 + 0.03 * Math.sin(t * 22), z: 0.5, w: o }
   } else if (k === 'eat' || k === 'drink') {
+    // look at it, lift it, bite or sip, chew with the hand sunk again
     const on = hump(0, 0.35, T - 0.4, T, t)
-    const bite = k === 'eat' ? Math.max(0, Math.sin((t - 0.3) * 5.6)) : hump(0.4, 0.8, 1.3, 1.7, t) + hump(1.8, 2.1, 2.5, 2.8, t)
-    r.hand[0] = { x: mix(-0.14, -0.035, bite), y: mix(1.2, 1.5, bite), z: mix(0.3, 0.17, bite), w: on }
-    r.grip[0] = 0.75
-    r.headX = k === 'eat' ? 0.1 + 0.14 * bite : 0.05 - 0.28 * bite
-    r.jaw = k === 'eat' ? 0.25 + 0.4 * Math.abs(Math.sin(t * 9)) * (1 - bite) + 0.5 * bite : 0.15 * bite
-    r.prop = k === 'eat' ? 'food' : 'cup'
+    const beat = k === 'eat' ? 1.55 : 1.75
+    const n = Math.floor((t - 0.45) / beat),
+      u = (((t - 0.45) % beat) + beat) % beat
+    const live = t > 0.45 && t < T - 0.6
+    const bite = live ? hump(0, 0.38, k === 'eat' ? 0.55 : 0.95, k === 'eat' ? 0.9 : 1.3, u) : 0
+    const nip = live && k === 'eat' ? hump(0.34, 0.42, 0.44, 0.56, u) : 0
+    const chew = live && k === 'eat' ? smooth(0.6, 0.75, u) * (0.5 + 0.5 * Math.sin(t * 11)) * 0.32 : 0
+    r.hand[0] = { x: mix(-0.13, -0.03, bite), y: mix(1.16, k === 'eat' ? 1.475 : 1.49, bite), z: mix(0.3, 0.185 + 0.02 * nip, bite), w: on }
+    r.grip[0] = 0.78
+    r.wrist = [k === 'eat' ? 0.25 * bite : 0.1 + 0.3 * bite, 0]
+    r.headX = k === 'eat' ? 0.16 * (1 - bite) + 0.12 * bite : 0.06 - 0.2 * bite
+    r.headY = (1 - bite) * 0.12 * Math.sin(n * 2.3)
+    r.jaw = k === 'eat' ? 0.9 * hump(0.18, 0.34, 0.38, 0.46, live ? u : 9) + chew : 0.2 * bite
+    r.left = Math.max(0.3, 1 - 0.19 * Math.max(0, live ? n + smooth(0.36, 0.44, u) : t > 1 ? 4 : 0))
+    r.prop = k === 'eat' ? 'kofte' : 'cay'
   } else {
     // down on the edge of a bed or a chair
     const d = smooth(0, 0.95, t)

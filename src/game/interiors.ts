@@ -3,7 +3,8 @@ import * as THREE from 'three'
 import { Collector, plain } from './landmarkmodels'
 import type { ShopKind } from './shopdata'
 import { buildMallInterior } from './mallinterior'
-import { makeClerk } from './humans'
+import { bag, dummy, folded, rail, shoes } from './garments'
+import type { Post, Visitor } from './service'
 import { kitPoster } from './kit'
 import { clearGlass, crate, cup, fridge, gondola, harputPlate, kofteEkmek, loaf, orcik, pestil, simit, tatliTray, till, type Fruit } from './goods'
 
@@ -21,6 +22,9 @@ export interface ShopInterior {
   counterZ: number
   doorX: number
   doorZ: number
+  /** who works here, and the other customers, in world metres */
+  staff: Post[]
+  visitors?: Visitor[]
   /** mall hall: every store counter inside it */
   counters?: { x: number; z: number; brand: import('./malldata').Brand }[]
 }
@@ -109,9 +113,10 @@ export function room(kind: ShopKind, o?: RoomLook): ShopInterior {
   // till
   till(c, 0.95, 1.06, cz)
   // cashier behind the counter
-  const clerk = makeClerk([...(o?.n ?? kind)].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) % 99991, p.accent)
-  clerk.position.set(-0.2, 0, cz - 0.62)
-  g.add(clerk)
+  const seed = [...(o?.n ?? kind)].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) % 99991
+  const staff: Post[] = [{ x: SHOP_IN.x - 0.2, z: SHOP_IN.z + cz - 0.62, yaw: 0, shirt: '#' + new THREE.Color(p.accent).getHexString(), seed }]
+  const visitors: Visitor[] = []
+  const visitor = (x: number, z: number, yaw: number, v: Partial<Visitor> = {}) => visitors.push({ x: SHOP_IN.x + x, z: SHOP_IN.z + z, yaw, shirt: '#888', seed: seed + 17 * (visitors.length + 1), ...v, way: v.way?.map((q, i) => q + (i % 2 ? SHOP_IN.z : SHOP_IN.x)) })
   // brand panel above counter
   const nm: Record<string, string> = { market: 'MARKET', pharmacy: 'ECZANE', bakery: 'FIRIN', cafe: 'KAFE', restaurant: 'LOKANTA', bank: 'BANKA', clothes: 'GİYİM', fan: 'ELAZIĞSPOR' }
   if (o) c.add(new THREE.PlaneGeometry(4.4, 0.62), label(o.n, o.bg, o.fg, 896, 128), c.place(0, 2.45, -hd + 0.05))
@@ -168,16 +173,13 @@ export function room(kind: ShopKind, o?: RoomLook): ShopInterior {
   } else if (o?.look === 'sport') {
     for (const x of [-2.5, 2.5]) {
       c.box(1.7, 0.7, 1.7, x, 0, 0.4, acc, white)
-      for (let i = 0; i < 6; i++) {
-        const m = plain(['#e8e8e4', '#e0582a', '#1d2430'][i % 3], 0.7)
-        c.box(0.13, 0.1, 0.3, x - 0.5 + (i % 3) * 0.5, 0.7, 0.05 + Math.floor(i / 3) * 0.6, m, m)
-      }
+      for (let i = 0; i < 6; i++) shoes(c, x - 0.5 + (i % 3) * 0.5, 0.7, 0.1 + Math.floor(i / 3) * 0.6, 0.3, ['#e8e8e4', '#e0582a', '#1d2430', '#1f6fb2'][(i * 3) % 4])
     }
     for (let i = 0; i < 6; i++) c.sphere(0.14, -hw + 0.4, 0.5 + (i % 2) * 0.55, -1.4 + i * 0.5, plain(['#f2f2ee', '#d9742a', '#e2c23a'][i % 3], 0.6))
     c.box(0.4, 0.04, 3.4, -hw + 0.35, 0.34, -0.1, steel, steel)
     c.box(0.4, 0.04, 3.4, -hw + 0.35, 0.89, -0.1, steel, steel)
-    for (let i = 0; i < 8; i++) c.box(0.4, 0.75, 0.05, hw - 0.4, 0.7, -1.6 + i * 0.3, plain(['#245f9b', '#e06a1b', '#1b1c20', '#e9e9e4'][i % 4], 0.9), acc)
-    c.box(0.03, 0.03, 2.6, hw - 0.4, 1.47, -0.5, steel, steel)
+    rail(c, hw - 0.4, 1.47, -0.5, 2.6, 'z', 'men', 2)
+    dummy(c, 3.3, 2.5, -0.4, 'men', 3)
   } else if (kind === 'market') {
     for (const sx of [-2.6, 0, 2.6]) gondola(c, sx, 0.4, 0, 2.2, 'market', { accent: p.accent })
     gondola(c, -hw + 0.03, -0.6, Math.PI / 2, 2.4, 'market', { both: false, h: 1.9, accent: p.accent })
@@ -275,12 +277,12 @@ export function room(kind: ShopKind, o?: RoomLook): ShopInterior {
     c.cyl(0.9, 0.9, 0.2, -hw + 0.15, 0.4, -hd + 1.4, steel, 20, false, 0, Math.PI / 2)
   } else {
     // clothes: racks + mirror + fitting room
-    for (let r = 0; r < 3; r++) {
-      const rx = -3 + r * 2.4
-      c.cyl(0.02, 0.02, 1.4, rx, 0, 0.4, steel, 6)
-      c.box(1.8, 0.03, 0.03, rx, 1.4, 0.4, steel, steel)
-      for (let i = 0; i < 9; i++) c.box(0.05, 0.7, 0.4, rx - 0.8 + i * 0.2, 0.65, 0.4, plain((kind === 'fan' ? ['#6d1429', '#f4f1ea', '#6d1429', '#f4f1ea', '#1b1c20'] : ['#c0392b', '#2c5f8a', '#e6d9b8', '#222', '#6b8e5a'])[(i + r) % 5], 0.9), plain('#999'))
-    }
+    for (let r = 0; r < 3; r++) rail(c, -2.7 + r * 2.35, 1.5, 0.4, 1.9, 'x', kind === 'fan' ? 'fan' : r === 1 ? 'women' : 'men', r + 1)
+    for (const [dx, v] of [[-3.3, 0], [1.3, 1], [3.5, 2]]) dummy(c, dx, 2.55, dx > 0 ? -0.3 : 0.3, kind === 'fan' ? 'fan' : v === 1 ? 'women' : 'men', v)
+    for (let i = 0; i < 4; i++) shoes(c, hw - 0.3, 0.52, -1.5 + i * 0.42, -Math.PI / 2 - 0.25, ['#e9e6de', '#2c5f8a', '#1d1f22', '#a33a2c'][i])
+    c.box(0.45, 0.5, 1.9, hw - 0.3, 0, -0.9, wood, wood)
+    if (kind !== 'fan') for (let i = 0; i < 4; i++) bag(c, -1.5 + i * 0.55, 1.72, -hd + 0.28, 0.1 * (i - 1), ['#6b3a22', '#1b1c20', '#a8763e', '#7a1f2c'][i])
+    if (kind !== 'fan') c.box(2.5, 0.04, 0.34, -0.7, 1.68, -hd + 0.26, wood, wood)
     if (kind === 'fan') {
       for (const [j, k] of [0, 1, 0].entries()) {
         c.add(new THREE.PlaneGeometry(1.15, 1.35), kitPoster(k, false), c.place(-hw + 0.06, 2.05, -1.7 + j * 1.5, Math.PI / 2))
@@ -294,9 +296,21 @@ export function room(kind: ShopKind, o?: RoomLook): ShopInterior {
     const wear = kind === 'fan' ? ['#6d1429', '#f4f1ea', '#1b1c20'] : ['#c0392b', '#2c5f8a', '#e6d9b8', '#3a3f45', '#6b8e5a']
     for (let r = 0; r < 4; r++) {
       c.box(0.42, 0.025, 2.4, -hw + 0.24, 0.25 + r * 0.38, -0.4, wood, wood)
-      for (let i = 0; i < 7; i++) for (let k = 0; k < 4; k++) c.add(new THREE.CapsuleGeometry(0.02, 0.22, 2, 6).scale(1, 1, 7), plain(wear[(i + r) % wear.length], 0.95), c.place(-hw + 0.26, 0.3 + r * 0.38 + k * 0.042, -1.42 + i * 0.34, 0, 0, Math.PI / 2))
+      for (let i = 0; i < 7; i++) folded(c, -hw + 0.27, 0.268 + r * 0.38, -1.42 + i * 0.34, Math.PI / 2, 3 + ((i * 3 + r) % 3), wear, i + r * 5)
     }
   }
+  if (kind === 'cafe' || kind === 'restaurant') {
+    for (const [i, side] of [[0, -1], [2, 1], ...(kind === 'restaurant' ? [[4, 1]] : [])] as [number, number][]) {
+      const tx = -3 + (i % 3) * 3, tz = 0.3 + Math.floor(i / 3) * 1.7
+      visitor(tx + side * 0.66, tz, side > 0 ? -Math.PI / 2 : Math.PI / 2, { sit: true, eats: kind === 'cafe' ? 'simit' : i === 2 ? 'durum' : 'kofte' })
+    }
+  } else if (kind === 'bank') {
+    visitor(-3.4, 2.15, Math.PI)
+    visitor(2.6, 2.15, Math.PI)
+  } else if (kind !== 'bakery' && o?.look !== 'tyre') {
+    visitor(-2.6, 1.55, Math.PI, { way: [-2.6, 1.55, 0.2, 1.55, -1.2, 1.55] })
+    visitor(2.4, 1.6, Math.PI, { way: [2.4, 1.6, 1.3, 1.6, 3.1, 1.6] })
+  } else visitor(1.9, 1.45, Math.PI)
   c.build(g, false)
   const light = new Lamp('#fff2d6', 5, 14, 1.6)
   light.position.set(0, h - 0.5, 0)
@@ -304,7 +318,7 @@ export function room(kind: ShopKind, o?: RoomLook): ShopInterior {
   g.add(new Glow('#fff6ea', '#8a7a68', 0.5))
   g.position.set(SHOP_IN.x, 0, SHOP_IN.z)
   g.visible = false
-  return { group: g, inX: SHOP_IN.x, inZ: SHOP_IN.z + hd - 1.1, counterX: SHOP_IN.x, counterZ: SHOP_IN.z + cz + 0.9, doorX: SHOP_IN.x, doorZ: SHOP_IN.z + hd - 0.6 }
+  return { group: g, inX: SHOP_IN.x, inZ: SHOP_IN.z + hd - 1.1, counterX: SHOP_IN.x, counterZ: SHOP_IN.z + cz + 0.9, doorX: SHOP_IN.x, doorZ: SHOP_IN.z + hd - 0.6, staff, visitors }
 }
 
 /** the room of a shop, in the colours of its sign */

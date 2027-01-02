@@ -1,3 +1,4 @@
+import { readBothSides } from './signage'
 import { rest as pause } from './util'
 import * as THREE from 'three'
 import type { Heightfield, WorldData } from './data'
@@ -48,6 +49,7 @@ function stopSign(name: string): THREE.MeshBasicMaterial {
   t.colorSpace = THREE.SRGBColorSpace
   t.anisotropy = 4
   m = new THREE.MeshBasicMaterial({ map: t, toneMapped: false, side: THREE.DoubleSide })
+  m.onBeforeCompile = readBothSides
   signCache.set(name, m)
   return m
 }

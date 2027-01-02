@@ -1204,9 +1204,11 @@ function buildFull(spec: CarSpec, color?: string, withLights = false, cust?: Car
     }
   }
   if (k === 'bus') {
-    for (const sx of [-1, 1]) {
-      const t = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.55), decal('ELAZIĞ BELEDİYESİ', 4.2, 0.55, null, '#0b4aa2', 800))
-      t.position.set(sx * (W / 2 + 0.01), 0.82, 0.3)
+    // on the kerb side the words stand left and right of the middle door
+    for (const [sx, text, w, z] of [[1, 'ELAZIĞ BELEDİYESİ', 4.2, 0.3], [-1, 'ELAZIĞ', 1.5, -1.15], [-1, 'BELEDİYESİ', 1.75, 1.85]] as [number, string, number, number][]) {
+      const h = sx > 0 ? 0.55 : 0.4
+      const t = new THREE.Mesh(new THREE.PlaneGeometry(w, h), decal(text, w, h, null, '#0b4aa2', 800))
+      t.position.set(sx * (W / 2 + 0.01), 0.82, z)
       t.rotation.y = sx * Math.PI * 0.5
       body.add(t)
     }

@@ -1,11 +1,12 @@
 import { Glow, Lamp } from '../graphics/lightPool'
 import * as THREE from 'three'
-import { gondola, till } from './goods'
+import { gondola, loaf, till } from './goods'
 import { Collector, plain } from './landmarkmodels'
 import { cardFoliage } from './props'
 import { BRANDS, type Brand } from './malldata'
 import type { ShopInterior } from './interiors'
-import { makeClerk } from './humans'
+import { bag, dummy, folded, rail, shoes, type WearSet } from './garments'
+import type { Post, Visitor } from './service'
 import { kitPoster } from './kit'
 
 /** The shopping-mall hall lives far outside the city next to the shop rooms. One hall serves every mall. */
@@ -75,6 +76,7 @@ export function buildMallInterior(): ShopInterior & { counters: MallCounter[] } 
 
   // ---- 12 store bays, 6 per side ----
   const counters: MallCounter[] = []
+  const staff: Post[] = []
   const nb = Math.floor((hd * 2) / bay)
   BRANDS.forEach((b, k) => {
     const side = k % 2 ? 1 : -1
@@ -100,19 +102,44 @@ export function buildMallInterior(): ShopInterior & { counters: MallCounter[] } 
     c.box(0.9, 0.05, 3.5, cx, 1.05, zc, white, white)
     till(c, cx, 1.1, zc - 0.9, (-side * Math.PI) / 2)
     const sx = cx + side * 0.9
-    const clerk = makeClerk(k * 577 + 31, b.bg)
-    clerk.position.set(sx - side * 0.2, 0, zc + 0.5)
-    clerk.rotation.y = (-side * Math.PI) / 2
-    g.add(clerk)
+    staff.push({ x: MALL_IN.x + sx - side * 0.2, z: MALL_IN.z + zc + 0.5, yaw: (-side * Math.PI) / 2, shirt: b.bg, seed: k * 577 + 31 })
     counters.push({ x: MALL_IN.x + cx - side * 1.1, z: MALL_IN.z + zc, brand: b })
     // back wall: product shelves in the brand colour, a promo poster, and a price-board
-    const cols0 = ['#d34a3a', '#e8b83a', '#3f8f5a', '#3a6bc4', '#f2f2f0', '#9a5aa8', '#1b1c20']
-    for (let lvl = 0; lvl < 3; lvl++) {
-      c.box(0.35, 0.05, bay - 1.2, xb - side * 0.3, 1.0 + lvl * 0.5, zc, steel, steel)
-      for (let j = 0; j < 9; j++) c.box(0.25, 0.32, 0.55, xb - side * 0.3, 1.05 + lvl * 0.5, zc - 3.2 + j * 0.8, plain(cols0[(j + lvl * 2 + k) % cols0.length], 0.6), plain('#999'))
+    // what stands on them is what the shop sells
+    const ry0 = (-side * Math.PI) / 2,
+      xs = xb - side * 0.34
+    const wears: WearSet = b.id === 'elazigspor' ? 'fan' : k % 3 === 1 ? 'women' : 'men'
+    const goods = b.look === 'shelf' && b.id !== 'dr'
+    if (goods) gondola(c, xb - side * 0.1, zc, ry0, bay - 1.4, b.kind === 'pharmacy' ? 'pharmacy' : 'market', { both: false, h: 2.1, accent: b.bg, seed: k + 9 })
+    for (let lvl = 0; lvl < (goods ? 0 : 3); lvl++) {
+      const y = 1.05 + lvl * 0.5
+      c.box(0.42, 0.04, bay - 1.2, xb - side * 0.28, y - 0.04, zc, wood, steel)
+      for (let j = 0; j < 17; j++) {
+        const z = zc - 3.2 + j * 0.4,
+          q = j * 5 + lvl * 3 + k
+        if (b.look === 'rack') {
+          if (lvl === 2) j % 2 ? shoes(c, xs, y, z, ry0 + 0.3, ['#ece9e1', '#23262b', '#7a4a2c', '#2f5d8c'][q % 4]) : bag(c, xs, y, z, ry0, ['#1b1c20', '#6b3a22', '#b08a62', '#7a1f2c'][q % 4])
+          else folded(c, xs, y, z, ry0, 3 + (q % 4), b.id === 'elazigspor' ? ['#6d1429', '#f4f1ea', '#1b1c20'] : ['#2c3f5f', '#e9e6de', '#6b8e5a', '#8a2f3a', '#3a3f45', '#c9b48a'], q)
+        } else if (b.look === 'sport' && b.id !== 'autoplus') shoes(c, xs, y, z, ry0 + 0.35, ['#e4572e', '#1f6fb2', '#22262b', '#3f9d5a', '#f0ede4', '#f2b632'][q % 6])
+        else if (b.look === 'sport') c.cyl(0.07, 0.07, 0.22 + (q % 3) * 0.04, xs, y, z, plain(['#1c1f24', '#c4232b', '#d9a520', '#2b5fa3'][(q >> 1) % 4], 0.45, 0.2), 14)
+        else if (b.look === 'tech') {
+          // boxed telephones, headphones on their stands
+          if (lvl === 1 && j % 2) {
+            c.add(new THREE.TorusGeometry(0.085, 0.012, 8, 20, Math.PI), plain('#1b1d21', 0.4), c.place(xs, y + 0.13, z, ry0))
+            for (const e of [-0.085, 0.085]) c.cyl(0.04, 0.04, 0.03, xs, y + 0.12, z + e, plain(q % 2 ? '#1b1d21' : '#e8e6e1', 0.5), 14, false, Math.PI / 2)
+          } else for (let n = 0; n < 2 + (q % 3); n++) c.box(0.17, 0.05, 0.1, xs, y + n * 0.052, z, plain(['#f4f4f2', '#1b1d21', '#dfe5ea'][(q >> 1) % 3], 0.5), plain('#c9ccd0', 0.5), ry0 + (n % 2) * 0.06)
+        } else if (b.look === 'cinema') c.cyl(0.085, 0.06, 0.2, xs, y, z, plain(j % 2 ? '#c4232b' : '#f4efe4', 0.7), 14)
+        else if (b.look === 'bank') c.box(0.28, 0.3, 0.07, xs, y, z, plain(['#1f5d43', '#2b2f36', '#8a2a2a'][(q >> 2) % 3], 0.7), plain('#ddd8cc', 0.8))
+        else if (b.id === 'dr') for (let n = 0; n < 7; n++) c.box(0.17, 0.21 + ((q + n * 3) % 4) * 0.018, 0.045, xs, y, z - 0.16 + n * 0.052, plain(['#7a2a2a', '#23395b', '#d8c9a3', '#2f5d4a', '#1f1f23', '#c9822b', '#e8e4da'][(q + n * 3) % 7], 0.75))
+        else if (b.look === 'cafe') {
+          if (b.id === 'starbucks') (q % 3 ? c.cyl(0.04, 0.034, 0.1, xs, y, z, white, 14) : c.cyl(0.06, 0.06, 0.2, xs, y, z, plain('#3b2416', 0.5), 14))
+          else if (lvl === 0) j % 2 && loaf(c, xs, y, z, ry0, 1)
+          else c.cyl(0.11, 0.07, 0.04 + (q % 4) * 0.02, xs, y, z, plain(b.id === 'sofra' ? '#b4672f' : '#f2ede2', 0.4, b.id === 'sofra' ? 0.7 : 0), 18)
+        }
+      }
     }
     c.add(new THREE.PlaneGeometry(2.6, 1.0), sign(b.n.toUpperCase() + ' · FIRSAT', b.bg, b.fg), c.place(xb - side * 0.15, 3.0, zc, side > 0 ? -Math.PI / 2 : Math.PI / 2))
-    c.add(new THREE.PlaneGeometry(1.2, 0.6), sign('₺ İNDİRİM %30', '#c0392b', '#ffffff'), c.place(cx - side * 0.5, 2.55, zc + 1.4, side > 0 ? -Math.PI / 2 : Math.PI / 2))
+    c.add(new THREE.PlaneGeometry(1.2, 0.6), sign('₺ İNDİRİM %30', '#c0392b', '#ffffff'), c.place(xb - side * 0.14, 3.0, zc + 2.15, side > 0 ? -Math.PI / 2 : Math.PI / 2))
     // themed props
     const cols = ['#d34a3a', '#e8b83a', '#3f8f5a', '#3a6bc4', '#f2f2f0', '#9a5aa8', '#1b1c20']
     if (b.look === 'rack') {
@@ -121,20 +148,8 @@ export function buildMallInterior(): ShopInterior & { counters: MallCounter[] } 
         cols.splice(0, cols.length, '#6d1429', '#f4f1ea', '#6d1429', '#1b1c20')
         for (const [j, k2] of [0, 1, 0, 1].entries()) c.add(new THREE.PlaneGeometry(1.1, 1.3), kitPoster(k2, j > 1), c.place(xb - side * 0.5, 2.0, zc - 2.7 + j * 1.8, side > 0 ? -Math.PI / 2 : Math.PI / 2))
       }
-      for (const dz of [-2.8, 2.8]) {
-        const mx = side * (cw + 1.2)
-        c.cyl(0.22, 0.26, 0.7, mx, 0.55, zc + dz, acc, 10)
-        c.cyl(0.2, 0.3, 0.65, mx, 0.0, zc + dz, plain('#2a2d33'), 10)
-        c.sphere(0.12, mx, 1.4, zc + dz, plain('#e8e2d6', 0.6))
-        c.cyl(0.03, 0.03, 1.2, mx, 0, zc + dz, steel, 6)
-      }
-      for (let r = 0; r < 2; r++) {
-        const rx = side * (cw + 2.2 + r * 2.4)
-        c.cyl(0.02, 0.02, 1.5, rx, 0, zc - 1.8, steel, 6)
-        c.cyl(0.02, 0.02, 1.5, rx, 0, zc + 1.8, steel, 6)
-        c.box(0.03, 0.03, 3.6, rx, 1.5, zc, steel, steel)
-        for (let j = 0; j < 14; j++) c.box(0.4, 0.8, 0.05, rx, 0.65, zc - 1.6 + j * 0.25, plain(cols[(j + k) % cols.length], 0.9), plain('#999'))
-      }
+      for (const [v, dz] of [-3.1, -2.2, 3].entries()) dummy(c, side * (cw + 0.9), zc + dz, ry0 + (v - 1) * 0.25, wears === 'fan' ? 'fan' : v % 2 ? 'women' : 'men', v + k)
+      for (let r = 0; r < 2; r++) rail(c, side * (cw + 2.2 + r * 1.9), 1.5, zc, 3.7, 'z', wears === 'fan' ? 'fan' : r ? 'women' : 'men', k + r)
       c.box(0.06, 2.0, 1.2, side * (hw - 0.3), 0.1, zc - 2.6, steel, new THREE.MeshBasicMaterial({ color: '#cfe3ef', toneMapped: false }))
     } else if (b.look === 'shelf') {
       for (let r = 0; r < 2; r++) {
@@ -174,13 +189,18 @@ export function buildMallInterior(): ShopInterior & { counters: MallCounter[] } 
         c.box(0.7, 1.7, 0.6, side * (cw + 1.4), 0, zc - 1.5 + j * 3, dark, steel)
         c.box(0.04, 0.3, 0.45, side * (cw + 1.4) - side * 0.35, 1.25, zc - 1.5 + j * 3, new THREE.MeshBasicMaterial({ color: '#7fe3a6', toneMapped: false }), dark)
       }
+    } else if (b.id === 'autoplus') {
+      // tyres on their stand, cans of oil
+      for (let r = 0; r < 2; r++) for (let j = 0; j < 6; j++) c.add(new THREE.TorusGeometry(0.24, 0.1, 12, 26), dark, c.place(side * (cw + 2.2), 0.36 + r * 0.72, zc - 2 + j * 0.3, Math.PI / 2, 0, 0, 1, 1, 1))
+      c.box(1.4, 0.8, 1.6, side * (cw + 3.4), 0, zc + 1.4, acc, acc2)
+      for (let j = 0; j < 20; j++) c.box(0.12, 0.26, 0.19, side * (cw + 3.4) - 0.55 + (j % 5) * 0.27, 0.8, zc + 0.8 + Math.floor(j / 5) * 0.38, plain(['#1c1f24', '#d9a520', '#c4232b'][Math.floor(j / 5) % 3], 0.45), plain('#e8e6e1', 0.5))
     } else {
-      for (let r = 0; r < 2; r++) {
-        const rx = side * (cw + 2.4 + r * 2.4)
-        c.box(1.4, 0.9, 1.4, rx, 0, zc - 1.2, acc, acc2)
-        c.box(1.4, 0.9, 1.4, rx, 0, zc + 1.2, acc2, acc)
-      }
-      for (let j = 0; j < 4; j++) c.cyl(0.4, 0.4, 0.1, side * (cw + 3.4), 0.0 + j * 0.0, zc - 2.7 + j * 1.8, dark, 12)
+      rail(c, side * (cw + 2.2), 1.5, zc - 1, 2.6, 'z', 'men', k)
+      // balls in a cage, bicycles of the children's range
+      for (let j = 0; j < 14; j++) c.sphere(0.115, side * (cw + 3.9) + ((j % 3) - 1) * 0.24, 0.16 + Math.floor(j / 6) * 0.2, zc + 1.2 + (Math.floor(j / 3) % 2) * 0.24, plain(['#f4f4f0', '#e4572e', '#2b2b2b', '#f2b632'][j % 4], 0.5))
+      for (const ex of [-0.42, 0.42]) for (const ez of [-0.2, 0.44]) c.cyl(0.012, 0.012, 0.9, side * (cw + 3.9) + ex, 0, zc + 1.2 + ez, steel, 6)
+      for (const y of [0.45, 0.9]) for (const ez of [-0.2, 0.44]) c.box(0.84, 0.014, 0.014, side * (cw + 3.9), y, zc + 1.2 + ez, steel, steel)
+      for (const [v, dz] of [-3, 3].entries()) dummy(c, side * (cw + 0.9), zc + dz, ry0, 'men', v + 3)
     }
   })
 
@@ -233,5 +253,12 @@ export function buildMallInterior(): ShopInterior & { counters: MallCounter[] } 
     doorX: MALL_IN.x,
     doorZ: MALL_IN.z + hd - 0.8,
     counters,
+    staff,
+    // people strolling along the hall
+    visitors: Array.from({ length: 10 }, (_, i): Visitor => {
+      const x = MALL_IN.x + (i % 2 ? 1 : -1) * (4.3 + (i % 3) * 0.45),
+        z = MALL_IN.z - 20 + i * 4.3
+      return { x, z, yaw: i % 2 ? Math.PI / 2 : -Math.PI / 2, shirt: '#888', seed: 900 + i * 31, way: [x, z, x, z + 9 - (i % 4) * 5, x, z + 3] }
+    }),
   }
 }

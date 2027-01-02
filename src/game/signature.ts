@@ -7,6 +7,7 @@ import { shared } from './shared'
 import { cardFoliage } from './props'
 import { ataturkStadyumu } from './stadium'
 import { huzurlu7 } from './apartments'
+import { ataturkMonument } from './monument'
 import { CELL, clamp, facadeMat, plain, type Collector, type Ctx } from './landmarkmodels'
 
 // ---------- shared helpers ----------
@@ -868,26 +869,8 @@ function modernMosque(k: Ctx, o: { wall: string; dome: 'lead' | 'copper' | 'gree
 
 // ---------- monuments / small sites ----------
 function ataturkAniti(k: Ctx) {
-  const { c } = k
-  const m = plain('#d8d3c6', 0.6)
-  for (let i = 0; i < 4; i++) c.cyl(11 - i * 1.4, 11 - i * 1.4 + 0.2, 0.35, 0, i * 0.35, 0, plain('#bdb6a6'), 28)
-  c.box(5.5, 4.6, 3.4, 0, 1.4, 0, m, m)
-  c.box(7.2, 0.5, 4.4, 0, 6.0, 0, plain('#c9c2b0'), plain('#c9c2b0'))
-  // bronze figure: legs, coat, torso, head, raised hand
-  const br = plain('#4b4637', 0.4, 0.7)
-  c.cyl(0.55, 0.7, 1.6, 0, 6.5, 0, br, 10)
-  c.cone(0.95, 2.2, 0, 7.4, 0, br, 10)
-  c.cyl(0.5, 0.62, 1.2, 0, 8.4, 0, br, 10)
-  c.sphere(0.42, 0, 9.85, 0, br)
-  c.cyl(0.12, 0.14, 1.5, 0.75, 8.6, 0.1, br, 6, false, 0, -0.5)
-  // relief walls behind
-  for (const s of [-1, 1]) {
-    c.box(0.8, 5.5, 8, s * 7.8, 0, -3.4, m, plain('#c9c2b0'))
-    c.box(0.9, 2.6, 5.4, s * 7.85, 1.4, -3.4, plain('#8a8068', 0.6), plain('#8a8068'))
-  }
-  c.box(16.4, 0.8, 0.8, 0, 5.5, -7.4, m, m)
-  for (const s of [-1, 1]) c.flag(s * 12, 0, 6, 12)
-  for (const s of [-1, 1]) leafTree(c, s * 14, -4, 1.4)
+  ataturkMonument(k.c, plain)
+  for (const s of [-1, 1]) leafTree(k.c, s * 13.4, -6.5, 1.4)
 }
 function beyazCesme(k: Ctx) {
   const { c } = k

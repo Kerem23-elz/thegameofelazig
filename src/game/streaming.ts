@@ -305,7 +305,7 @@ export class WorldStreamer {
    * Switches off, for one picture, every piece that neither the camera nor a shadow map drawn in it can see. three tests each
    * mesh by itself, four times over with the shadow maps; whole districts behind the player fall out here with one test.
    */
-  cull(cam: THREE.PerspectiveCamera, shadows: THREE.Frustum[], hide = false, cars: THREE.Object3D[] = []) {
+  cull(cam: THREE.PerspectiveCamera, shadows: THREE.Frustum[], hide = false, cars: THREE.Object3D[] = [], own?: THREE.Object3D) {
     cam.updateMatrixWorld()
     this.view.setFromProjectionMatrix(this.m4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse), cam.coordinateSystem, cam.reversedDepth)
     const occ = hide ? this.occluder : null
@@ -321,8 +321,25 @@ export class WorldStreamer {
         o.visible = false
         this.away.push(o)
       }
+    // on a phone the seats behind tinted glass cost as many draws as the whole body and are not made out from outside
+    if (occ && this.tiny)
+      for (const o of own ? [...cars, own] : cars) {
+        if (!o.visible || o.position.distanceToSquared(cam.position) < 20) continue
+        let c = this.cabins.get(o)
+        if (c === undefined) this.cabins.set(o, (c = o.getObjectByName('interior') ?? null))
+        if (!c?.visible) continue
+        c.visible = false
+        this.away.push(c)
+      }
     for (const [o, s] of this.balls) {
-      if (!o.visible || (this.view.intersectsSphere(s) && !occ?.hides(this.boxOf(o)))) continue
+      if (!o.visible) continue
+      // a few pixels on a phone: gone before anyone misses it
+      if (occ && this.tiny && s.radius < this.tiny * cam.position.distanceTo(s.center)) {
+        o.visible = false
+        this.away.push(o)
+        continue
+      }
+      if ((this.view.intersectsSphere(s) && !occ?.hides(this.boxOf(o)))) continue
       let lit = false
       for (const f of shadows) if (f.intersectsSphere(s)) lit = true
       if (lit) continue
@@ -330,6 +347,8 @@ export class WorldStreamer {
       this.away.push(o)
     }
   }
+  private tiny = 0
+  private cabins = new WeakMap<THREE.Object3D, THREE.Object3D | null>()
   /** after the picture: everything as it was */
   uncull() {
     for (const o of this.away) o.visible = true
@@ -377,6 +396,7 @@ export class WorldStreamer {
 
   /** quality scales every cap: phones stream a smaller world, ultra a bigger one */
   setQuality(q: string, load = 1) {
+    this.tiny = q === 'low' ? 0.009 : q === 'medium' ? 0.005 : 0
     this.k = (q === 'low' ? 0.5 : q === 'medium' ? 0.75 : q === 'ultra' ? 1.15 : 1) * load
     this.lastX = 1e9
   }

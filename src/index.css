@@ -1926,3 +1926,18 @@ html.portrait .pause-card, html.portrait .poi-card { max-width: 94vw; }
 }
 /* upright the pedals reach under the middle: the button goes above them */
 html.portrait .prompt.tap { bottom: calc(3vh + 196px + env(safe-area-inset-bottom)); max-width: 52vw; }
+
+/* stories in several steps, and the dance */
+.mission.saga { border-left-color: #c2415c; }
+.mission.saga.low { top: 204px; }
+.mission.saga p { margin: 4px 0 0; font-size: 13px; line-height: 1.35; }
+.beat { position: absolute; left: 50%; bottom: 17%; width: min(420px, 74vw); transform: translateX(-50%); text-align: center; text-shadow: 0 1px 5px rgba(0, 0, 0, 0.9); }
+.beat b { font-size: 24px; color: #ffd28a; }
+.beat div { position: relative; height: 12px; margin: 8px 0 6px; border-radius: 6px; background: rgba(0, 0, 0, 0.55); }
+.beat span { position: absolute; left: 50%; top: -5px; width: 27%; height: 22px; transform: translateX(-50%); border-radius: 8px; background: rgba(255, 190, 90, 0.3); border: 1px solid #ffbe5a; }
+.beat i { position: absolute; top: -3px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: #fff3d0; box-shadow: 0 0 14px 4px #ff9a2e; }
+@media (max-width: 900px), (max-height: 520px) {
+  .mission.saga.low { top: 112px; }
+  .mission.saga p { font-size: 11px; }
+}
+html.portrait .mission.saga.low { top: calc(178px + env(safe-area-inset-top)); }

@@ -12,6 +12,7 @@ import type { Who } from './pals'
 import type { Rig } from './rig'
 import { HAIR, JACKETS, PANTS, PART, SCARF, SHIRTS, SKIN } from './humans'
 import { bodyPart } from './body'
+import { DRINKS, HANGS, LEVEL, PROPS, propGeometry, type PropName } from './handprops'
 import type { NpcDef } from './shops'
 import { mayWalk, type Arm } from './junctions'
 import { WALK_UP, asphaltLift } from './roads'
@@ -94,6 +95,11 @@ export interface Ped {
   cheer?: boolean
   hug?: boolean // arms round the shoulders of the two beside
   grief?: boolean // hands on the head
+  /** a thing in the right hand that is simply carried */
+  carry?: PropName
+  carryHex?: string
+  /** hair, hems and bags swing after the body: place and speed */
+  loose?: Float32Array
   rig?: Rig // where hands, feet and hips have to be (rig.ts)
   fell?: number // how far the person still lies after a fall
   fellAt?: number
@@ -142,6 +148,12 @@ interface Way {
 
 const m4 = new THREE.Matrix4()
 const root = new THREE.Matrix4()
+const hm = new THREE.Matrix4(),
+  sm = new THREE.Matrix4(),
+  one = new THREE.Vector3(1, 1, 1),
+  WR: [number, number] = [0, 0],
+  TN: [number, number] = [0, 0],
+  LO = new Float32Array(4)
 const CAPS = ['#23262b', '#6d1429', '#2c3a4d', '#5d5a50']
 const q = new THREE.Quaternion()
 const e = new THREE.Euler()
@@ -152,7 +164,7 @@ const mixC = new THREE.Color()
 const IRIS = ['#5a3218', '#4a2a14', '#6b4423', '#3a2212', '#6d5a2c', '#4c5f4a', '#5a3a1e']
 
 type Gun = 'bat' | 'pistol' | 'smg' | 'shotgun' | 'rpg'
-type Names = Gun | 'food' | 'cup' | 'kitArm' | 'kitArm#'
+type Names = Gun | Exclude<PropName, 'food' | 'cup'> | 'kitArm' | 'kitArm#'
 /** sculpted full-detail bodies are drawn for at most this many people */
 const HI_MAX = 7
 /** metres within which the finest bodies are used */
@@ -211,8 +223,9 @@ export class Pedestrians {
       cap(hi ? 'kitArm#' : 'kitArm', a, (hi ? HI_MAX : this.max + 150) * 2, bodyMaterial('knit', kitMaterial(bodyPart('torso', true), 'sleeve', a)))
     }
     for (const g of GUNS) cap(g as Names, PART[g as Gun], this.max, std(g === 'bat' ? 0.7 : 0.38, g === 'bat' ? 0 : 0.6, false))
-    cap('food', PART.food, 24, std(0.9, 0, false))
-    cap('cup', PART.cup, 24, std(0.2, 0.1, false))
+    const held = std(0.62)
+    held.side = THREE.DoubleSide
+    for (const n of PROPS) cap(n, propGeometry(n), n === 'poset' || n === 'telefon' ? 60 : 24, held)
     const blank = () => this.blank()
     for (let i = 0; i < this.max; i++) this.peds.push(blank())
     this.hero = blank()
@@ -387,6 +400,9 @@ export class Pedestrians {
   }
   /** footballers and the queue at the ticket office, moved by match.ts */
   extras: Ped[] = []
+  /** passengers at the bus stop, guests and dancers of a wedding */
+  riders: Ped[] = []
+  troupe: Ped[] = []
   /** people in the room the player is in */
   indoor: Ped[] = []
   /** those who go along with the player */
@@ -712,6 +728,7 @@ export class Pedestrians {
     p.sleeves = Math.random() < 0.4
     p.phase = Math.random() * 6.28
     p.thief = false
+    p.carry = Math.random() < 0.13 ? 'poset' : undefined
     p.shirtHex = p.pantsHex = p.kit = undefined
     p.girth = 0.93 + Math.random() * 0.2
     p.gakgos = !p.female && !p.coat && Math.random() < 0.07 // the older men of Harput still dress like this
@@ -1039,7 +1056,7 @@ export class Pedestrians {
     for (const k of Object.keys(this.meshes) as Names[]) this.n[k] = 0
     const crowd = this.people
     crowd.begin()
-    const list = [...this.peds.slice(0, Math.min(this.count, this.peds.length)), ...this.visNpcs, ...this.cops, ...this.guests, ...this.extras, ...this.indoor, ...this.buddies, this.hero]
+    const list = [...this.peds.slice(0, Math.min(this.count, this.peds.length)), ...this.visNpcs, ...this.cops, ...this.guests, ...this.extras, ...this.riders, ...this.troupe, ...this.indoor, ...this.buddies, this.hero]
     // the nearest few get the finest bodies
     const near = list
       .filter((p) => p.active && !p.hero && (p.x - this.eye.x) ** 2 + (p.z - this.eye.z) ** 2 < NEAR * NEAR)
@@ -1065,6 +1082,23 @@ export class Pedestrians {
       im.instanceMatrix.needsUpdate = true
       if (im.instanceColor) im.instanceColor.needsUpdate = true
     }
+  }
+
+  /** something in the hand: gripped, level like a tray, or hanging from the fingers */
+  private hold(n: PropName, i: 0 | 1, hex: string, left: number, lo: Float32Array) {
+    const k = n === 'food' ? 'kofte' : n === 'cup' ? 'cay' : n
+    const hang = HANGS.has(k)
+    if (hang || LEVEL.has(k)) {
+      pp.set(0, -0.085, hang ? 0 : 0.03).applyMatrix4(joints[BONE.hand + i])
+      // the way of the forearm, seen from above
+      const f = joints[BONE.fore + i].elements
+      q.setFromEuler(e.set(hang ? lo[1] * 2.4 : 0, hang ? 1.57 : Math.atan2(-f[4], -f[6]), hang ? lo[0] * 2.4 : 0, 'YXZ'))
+      hm.compose(pp, q, one.setScalar(1))
+    } else {
+      hm.copy(joints[BONE.fore + i])
+      if (left < 1 && !DRINKS.has(k)) hm.multiply(sm.makeTranslation(0, 0, -0.02).scale(one.set(1, 1, 1))).multiply(sm.makeScale(1, 1, left))
+    }
+    this.put(k, m4.multiplyMatrices(root, hm), hex)
   }
 
   private drawOne(p: Ped, lv: number, dt: number) {
@@ -1148,6 +1182,27 @@ export class Pedestrians {
     o.curl = grip || p.gun ? 1 : 0.14 + 0.3 * o.run
     o.curlL = grip || (p.aim !== undefined && (p.aim2 || p.gun === 'pistol')) ? 1 : 0.14 + 0.3 * o.run
     const idle = Math.floor(seed * 7) % 5
+    const phone = idle === 4 && !p.hero && !p.npc && !p.carry && still > 0.6 && !talk && !p.sit && !p.mode
+    if (!p.hero) {
+      o.hw = 1 + 0.045 * Math.sin(seed * 12.9)
+      o.hh = 1 + 0.032 * Math.sin(seed * 7.3 + 1)
+    } else o.hw = o.hh = undefined
+    // fingers never quite rest
+    o.wrist = WR
+    o.turn = TN
+    for (const i of [0, 1]) {
+      const g = Math.sin(t * 0.7 + seed * 3 + i * 2) * 0.5 + Math.sin(t * 1.9 + seed + i) * 0.25
+      if (!grip && !p.gun) {
+        const f = 0.07 * g * still + (talk ? 0.22 * Math.sin(t * 2.3 + i * 1.9 + seed + 0.6) : 0)
+        if (i) o.curlL += f
+        else o.curl += f
+      }
+      WR[i] = talk ? -0.25 * Math.sin(t * 2.3 + i * 1.9 + seed - 0.5) : 0.1 * g * still - 0.12 * Math.sin(o.cyc * 6.283 + (i ? 3.14 : 0)) * o.walk
+      TN[i] = talk ? 0.75 * Math.max(0, Math.sin(t * 1.15 + i * 1.4 + seed)) : 0
+    }
+    if (p.carry && !HANGS.has(p.carry)) o.curl = 0.72
+    else if (p.carry) o.curl = 0.9
+    if (phone) o.curl = 0.6
     let fast = 9
     if (!p.armS) p.armS = new Float32Array(8)
     for (const i of [0, 1]) {
@@ -1179,7 +1234,21 @@ export class Pedestrians {
           bend = -0.82
         }
       }
-      if (talk) {
+      if (phone && i === 0) {
+        // reading something on the telephone
+        ax = -0.62
+        ay = 0.5
+        az = 0
+        bend = -1.5
+        o.headX = 0.36 + 0.03 * Math.sin(t * 0.5 + seed)
+        o.headY = -0.05
+      }
+      if (p.carry && i === 0 && !HANGS.has(p.carry)) {
+        ax = -0.3 + swing * 0.08
+        ay = 0.25
+        bend = -1.25
+      } else if (p.carry && i === 0) ax *= 0.35
+      if (talk && !(p.carry && i === 0)) {
         // hands speak too
         const g = Math.sin(t * 2.3 + i * 1.9 + seed) * 0.5 + 0.5
         ax = -0.25 - 0.4 * g
@@ -1290,9 +1359,26 @@ export class Pedestrians {
       o.curl = rig.grip[0]
       o.curlL = rig.grip[1]
       if (rig.jaw !== undefined) o.jaw = rig.jaw
+      for (const i of [0, 1]) {
+        if (rig.hand[i]) WR[i] = TN[i] = 0
+        if (rig.wrist) WR[i] = rig.wrist[i]
+        if (rig.turn) TN[i] = rig.turn[i]
+      }
     }
     solve(o, this.bones)
-    const row = this.people.pose(this.bones)
+    // a spring holds what hangs loose: it lags, swings past and settles
+    const lo = (p.loose ??= new Float32Array(4)),
+      hd = Math.min(0.05, dt)
+    const bob = Math.sin(c2 * 2) * o.walk
+    lo[2] += ((-spin * 0.012 + Math.sin(c2) * o.walk * 0.012 - lo[0]) * 70 - lo[2] * 5) * hd
+    lo[3] += ((-Math.min(0.11, spd * 0.02) + bob * 0.006 - lo[1]) * 70 - lo[3] * 5) * hd
+    lo[0] = Math.max(-0.12, Math.min(0.12, lo[0] + lo[2] * hd))
+    lo[1] = Math.max(-0.16, Math.min(0.1, lo[1] + lo[3] * hd))
+    LO[0] = lo[0]
+    LO[1] = lo[1]
+    LO[2] = 0.006 * o.walk
+    LO[3] = seed
+    const row = this.people.pose(this.bones, LO)
     if (row < 0) return
     // falling: over the heels, then flat on the ground
     const tilt = down || up ? -(1 - (1 - fall) ** 2) * 1.5 * (up ? fall * fall : 1) : (p.stagger ?? 0) > 0 ? -0.22 : 0
@@ -1344,7 +1430,9 @@ export class Pedestrians {
     // ---- what hangs on a single bone: shirt sleeves of the club, weapons ----
     if (lv < 2 && kit !== undefined)
       for (const i of [0, 1]) this.put(lv ? 'kitArm' : 'kitArm#', m4.multiplyMatrices(root, joints[BONE.arm + i]), i ? KIT_CODE[kit] : kit ? '#ff00ff' : '#0000ff')
-    if (rig?.prop && lv < 2) this.put(rig.prop, m4.multiplyMatrices(root, joints[BONE.fore]), rig.prop === 'food' ? '#e9dfc8' : '#a8461c')
+    const prop = down ? undefined : rig ? rig.prop : (p.carry ?? (phone ? 'telefon' : undefined))
+    if (rig?.prop2 && lv < 2) this.hold(rig.prop2, 1, '#ffffff', 1, lo)
+    if (prop && lv < 2) this.hold(prop, 0, rig?.propHex ?? p.carryHex ?? '#ffffff', rig?.left ?? 1, lo)
     else if (p.gun && !down) this.put(p.gun, m4.multiplyMatrices(root, joints[BONE.fore]), GUN_COL[p.gun])
   }
 }

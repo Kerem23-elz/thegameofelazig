@@ -80,6 +80,26 @@ export function Phone({ game, hud, onClose }: { game: Game; hud: Hud; onClose: (
               const st = game.storyInfo()
               const goals = (
                 <>
+                  <h3>Hikâye görevleri</h3>
+                  {(game.saga?.list() ?? []).map((q) => (
+                    <div className={`job${q.on ? ' active' : ''}`} key={q.id}>
+                      <b>{q.done && <Icon name="check" size={14} />} {q.title}</b>
+                      <small>
+                        {q.who} · <em>₺{(q.done ? Math.round(q.reward / 4) : q.reward).toLocaleString('tr-TR')}</em>
+                      </small>
+                      <p>{q.on ? `${q.step + 1}/${q.steps} · ${q.text}` : q.intro}</p>
+                      <button
+                        onClick={() => {
+                          if (q.on) game.saga?.stop()
+                          else game.saga?.start(q.id)
+                          force((n) => n + 1)
+                          if (!q.on) onClose()
+                        }}
+                      >
+                        {q.on ? 'Vazgeç' : q.done ? 'Yeniden yaşa' : 'Başla'}
+                      </button>
+                    </div>
+                  ))}
                   <h3>Hedefler</h3>
                   {game.goalList().map((g) => (
                     <div className="job" key={g.id} style={g.done ? { opacity: 0.55 } : undefined}>

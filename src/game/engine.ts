@@ -24,6 +24,9 @@ import { Pedestrians } from './pedestrians'
 import { Boarding } from './boarding'
 import { CarDoor } from './cardoor'
 import { gesture, hump, LASTS, newRig, type Gesture } from './rig'
+import { Service } from './service'
+import { BusLine } from './busline'
+import { DRINKS, propOf, type PropName } from './handprops'
 import { addPassenger, DEFAULT_LOOK, populateCar, type Look } from './humans'
 import { EXTRA_LANDMARKS } from './signature'
 import { JOBS } from './careerdata'
@@ -31,6 +34,7 @@ import { CATALOG, GREET, type Item } from './shopdata'
 import type { Shop } from './shops'
 import { HOME, grandparentsAtHome } from './home'
 import { Company, type Here } from './company'
+import { Sagas } from './saga'
 import { FOLK, isPal, type Plan, type Who } from './pals'
 import { Career, newCareer, type CareerState } from './career'
 import { OWN, WorkWorld } from './workworld'
@@ -83,6 +87,9 @@ export interface Hud {
   stars: number
   evade: number
   mission: { name: string; dist: number; time: number; reward: number } | null
+  /** the story going on, and the bar of the dance */
+  saga: { title: string; text: string } | null
+  beat: { at: number; hits: number; need: number; left: number; say: string } | null
   waypointDist: number
   prompt: string
   radio: string
@@ -199,6 +206,8 @@ export class Game {
     stars: 0,
     evade: 0,
     mission: null,
+    saga: null,
+    beat: null,
     waypointDist: 0,
     prompt: '',
     radio: STATIONS[0],
@@ -593,6 +602,49 @@ export class Game {
   kin: KinHome | null = null
   /** family and friends */
   company!: Company
+  saga: Sagas | null = null
+  private makeSaga() {
+    const w = this.world
+    return new Sagas({
+      scene: this.scene,
+      hf: w.hf,
+      peds: this.peds,
+      match: this.match,
+      company: () => this.company,
+      me: () => this.me(),
+      outside: () => this.onFoot && !this.inShop && !this.inHome && !this.inStand && !this.job && this.hud.mode === 'play',
+      inStand: () => this.inStand,
+      hour: () => this.sky.hour,
+      setHour: (h) => this.sky.setHour(h),
+      find: (q) => this.searchPlaces(q)[0],
+      open: (x, z, r) => {
+        // the nearest spot without houses and roads, going round in a spiral
+        for (let i = 0; i < 900; i++) {
+          const a = i * 2.4,
+            d = Math.sqrt(i) * 4,
+            px = x + Math.cos(a) * d,
+            pz = z + Math.sin(a) * d
+          if (w.roadIndex.clearance(px, pz, r + 8) < r || w.bIndex.insideAny(px, pz, r)) continue
+          const h = [0, 1, 2, 3, 4, 5].map((k) => w.hf.at(px + Math.cos(k * 1.047) * r, pz + Math.sin(k * 1.047) * r))
+          if (Math.max(...h) - Math.min(...h) < 1.3) return { x: px, z: pz }
+        }
+        return { x, z }
+      },
+      way: (x, z) => this.setWaypoint(x, z),
+      say: (p, t, n) => this.sayOver(p, t, n),
+      notify: (t, k) => this.notify(t, k),
+      chime: (up) => this.audio.chime(up),
+      drum: (n, v) => this.audio.davulZurna(n, v),
+      applause: () => this.audio.applause(0.8),
+      pay: (n) => {
+        this.money += n
+        this.stats.missions++
+        this.save()
+      },
+      ear: () => this.camera.position,
+      night: () => this.sky.night,
+    })
+  }
   brain = new Brain()
   private bubbles: Bubbles | null = null
   private mate: Ped | null = null
@@ -870,7 +922,8 @@ export class Game {
     this.post = new PostFX(this.renderer, this.scene, this.camera, window.innerWidth, window.innerHeight)
     this.onResize()
     this.applyQuality()
-    this.overhaul = new WorldVisualOverhaul({ scene: this.scene, camera: this.camera, renderer: this.renderer, post: this.post, sky: this.sky, worldRoot: this.world.group, hf: this.world.hf, lamps: this.world.props.lamps, player: () => this.player, vehicles: () => [this.player, ...this.traffic.all().map((a) => a.v)], quality: () => this.settings.quality, active: () => !this.inShop && !this.inHome })
+    this.overhaul = new WorldVisualOverhaul({ scene: this.scene, camera: this.camera, renderer: this.renderer, post: this.post, sky: this.sky, worldRoot: this.world.group, hf: this.world.hf, lamps: this.world.props.lamps, player: () => this.player, vehicles: () => [this.player, ...this.traffic.all().map((a) => a.v)], quality: () => this.settings.quality, active: () => !this.inShop && !this.inHome, hero: () => this.peds.hero, onFoot: () => this.onFoot, cabin: () => this.camMode === 1 && !this.drone && this.hud.mode === 'play', floor: () => (this.onFoot ? this.peds.hero.y : undefined), paved: (x, z) => this.world.roadIndex.clearance(x, z, 8) < 3 })
+    this.smoke.swirl = 1.5
     this.probe = new ReflectionProbe(this.renderer, this.scene, w.group)
     this.graphics = new Graphics({ scene: this.scene, renderer: this.renderer, camera: this.camera, sky: this.sky, post: this.post, overhaul: this.overhaul, streamer: this.streamer })
     const ov = this.overhaul
@@ -1554,7 +1607,7 @@ export class Game {
       if (!v.dead && d < bd) ((bd = d), (best = { own: v }))
     }
     for (const a of this.traffic.all()) {
-      if (!a.v.group.visible || a.v.dead || a.v.hp <= 0 || a.v.speed > 8) continue
+      if (!a.v.group.visible || a.scripted || a.v.dead || a.v.hp <= 0 || a.v.speed > 8) continue
       const d = this.hullDist(a.v)
       if (d < bd) ((bd = d), (best = { ai: a }))
     }
@@ -1652,7 +1705,27 @@ export class Game {
   boarding: Boarding | null = null
   private doing: { k: Gesture; t: number; then: (() => void) | null; at: number; face: number | null } | null = null
   /** food bought over the counter: eaten once the player has turned away */
-  private snack: 'eat' | 'drink' | null = null
+  private snack: PropName | null = null
+  /** what is being eaten or drunk; one can walk meanwhile */
+  private meal: { prop: PropName; t: number } | null = null
+  private shopLife: Service | null = null
+  private bagT = 0
+  /** the goods go over the counter, from hand to hand */
+  private handOver(s: Shop, prop: PropName, food: boolean, hex?: string) {
+    const h = this.peds.hero
+    if (!this.onFoot || this.inStand) return
+    const sv = this.shopLife
+    if (!sv) return
+    const clerk = this.inShop ? sv.nearest(h.x, h.z) : this.peds.npcList.find((p) => p.active && p.shopId === s.id && Math.hypot(p.x - h.x, p.z - h.z) < 4.5)
+    const got = () => {
+      h.carry = prop
+      h.carryHex = hex
+      this.bagT = prop === 'poset' ? 75 : food ? 1e9 : prop === 'giysi' ? 1.5 : 20
+    }
+    this.meal = null
+    if (!clerk) return got()
+    sv.sell(clerk, prop, { hex, scan: !!this.inShop && ['market', 'pharmacy', 'clothes', 'fan'].includes(s.kind), over: got })
+  }
   private leap = -1
   private shutting = 0
 
@@ -1690,6 +1763,8 @@ export class Game {
     this.boarding = null
     this.doing = null
     this.snack = null
+    this.meal = null
+    if (this.peds) this.peds.hero.carry = undefined
     this.leap = -1
     this.shutting = 0
     this.door.drop()
@@ -1712,8 +1787,9 @@ export class Game {
     this.combat.release()
     this.doing = { k, t: 0, then, at: LASTS[k] * at, face }
   }
+  private bus: BusLine | null = null
   private get busy() {
-    return !!this.boarding || !!this.doing
+    return !!this.boarding || !!this.bus?.riding || !!this.doing || !!this.saga?.dancing
   }
   private moves(dt: number) {
     const h = this.peds.hero
@@ -1760,10 +1836,49 @@ export class Game {
         }
       }
     } else if (!b && h.rig) h.rig = undefined
-    if (this.snack && this.onFoot && !this.shopOpen && !this.busy) {
-      const k = this.snack
+    if (this.world.busStops.length) {
+      this.bus ??= new BusLine({
+        peds: this.peds,
+        traffic: this.traffic,
+        ctx: this.ctx,
+        stops: this.world.busStops,
+        sound: (k) => (k === 'card' ? this.audio.beep() : this.audio.air()),
+        move: (x, y, z, yaw, speed) => {
+          this.peds.moveHero(x, z, yaw, speed)
+          h.y = y
+        },
+        jump: (s) => {
+          const x = s.x + Math.sin(s.yaw) * 1.9,
+            z = s.z + Math.cos(s.yaw) * 1.9
+          this.orbit = 0
+          this.camPos.set(x, this.ctx.hf.at(x, z) + 2, z)
+          this.keys.clear()
+        },
+      })
+      const q = this.onFoot ? h : this.player
+      this.bus.update(dt, q.x, q.z, !this.inShop && !this.inHome && !this.inStand && !this.job)
+    }
+    ;(this.saga ??= this.makeSaga()).update(dt)
+    const sv = (this.shopLife ??= new Service(this.peds))
+    sv.onBeep = () => this.audio.beep()
+    sv.update(dt, h, !!this.shopOpen)
+    if (this.snack && this.onFoot && !this.shopOpen && !this.busy && !sv.selling) {
+      this.meal = { prop: this.snack, t: 0 }
       this.snack = null
-      this.act(k)
+      h.carry = undefined
+    }
+    if (h.gun && h.carry) h.carry = undefined
+    if (h.carry && (this.bagT -= dt) < 0) h.carry = undefined
+    const ml = this.meal
+    if (sv.rig && !a && !b) h.rig = sv.rig
+    else if (ml && !a && !b) {
+      ml.t += dt
+      const k = DRINKS.has(ml.prop) ? 'drink' : 'eat'
+      if (ml.t > LASTS[k] || !this.onFoot || h.down >= 0 || h.gun || this.combat.aiming || h.punch !== undefined) this.meal = null
+      else {
+        h.rig = gesture(k, ml.t)
+        h.rig.prop = ml.prop
+      }
     }
     if (this.leap >= 0) {
       this.leap += dt
@@ -1854,7 +1969,8 @@ export class Game {
     const h = this.peds.hero
     this.shopBack = { x: h.x, z: h.z, yaw: h.yaw }
     for (const o of this.shopRooms.values()) o.group.visible = o === r
-    this.peds.groundY = 0
+    ;(this.shopLife ??= new Service(this.peds)).open(r.staff, r.visitors)
+    this.peds.groundY = -0.18
     this.peds.moveHero(r.inX, r.inZ, Math.PI, 0)
     this.footYaw = Math.PI
     this.orbit = 0
@@ -1916,6 +2032,7 @@ export class Game {
   private leaveShop() {
     if (!this.inShop) return
     this.inShop = null
+    this.shopLife?.close()
     this.shopRooms.forEach((o) => (o.group.visible = false))
     this.peds.groundY = null
     this.peds.moveHero(this.shopBack.x, this.shopBack.z, this.shopBack.yaw, 0)
@@ -2539,6 +2656,19 @@ export class Game {
     }
     if (!to) return this.notify('Bu hattın başka durağı yok')
     this.money -= 5
+    const goalStop = to
+    const line = this.bus
+    if (line && !line.waiting) {
+      if (line.call(from, goalStop, () => {
+        this.footYaw = goalStop.yaw + Math.PI
+        this.notify(`${goalStop.n} durağında indin`, 'good')
+      })) return this.notify(`${goalStop.n} otobüsü geliyor · ₺5 · beklemek istemezsen yine E`)
+    } else if (line) {
+      // in a hurry: straight there
+      line.cancel()
+      line.reset()
+      this.money += 5
+    }
     const fx = Math.sin(to.yaw),
       fz = Math.cos(to.yaw)
     const x = to.x + fx * 1.9,
@@ -2764,7 +2894,7 @@ export class Game {
     } else if (fx.t === 'food') {
       this.boost = Math.min(600, this.boost + fx.s)
       this.combat.hp = Math.min(100, this.combat.hp + fx.hp)
-      this.snack = /çay|ayran|kahve|su|kola|şalgam|salep|gazoz|limonata|şerbet|boza/i.test(it.n.split(' ').pop() ?? '') ? 'drink' : 'eat'
+      this.snack = propOf(it.id, it.n, s.kind)
       msg = `${it.n} · afiyet olsun! can +${fx.hp}, hızlı koşu +${fx.s} sn`
     } else if (fx.t === 'time') {
       this.career.skip(fx.h)
@@ -2784,7 +2914,13 @@ export class Game {
       this.combat.hp = 100
       msg = 'Canın tamamen doldu'
     } else if (fx.t === 'none') msg = fx.msg
+    if (s.kind !== 'bank' && s.kind !== 'fuel' && fx.t !== 'time') {
+      const edible = fx.t === 'food' || fx.t === 'boost'
+      if (fx.t === 'boost') this.snack = propOf(it.id, it.n, s.kind)
+      this.handOver(s, edible ? this.snack! : propOf(it.id, it.n, s.kind), edible, fx.t === 'shirt' ? fx.c : fx.t === 'kit' ? '#7a1a32' : undefined)
+    }
     this.notify(msg, 'good')
+    if (fx.t === 'food' && this.company.party.length) this.saga?.meal()
     if (fx.t === 'food' && this.company.ate(s)) {
       // father and mother do not let anybody else pay
       if (this.company.party.some((q) => q.id === 'volkan' || q.id === 'tuba')) {
@@ -2815,6 +2951,7 @@ export class Game {
     if (this.boarding) return this.boarded() // a second press: no time for all that
     if (this.doing || this.leap >= 0) return
     if (this.pick) return this.tryPick()
+    if (this.saga?.press()) return
     if (this.onFoot && this.inShop) {
       if (this.nearCounter()) {
         const mc = this.mallCounter()
@@ -2919,7 +3056,7 @@ export class Game {
   private stepHero(h: number) {
     const hero = this.peds.hero
     if (!hero.active) return
-    if (hero.down >= 0 || this.boarding) return
+    if (hero.down >= 0 || this.boarding || this.bus?.riding || this.saga?.dancing) return
     if (this.doing || (hero.fell ?? 0) > 0.25 || this.shopOpen || this.hud.chat || this.hud.bell) {
       this.peds.moveHero(hero.x, hero.z, null, 0)
       return
@@ -2982,6 +3119,7 @@ export class Game {
       // counter is solid
       const cz = SHOP_IN.z - SHOP_IN.hd + 1.35
       if (Math.abs(x - SHOP_IN.x) < 1.75 && z < cz + 0.6) z = cz + 0.6
+      if (this.shopLife) [x, z] = this.shopLife.push(x, z)
       return [x, z]
     }
     ;[x, z] = MatchDay.push(x, z)
@@ -3697,7 +3835,7 @@ export class Game {
       cam.updateProjectionMatrix()
     }
     this.lamps.update(this.camera.position)
-    this.streamer?.cull(cam, this.renderer.shadowMap.needsUpdate ? this.sky.shadows.frusta() : [], !this.inShop && !this.inHome, this.traffic.cars.filter((a) => !a.v.model.headLights.length).map((a) => a.v.group))
+    this.streamer?.cull(cam, this.renderer.shadowMap.needsUpdate ? this.sky.shadows.frusta() : [], !this.inShop && !this.inHome, this.traffic.cars.filter((a) => !a.v.model.headLights.length).map((a) => a.v.group), this.player.group)
     this.post.render(dt)
     this.streamer?.uncull()
     const q = this.settings.quality
@@ -3761,7 +3899,7 @@ export class Game {
     const ais = this.traffic.all()
     this.beat++
     for (const a of ais) {
-      if (!a.v.group.visible) continue
+      if (!a.v.group.visible || a.scripted) continue
       const d2 = (a.v.x - focus.x) ** 2 + (a.v.z - focus.z) ** 2
       // far off a car is a few pixels: half the steps of twice the length look the same
       if (a.police || d2 < 130 * 130) a.v.step(h, this.ctx)
@@ -4153,10 +4291,12 @@ export class Game {
     if (v.hp < 12 && Math.random() < dt * 30) {
       this.fire.emit(v.x + fx * v.spec.length * 0.35, v.y + 0.8, v.z + fz * v.spec.length * 0.35, (Math.random() - 0.5) * 0.8, 1.5 + Math.random(), (Math.random() - 0.5) * 0.8, 0.5, -0.2, 0.5, 1, 0.55, 0.12, 0.9, 1, -1)
     }
-    if (v === this.player && v.throttleSmooth > 0.3 && Math.random() < dt * 4 && v.speed < 30) {
+    const cold = Math.max(shared.uSnow.value, 0.35 * shared.uNight.value)
+    if (v === this.player && !this.onFoot && v.fuel > 0 && v.spec.id !== 'ioniq6' && v.speed < 30 && Math.random() < dt * (2.5 + 9 * v.throttleSmooth + 12 * cold) * Math.max(0.15, 1 - v.speed / 30)) {
       const bx = v.x - fx * (v.spec.length / 2 + 0.1) + Math.cos(v.psi) * 0.5
       const bz = v.z - fz * (v.spec.length / 2 + 0.1) - Math.sin(v.psi) * 0.5
-      this.smoke.emit(bx, v.y + 0.25, bz, -fx * 1.5, 0.3, -fz * 1.5, 0.2, 1, 0.8, 0.6, 0.6, 0.6, 0.12, 1.2, -0.1)
+      const g = 0.62 - 0.45 * shared.uNight.value + 0.2 * cold * (1 - shared.uNight.value)
+      this.smoke.emit(bx, v.y + 0.25, bz, v.vx * 0.25 - fx * (0.8 + v.throttleSmooth), 0.18, v.vz * 0.25 - fz * (0.8 + v.throttleSmooth), 0.12, 0.75 + 0.5 * cold, 0.9 + 1.3 * cold, g, g, g * 1.02, 0.07 + 0.08 * v.throttleSmooth + 0.1 * cold, 1.5, -0.12)
     }
   }
 
@@ -4721,6 +4861,8 @@ export class Game {
     h.money = Math.round(this.money)
     h.stars = Math.floor(this.heat)
     h.evade = this.evade / 9
+    h.saga = this.saga?.line ?? null
+    h.beat = this.saga?.beat ?? null
     h.mission = this.mission ? { name: this.mission.name, dist: Math.hypot(this.mission.x - v.x, this.mission.z - v.z), time: this.mission.time, reward: this.mission.reward } : null
     h.waypointDist = this.waypoint ? Math.hypot(this.waypoint.x - v.x, this.waypoint.z - v.z) : 0
     h.heading = v.psi
@@ -4748,7 +4890,8 @@ export class Game {
       const own = this.shopOpen || talker || this.job ? null : this.peds.nearestTalker(hr.x, hr.z, 2.7, true)
       const lt = this.nearLoot()
       const hd = this.inHome || this.inShop ? null : this.nearHouseDoor()
-      h.prompt = this.busy || this.hud.sleeping || this.hud.chat || this.hud.bell ? '' : this.inStand ? (this.match.arms ? '[F] Bırak · [E] Stadyumdan çık' : '[F] Omuz omuza · [E] Stadyumdan çık') : this.matchSpot() ? this.matchPrompt() : this.pick ? '[E] Pimi oturt' : this.job ? (lt ? `[E] ${lt.n} · al` : this.nearLeave() ? '[E] Sessizce çık' : 'Eşyaları topla · koşma, ses yapma') : this.inShop ? (this.shopOpen ? '' : this.nearCounter() ? (this.mallCounter() ? `[E] ${this.mallCounter()!.brand.n} · ${this.mallCounter()!.brand.role} ile alışveriş${this.employedAt(this.mallShop(this.mallCounter()!)) ? ' ya da iş başı' : ''}` : this.employedAt(this.inShop) ? '[E] İşe başla ya da alışveriş yap' : `[E] ${this.inShop.npc.role} ile alışveriş · iş başvurusu`) : this.nearShopDoor() ? '[E] Dışarı çık' : own ? `[E] ${own.name} ile konuş` : (this.inShop.kind === 'mall' ? 'Mağazalara gir, tezgâha yaklaş: alışveriş · çıkış kapısına yaklaş: çık' : 'Tezgâha yaklaş: alışveriş · kapıya yaklaş: çık')) : this.inHome ? (this.nearBed() ? '[E] Uyu · sabaha kadar' : this.atKin && this.talkFirst() ? `[E] ${this.talkFirst()!.name} ile konuş` : this.nearLeave() ? '[E] Evden çık' : own ? `[E] ${own.name} ile konuş` : this.atKin ? ( 'Yanlarına git: sohbet et · kapıya yaklaş: çık') : 'Yatağa yaklaş: uyu · kapıya yaklaş: çık') : this.nearHomeDoor() ? '[E] Kaya Apartmanı · evin ya da babaannenle deden' : !this.shopOpen && !sh && this.nearCar() ? '[E] Araca bin' : !this.shopOpen && !sh && steal ? (steal.own ? `[E] ${steal.own.spec.name} · araca bin` : `[E] ${steal.kerb ? SPECS[steal.kerb.spec].name : steal.ai!.v.spec.name} · aracı çal`) : this.nearBusStop() && !this.shopOpen ? '[E] Otobüse bin · ₺5 · ' + this.nearBusStop()!.n : this.shopOpen ? '' : sh ? ((INTERIOR_KINDS as string[]).includes(sh.kind) ? `[E] ${sh.n} · içeri gir` : `[E] ${sh.n} · ${sh.npc.role} ile konuş`) : hd && !talker && !this.nearCar() ? (hd.robbed ? 'Bu ev boşaltılmış' : '[E] Kilidi zorla · ev soy') : talker ? `[E] ${talker.name ?? 'Yaya'} ile konuş` : this.nearCar() ? '[E] Araca bin' : own ? `[E] ${own.name} ile konuş` : !h.hero!.lock ? 'Nişan ve dövüş için ekrana tıkla' : ''
+      const tale = this.hud.sleeping || this.hud.chat || this.hud.bell ? '' : (this.saga?.prompt() ?? '')
+      h.prompt = tale ? tale : this.busy || this.hud.sleeping || this.hud.chat || this.hud.bell ? '' : this.inStand ? (this.match.arms ? '[F] Bırak · [E] Stadyumdan çık' : '[F] Omuz omuza · [E] Stadyumdan çık') : this.matchSpot() ? this.matchPrompt() : this.pick ? '[E] Pimi oturt' : this.job ? (lt ? `[E] ${lt.n} · al` : this.nearLeave() ? '[E] Sessizce çık' : 'Eşyaları topla · koşma, ses yapma') : this.inShop ? (this.shopOpen ? '' : this.nearCounter() ? (this.mallCounter() ? `[E] ${this.mallCounter()!.brand.n} · ${this.mallCounter()!.brand.role} ile alışveriş${this.employedAt(this.mallShop(this.mallCounter()!)) ? ' ya da iş başı' : ''}` : this.employedAt(this.inShop) ? '[E] İşe başla ya da alışveriş yap' : `[E] ${this.inShop.npc.role} ile alışveriş · iş başvurusu`) : this.nearShopDoor() ? '[E] Dışarı çık' : own ? `[E] ${own.name} ile konuş` : (this.inShop.kind === 'mall' ? 'Mağazalara gir, tezgâha yaklaş: alışveriş · çıkış kapısına yaklaş: çık' : 'Tezgâha yaklaş: alışveriş · kapıya yaklaş: çık')) : this.inHome ? (this.nearBed() ? '[E] Uyu · sabaha kadar' : this.atKin && this.talkFirst() ? `[E] ${this.talkFirst()!.name} ile konuş` : this.nearLeave() ? '[E] Evden çık' : own ? `[E] ${own.name} ile konuş` : this.atKin ? ( 'Yanlarına git: sohbet et · kapıya yaklaş: çık') : 'Yatağa yaklaş: uyu · kapıya yaklaş: çık') : this.nearHomeDoor() ? '[E] Kaya Apartmanı · evin ya da babaannenle deden' : !this.shopOpen && !sh && this.nearCar() ? '[E] Araca bin' : !this.shopOpen && !sh && steal ? (steal.own ? `[E] ${steal.own.spec.name} · araca bin` : `[E] ${steal.kerb ? SPECS[steal.kerb.spec].name : steal.ai!.v.spec.name} · aracı çal`) : this.nearBusStop() && !this.shopOpen ? (this.bus?.waiting ? '[E] Beklemeden git' : '[E] Otobüse bin · ₺5 · ' + this.nearBusStop()!.n) : this.shopOpen ? '' : sh ? ((INTERIOR_KINDS as string[]).includes(sh.kind) ? `[E] ${sh.n} · içeri gir` : `[E] ${sh.n} · ${sh.npc.role} ile konuş`) : hd && !talker && !this.nearCar() ? (hd.robbed ? 'Bu ev boşaltılmış' : '[E] Kilidi zorla · ev soy') : talker ? `[E] ${talker.name ?? 'Yaya'} ile konuş` : this.nearCar() ? '[E] Araca bin' : own ? `[E] ${own.name} ile konuş` : !h.hero!.lock ? 'Nişan ve dövüş için ekrana tıkla' : ''
     }
     if (this.onFoot && !this.busy && !h.sleeping && !h.chat && !h.bell && !this.pick) {
       if (this.inShop && !this.shopOpen && this.nearCounter() && this.trade?.bizOf(this.inShop, this.career.s)) h.prompt = '[E] Dükkânını yönet'

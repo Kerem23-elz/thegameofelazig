@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { bodyMaterial, type BodyKind } from '../graphics/bodyMaterials'
 import { bodyPart } from './body'
 import { kitMaterial } from './kit'
+import { shared } from './shared'
 import { ARM_A, BONE, BONES, HIP, SHOULDER, SHOULDER_F } from './skeleton'
 
 /**
@@ -19,7 +20,7 @@ let file: { head: Record<string, Raw[]>; buf: ArrayBuffer; at: number } | null =
 let loading: Promise<void> | null = null
 /** fetched together with the city */
 export const loadPeople = () =>
-  (loading ??= fetch(import.meta.env.BASE_URL + 'data/people.bin?v=1')
+  (loading ??= fetch(import.meta.env.BASE_URL + 'data/people.bin?v=2')
     .then((r) => r.arrayBuffer())
     .then((buf) => {
       const n = new DataView(buf).getUint32(0, true)
@@ -75,7 +76,7 @@ function eyes(level: number): THREE.BufferGeometry {
     bone.push(b, 0, 0, 0)
     wgt.push(1, 0, 0, 0)
   }
-  const ball = new THREE.SphereGeometry(0.01345, level ? 10 : 24, level ? 5 : 12, 0, Math.PI * 2, 0, 1.45).rotateX(Math.PI / 2).toNonIndexed()
+  const ball = new THREE.SphereGeometry(0.01345, level ? 10 : 28, level ? 5 : 18, 0, Math.PI * 2, 0, 1.45).rotateX(Math.PI / 2).toNonIndexed()
   const bp = ball.attributes.position
   for (const s of [-1, 1]) {
     for (let i = 0; i < bp.count; i++) {
@@ -83,19 +84,21 @@ function eyes(level: number): THREE.BufferGeometry {
         y = bp.getY(i),
         z = bp.getZ(i),
         l = Math.hypot(x, y, z)
-      add(s * EYE[0] + x, EYE[1] + y, EYE[2] + z, x / l, y / l, z / l, 1, BONE.head)
+      // above the lid the ball draws back, or it would show through the crease
+      const hid = Math.max(0, y - 0.0052 - s * x * 0.055)
+      add(s * EYE[0] + x, EYE[1] + y, EYE[2] + z - Math.min(0.006, hid * 2.6), x / l, y / l, z / l, 1, BONE.head)
     }
     if (level > 0) continue
     // lashes: fine wedges along both lids, longer towards the temple
     for (const up of [1, -1]) {
-      const n = up > 0 ? 34 : 20
+      const n = up > 0 ? 46 : 20
       for (let i = 0; i < n; i++) {
         const u = -0.0125 + (0.0262 * (i + 0.5)) / n
-        const v = up > 0 ? 0.0044 * Math.max(0, 1 - (u / 0.0152) ** 2) ** 0.8 : -0.0043 * Math.max(0, 1 - (u / 0.0152) ** 2)
+        const v = up > 0 ? 0.0039 * Math.max(0, 1 - (u / 0.0152) ** 2) ** 0.72 : -0.0037 * Math.max(0, 1 - ((u - 0.0016) / 0.0152) ** 2) ** 1.1
         const yy = v + u * 0.055
         const z = Math.sqrt(Math.max(0, 0.0144 ** 2 - u * u - yy * yy))
         const len = (up > 0 ? 0.0052 : 0.0022) * (0.75 + 0.4 * (u / 0.0152 + 0.5)) * (0.85 + 0.3 * Math.abs(Math.sin(i * 7.3)))
-        const w = up > 0 ? 0.00042 : 0.00026
+        const w = up > 0 ? 0.00034 : 0.00018
         const bx = s * (EYE[0] + u),
           by = EYE[1] + yy,
           bz = EYE[2] + z
@@ -125,7 +128,8 @@ function eyes(level: number): THREE.BufferGeometry {
 // ---- bones in a texture ------------------------------------------------------------------------------------------------
 const HEAD = `
 attribute vec4 aBone; attribute vec4 aWgt; attribute float aPed;
-uniform highp sampler2D uBones;
+uniform highp sampler2D uBones; uniform float uTime;
+vec4 pLoose() { return texelFetch(uBones, ivec2(${BONES * 3}, int(aPed + 0.5)), 0); }
 mat4 pBone(float b) {
   int x = int(b + 0.5) * 3, y = int(aPed + 0.5);
   vec4 r0 = texelFetch(uBones, ivec2(x, y), 0), r1 = texelFetch(uBones, ivec2(x + 1, y), 0), r2 = texelFetch(uBones, ivec2(x + 2, y), 0);
@@ -138,20 +142,32 @@ mat4 pSkin() {
   if (aWgt.w > 0.0) m += pBone(aBone.w) * aWgt.w;
   return m;
 }`
+/** how loosely a piece hangs, by its place on the standing body: 1 = free */
+const SWAY: Record<string, string> = {
+  hair: 'smoothstep(1.56, 1.36, position.y)',
+  coat: 'max(smoothstep(0.98, 0.45, position.y), 0.5 * smoothstep(0.03, 0.0, abs(position.y - 0.85)) * smoothstep(0.2, 0.1, abs(position.x)))',
+  knit: '0.42 * smoothstep(1.02, 0.84, position.y) * smoothstep(0.3, 0.2, abs(position.x))',
+}
 export function skinned<T extends THREE.Material>(m: T, bones: THREE.Texture, id: string): T {
   const before = m.onBeforeCompile
   const key = m.customProgramCacheKey()
   m.onBeforeCompile = (sh, r) => {
     before.call(m, sh, r)
     sh.uniforms.uBones = { value: bones }
+    sh.uniforms.uTime = shared.uTime
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>' + HEAD)
-      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nmat4 pS = pSkin(); objectNormal = mat3(pS) * objectNormal;')
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvec3 objectNormalRest = objectNormal; mat4 pS = pSkin(); objectNormal = mat3(pS) * objectNormal;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 ${id === 'face' ? `if (aMix.w < -1.5) { // the headscarf lies on a head without hair: what it covers draws in
   float cv = position.z > 0.0 ? smoothstep(0.86, 1.02, length(vec2(position.x / 0.056, (position.y - 1.592) / 0.0845))) : 1.0;
   transformed = mix(transformed, vec3(0.0, 1.6, -0.01) + (transformed - vec3(0.0, 1.6, -0.01)) * vec3(0.86, position.y > 1.6 ? 0.86 : 1.0, 0.86), cv); }` : ''}
-transformed = (${id === 'depth' ? 'pSkin()' : 'pS'} * vec4(transformed, 1.0)).xyz;`)
+${id === 'denim' ? 'transformed -= objectNormalRest * (0.006 * smoothstep(0.8, 0.84, position.y) + 0.05 * smoothstep(0.85, 0.875, position.y)); // the waistband stays under the shirt' : ''}
+transformed = (${id === 'depth' ? 'pSkin()' : 'pS'} * vec4(transformed, 1.0)).xyz;${SWAY[id] ? `
+{ // what hangs loose stays behind the body, swings after it and stirs in the wind
+  vec4 lo = pLoose(); float k = ${SWAY[id]};
+  if (k > 0.0) { float w = sin(uTime * 2.3 + lo.w + position.y * 21.0 + position.x * 9.0) + 0.5 * sin(uTime * 5.1 + lo.w * 3.0 + position.y * 47.0 + position.z * 20.0);
+    transformed.xz += k * (lo.xy + vec2(w, sin(uTime * 1.7 + lo.w * 2.0 + position.y * 17.0)) * (0.006 + lo.z)); } }` : ''}`)
   }
   m.customProgramCacheKey = () => 'ped-' + id + '|' + key
   return m
@@ -197,7 +213,7 @@ export class Crowd {
     near: number,
   ) {
     this.rows = max
-    const w = BONES * 3
+    const w = BONES * 3 + 1
     this.data = new Float32Array(w * max * 4)
     this.tex = new THREE.DataTexture(this.data, w, max, THREE.RGBAFormat, THREE.FloatType)
     this.tex.needsUpdate = true
@@ -248,9 +264,11 @@ export class Crowd {
     for (const s of this.shots.values()) s.n = 0
   }
   /** takes the bones of the next person; returns their row, or -1 when the street is full */
-  pose(bones: Float32Array): number {
+  pose(bones: Float32Array, loose?: ArrayLike<number>): number {
     if (this.row >= this.rows) return -1
-    this.data.set(bones, this.row * BONES * 12)
+    const at = this.row * (BONES * 12 + 4)
+    this.data.set(bones, at)
+    if (loose) this.data.set(loose, at + BONES * 12)
     return this.row++
   }
   put(n: PartName, level: number, root: THREE.Matrix4, row: number, c: THREE.Color, mix?: THREE.Color, w = 0) {
@@ -347,6 +365,12 @@ export interface Pose {
   far?: boolean
   squat?: number // knees under the body, on the way up from the ground
   rig?: Rig // places to reach for
+  /** width and height of the head: no two alike */
+  hw?: number
+  hh?: number
+  /** wrists: bent, and turned palm up (right, left) */
+  wrist?: [number, number]
+  turn?: [number, number]
 }
 const M = () => new THREE.Matrix4()
 const e = new THREE.Euler(),
@@ -498,6 +522,7 @@ export function solve(p: Pose, out: Float32Array): void {
   J[BONE.chest].multiplyMatrices(J[BONE.spine], loc(0, 0.13, 0, -0.02 + r * w * 0.05 + p.breath * 0.4 + lean * 0.3, -turn * 1.15 + p.twist * 0.6, -drop * 0.55 + roll * 0.35))
   J[BONE.neck].multiplyMatrices(J[BONE.chest], loc(0, 0.27, -0.025, -r * w * 0.1 + p.headX * 0.4 + limp * 0.2 - lean * 0.25, turn * 0.6 + p.headY * 0.4, drop * 0.15 - roll * 0.35))
   J[BONE.head].multiplyMatrices(J[BONE.neck], loc(0, 0.09, 0.013, -r * w * 0.08 + p.headX * 0.6, turn * 0.55 + p.headY * 0.6, drop * 0.1))
+  if (p.hw) J[BONE.head].scale(v.set(p.hw, p.hh ?? 1, 0.5 + 0.5 * p.hw))
   J[BONE.lids].multiplyMatrices(J[BONE.head], loc(0, EYE[1] - 1.54, EYE[2] + 0.012, p.blink * 0.62, 0, 0))
   J[BONE.jaw].multiplyMatrices(J[BONE.head], loc(0, 0.045, 0.014, p.jaw * 0.16, 0, 0))
   for (const i of [0, 1]) {
@@ -521,7 +546,7 @@ export function solve(p: Pose, out: Float32Array): void {
     J[BONE.arm + i].multiplyMatrices(J[BONE.clav + i], loc(sx, -0.025, 0, ax, ay, az))
     J[BONE.fore + i].multiplyMatrices(J[BONE.arm + i], loc(0, -0.31, 0, bend, 0, 0))
     const cu = i ? p.curlL : p.curl
-    J[BONE.hand + i].multiplyMatrices(J[BONE.fore + i], loc(0, -0.235, 0, -0.06, 0, 0))
+    J[BONE.hand + i].multiplyMatrices(J[BONE.fore + i], loc(0, -0.235, 0, -0.06 + (p.wrist?.[i] ?? 0), s * (p.turn?.[i] ?? 0), 0))
     if (p.far) {
       J[BONE.fing + i].multiplyMatrices(J[BONE.hand + i], loc(0, -0.105, 0, 0, 0, 0))
       J[BONE.tips + i].multiplyMatrices(J[BONE.fing + i], loc(0, -0.032, 0, 0, 0, 0))
