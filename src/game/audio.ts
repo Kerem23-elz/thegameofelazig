@@ -1021,11 +1021,21 @@ export class GameAudio {
     const m = this.minaret
     const url = recording('ezan')
     if (url) {
-      m.el?.pause()
-      m.el = new Audio(url)
-      c.createMediaElementSource(m.el).connect(m.f)
-      void m.el.play().catch(() => undefined)
-      return 120
+      if (!m.el) {
+        m.el = new Audio(url)
+        c.createMediaElementSource(m.el).connect(m.f)
+      }
+      const el = m.el,
+        len = el.duration || 84
+      el.onended = null
+      // at dusk the next call comes before this one is over: it waits for its end
+      if (!el.paused && !el.ended) {
+        el.onended = () => void el.play().catch(() => undefined)
+        return len * 2 - el.currentTime + 1
+      }
+      el.currentTime = 0
+      void el.play().catch(() => undefined)
+      return len + 1
     }
     // steps of the mode above its root, in commas
     const S = [[0, 8, 13, 18, 31, 35, 44], [0, 8, 13, 22, 31, 35, 44], [0, 5, 17, 22, 31, 35, 44], [0, 5, 14, 22, 31, 36, 45], [0, 8, 13, 22, 31, 35, 44]][i]
@@ -1085,7 +1095,14 @@ export class GameAudio {
     if (!this.minaret) return
     const t = this.ctx.currentTime
     this.minaret.g.gain.setTargetAtTime(v, t, 0.3)
-    this.minaret.f.frequency.setTargetAtTime(inside ? 900 : 3000, t, 0.3)
+    this.minaret.f.frequency.setTargetAtTime(inside ? 900 : this.minaret.el ? 5200 : 3000, t, 0.3)
+  }
+  /** the recording stands still while the game does */
+  ezanPause(p: boolean) {
+    const el = this.minaret?.el
+    if (!el || el.ended) return
+    if (p) el.pause()
+    else if (el.currentTime > 0) void el.play().catch(() => undefined)
   }
   /** everybody claps and calls */
   applause(vol: number) {
