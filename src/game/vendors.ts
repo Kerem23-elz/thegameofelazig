@@ -7,6 +7,7 @@ import type { NpcDef, Shop } from './shops'
 import { Collector, plain } from './landmarkmodels'
 import { FIRST, LAST, REGIONAL, type Item } from './shopdata'
 import { makeCanvas } from './util'
+import { cezve, cup, dolmaPot, flatBread, grill, kofteEkmek, loaf, orcik, pestil, tatliTray } from './goods'
 
 type Goods = 'orcik' | 'kofte' | 'tatli' | 'ekmek' | 'kahve' | 'dolma' | 'dondurma'
 interface Stall {
@@ -63,44 +64,25 @@ export async function buildVendors(plazas: Plaza[], hf: Heightfield, roads: Road
   const goods = (c: Collector, k: Goods, rnd: () => number) => {
     const y = 0.98
     if (k === 'orcik') {
-      // strings of walnut in grape must hang from a rail, pestil sheets lie on the counter
-      c.box(1.7, 0.03, 0.03, 0, 1.78, 0.1, steel, steel)
-      for (let i = 0; i < 17; i++) for (let j = 0; j < 6; j++) c.add(new THREE.SphereGeometry(0.026, 7, 5).scale(1, 1.35, 1), plain(['#5a2415', '#6e2f1a', '#472012'][(i + j) % 3], 0.35), c.place(-0.8 + i * 0.1, 1.72 - j * 0.062, 0.1))
-      for (let i = 0; i < 4; i++) c.box(0.3, 0.02 + i * 0.012, 0.24, -0.6 + i * 0.4, y, 0.12, plain(['#7a3d1c', '#9a5a24', '#5b2a18', '#b0702e'][i], 0.45), plain(['#7a3d1c', '#9a5a24', '#5b2a18', '#b0702e'][i], 0.45), rnd() * 0.3)
+      // strings of walnut in grape must hang from a rail, pestil lies folded on the counter
+      c.cyl(0.011, 0.011, 1.84, -0.92, 1.72, 0.1, steel, 8, false, 0, -Math.PI / 2)
+      for (let i = 0; i < 17; i++) orcik(c, -0.8 + i * 0.1, 1.72 + (i % 3) * 0.004, 0.1 + (i % 2) * 0.03, i)
+      for (let i = 0; i < 4; i++) pestil(c, -0.66 + i * 0.44, y, 0.14, i, i % 2 === 0)
     } else if (k === 'kofte') {
-      c.box(1.0, 0.16, 0.5, -0.3, y, 0, dark, plain('#d1461c', 0.9))
-      for (let i = 0; i < 12; i++) c.add(new THREE.SphereGeometry(0.05, 9, 7).scale(1.25, 0.55, 0.8), plain(i % 3 ? '#5e2f1a' : '#7a4022', 0.55), c.place(-0.72 + (i % 6) * 0.17, y + 0.2, -0.12 + Math.floor(i / 6) * 0.24, rnd()))
-      for (let i = 0; i < 5; i++) c.add(new THREE.SphereGeometry(0.1, 10, 8).scale(1.5, 0.6, 0.8), plain('#c98f48', 0.8), c.place(0.45 + (i % 2) * 0.24, y + 0.07 + Math.floor(i / 2) * 0.09, -0.05, 0.3))
-      for (let i = 0; i < 4; i++) c.sphere(0.055, 0.42 + i * 0.12, y + 0.05, 0.28, plain(i % 2 ? '#c3281c' : '#4f8a2e', 0.4))
+      grill(c, -0.36, y, 0, 1.0, 0.5)
+      for (let i = 0; i < 5; i++) loaf(c, 0.55 + (i % 2) * 0.1, y + Math.floor(i / 2) * 0.05, -0.24 + (i % 2) * 0.12, 0.15 * (i - 2))
+      for (let i = 0; i < 2; i++) kofteEkmek(c, 0.5 + i * 0.28, y, 0.24, 0.3)
     } else if (k === 'tatli') {
-      for (let r = 0; r < 2; r++) {
-        const x = -0.45 + r * 0.9
-        c.cyl(0.36, 0.34, 0.05, x, y, 0.02, plain('#b87333', 0.3, 0.8), 24)
-        for (let i = 0; i < 14; i++) {
-          const a = i * 2.4,
-            q = 0.075 * Math.sqrt(i)
-          c.box(0.09, 0.05, 0.09, x + Math.cos(a) * q, y + 0.05, 0.02 + Math.sin(a) * q, plain(r ? '#c98a2f' : '#a65a1e', 0.25), plain(i % 2 ? '#7c9a3a' : '#d9a44a', 0.3), a)
-        }
-      }
+      for (let r = 0; r < 2; r++) tatliTray(c, -0.47 + r * 0.94, y, 0.02, 0.37, r)
     } else if (k === 'ekmek') {
-      for (let i = 0; i < 10; i++) c.add(new THREE.CylinderGeometry(0.2, 0.2, 0.035, 18), plain(i % 2 ? '#d5a052' : '#c58a3c', 0.8), c.place(-0.6 + (i % 4) * 0.4, y + 0.03 + Math.floor(i / 4) * 0.045, 0.02, 0, (rnd() - 0.5) * 0.12))
-      for (let i = 0; i < 4; i++) c.cyl(0.15, 0.15, 0.006, -0.6 + i * 0.4, y + 0.14, 0.02, plain('#f3e6c0', 0.6), 16)
+      for (let i = 0; i < 10; i++) flatBread(c, -0.63 + (i % 4) * 0.42, y + Math.floor(i / 4) * 0.036, 0.02 + (rnd() - 0.5) * 0.04, 0.2, i)
     } else if (k === 'kahve') {
-      c.box(0.9, 0.12, 0.4, -0.3, y, 0, plain('#b87333', 0.3, 0.85), plain('#c9b28a', 0.95))
-      for (let i = 0; i < 3; i++) {
-        c.cyl(0.05, 0.07, 0.11, -0.6 + i * 0.28, y + 0.12, 0, plain('#b87333', 0.25, 0.9), 14)
-        c.box(0.2, 0.015, 0.02, -0.46 + i * 0.28, y + 0.2, 0, wood, wood, 0.4)
-      }
-      c.cyl(0.13, 0.17, 0.32, 0.5, y, 0, steel, 16) // çaydanlık
-      c.cyl(0.09, 0.12, 0.18, 0.5, y + 0.32, 0, steel, 16)
-      for (let i = 0; i < 6; i++) c.cyl(0.028, 0.02, 0.08, 0.2 + (i % 3) * 0.08, y, 0.22 + Math.floor(i / 3) * 0.09, plain('#a8381a', 0.1), 8)
-    } else {
-      for (let r = 0; r < 3; r++) {
-        c.cyl(0.25, 0.2, 0.17, -0.58 + r * 0.58, y, 0.02, plain('#b87333', 0.3, 0.85), 20)
-        c.cyl(0.235, 0.235, 0.01, -0.58 + r * 0.58, y + 0.16, 0.02, plain(['#9a3b1a', '#d9c79a', '#7c3f1c'][r], 0.5), 20)
-        for (let i = 0; i < 7; i++) c.add(new THREE.SphereGeometry(0.05, 8, 6).scale(1.3, 0.8, 0.9), plain(['#7a1f1a', '#e4d3a8', '#54331a'][r], 0.5), c.place(-0.58 + r * 0.58 + Math.cos(i * 0.9) * 0.14, y + 0.18, 0.02 + Math.sin(i * 0.9) * 0.14, i))
-      }
-    }
+      c.box(0.9, 0.1, 0.4, -0.38, y, 0, plain('#b87333', 0.3, 0.85), plain('#c9b28a', 0.95))
+      for (let i = 0; i < 3; i++) cezve(c, -0.66 + i * 0.28, y + 0.09, -0.02, 0.5)
+      c.cyl(0.13, 0.17, 0.3, 0.6, y, -0.1, steel, 18) // çaydanlık
+      c.cyl(0.09, 0.12, 0.17, 0.6, y + 0.3, -0.1, steel, 18)
+      for (let i = 0; i < 7; i++) cup(c, 0.16 + (i % 4) * 0.13, y, 0.2 + Math.floor(i / 4) * 0.13, i % 2 === 0)
+    } else for (let r = 0; r < 3; r++) dolmaPot(c, -0.6 + r * 0.6, y, 0.02, r)
   }
 
   let id = 230000

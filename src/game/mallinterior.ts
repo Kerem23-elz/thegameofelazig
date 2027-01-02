@@ -1,5 +1,6 @@
 import { Glow, Lamp } from '../graphics/lightPool'
 import * as THREE from 'three'
+import { gondola, till } from './goods'
 import { Collector, plain } from './landmarkmodels'
 import { cardFoliage } from './props'
 import { BRANDS, type Brand } from './malldata'
@@ -97,7 +98,7 @@ export function buildMallInterior(): ShopInterior & { counters: MallCounter[] } 
     const cx = side * (hw - 1.8)
     c.box(0.8, 1.05, 3.4, cx, 0, zc, wood, steel)
     c.box(0.9, 0.05, 3.5, cx, 1.05, zc, white, white)
-    c.box(0.3, 0.28, 0.4, cx, 1.1, zc - 0.9, dark, dark)
+    till(c, cx, 1.1, zc - 0.9, (-side * Math.PI) / 2)
     const sx = cx + side * 0.9
     const clerk = makeClerk(k * 577 + 31, b.bg)
     clerk.position.set(sx - side * 0.2, 0, zc + 0.5)
@@ -138,8 +139,16 @@ export function buildMallInterior(): ShopInterior & { counters: MallCounter[] } 
     } else if (b.look === 'shelf') {
       for (let r = 0; r < 2; r++) {
         const rx = side * (cw + 2.6 + r * 2.6)
-        c.box(0.5, 1.6, 5, rx, 0, zc, steel, steel)
-        for (let lvl = 0; lvl < 4; lvl++) for (let j = 0; j < 16; j++) c.box(0.3, 0.2, 0.22, rx, 0.15 + lvl * 0.38, zc - 2.3 + j * 0.3, plain(cols[(j * 2 + lvl + k) % cols.length], 0.6), plain('#999'))
+        if (b.id === 'dr') {
+          // books: thin spines, standing close together
+          c.box(0.08, 1.6, 5, rx, 0, zc, wood, wood)
+          for (let lvl = 0; lvl < 4; lvl++) {
+            c.box(0.5, 0.025, 5, rx, 0.08 + lvl * 0.38, zc, wood, wood)
+            for (const q of [-1, 1]) for (let j = 0; j < 80; j++) if ((j * 7 + lvl) % 13) c.box(0.16, 0.22 + ((j * 5) % 4) * 0.02, 0.045, rx + q * 0.14, 0.105 + lvl * 0.38, zc - 2.42 + j * 0.061, plain(cols[(j * 5 + lvl * 3 + (j >> 3)) % cols.length], 0.75))
+          }
+          continue
+        }
+        gondola(c, rx, zc, Math.PI / 2, 5, b.kind === 'pharmacy' ? 'pharmacy' : 'market', { h: 1.6, accent: b.bg, seed: k })
       }
     } else if (b.look === 'tech') {
       for (let r = 0; r < 3; r++) {

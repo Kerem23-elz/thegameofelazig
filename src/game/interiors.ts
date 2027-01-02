@@ -5,6 +5,7 @@ import type { ShopKind } from './shopdata'
 import { buildMallInterior } from './mallinterior'
 import { makeClerk } from './humans'
 import { kitPoster } from './kit'
+import { clearGlass, crate, cup, fridge, gondola, harputPlate, kofteEkmek, loaf, orcik, pestil, simit, tatliTray, till, type Fruit } from './goods'
 
 /** Shop interiors live far outside the city, one room per shop kind; only one is visible at a time. */
 export const SHOP_IN = { x: 8000, z: 7000, hw: 4.6, hd: 3.6, h: 3.1 }
@@ -106,8 +107,7 @@ export function room(kind: ShopKind, o?: RoomLook): ShopInterior {
   c.box(3.2, 1.0, 0.7, 0, 0, cz, wood, steel)
   c.box(3.3, 0.06, 0.8, 0, 1.0, cz, plain('#efe9dd', 0.4), plain('#efe9dd', 0.4))
   // till
-  c.box(0.4, 0.28, 0.35, 0.9, 1.06, cz, dark, dark)
-  c.box(0.3, 0.2, 0.04, 0.9, 1.3, cz - 0.1, new THREE.MeshBasicMaterial({ color: '#7fe3a6', toneMapped: false }), dark)
+  till(c, 0.95, 1.06, cz)
   // cashier behind the counter
   const clerk = makeClerk([...(o?.n ?? kind)].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) % 99991, p.accent)
   clerk.position.set(-0.2, 0, cz - 0.62)
@@ -118,25 +118,6 @@ export function room(kind: ShopKind, o?: RoomLook): ShopInterior {
   else {
     const sign = label(nm[kind] ?? 'DÜKKÂN', p.accent)
     c.box(2.4, 0.5, 0.05, 0, 2.15, -hd + 0.03, sign, sign)
-  }
-
-  const shelf = (x: number, z: number, ry = 0, len = 2.4, items = '#cc4b3a') => {
-    const w = len
-    c.box(w, 1.35, 0.4, x, 0, z, steel, steel, ry)
-    const cols = ['#d34a3a', '#e8b83a', '#3f8f5a', '#3a6bc4', '#f2f2f0', '#9a5aa8']
-    const sx = Math.cos(ry),
-      sz = -Math.sin(ry)
-    const nx = Math.sin(ry),
-      nz = Math.cos(ry)
-    for (let lvl = 0; lvl < 3; lvl++) {
-      for (let i = 0; i < Math.floor(w / 0.22); i++) {
-        const o = -w / 2 + 0.14 + i * 0.22
-        const m = plain(cols[(i * 3 + lvl * 5 + Math.floor(Math.abs(x * 7 + z * 3))) % cols.length], 0.6)
-        const ih = 0.18 + ((i + lvl) % 3) * 0.05
-        for (const side of [-1, 1]) c.box(0.16, ih, 0.12, x + sx * o + nx * side * 0.1, 0.22 + lvl * 0.43, z + sz * o + nz * side * 0.1, m, m, ry)
-      }
-    }
-    void items
   }
 
   if (o?.look === 'tech') {
@@ -198,21 +179,24 @@ export function room(kind: ShopKind, o?: RoomLook): ShopInterior {
     for (let i = 0; i < 8; i++) c.box(0.4, 0.75, 0.05, hw - 0.4, 0.7, -1.6 + i * 0.3, plain(['#245f9b', '#e06a1b', '#1b1c20', '#e9e9e4'][i % 4], 0.9), acc)
     c.box(0.03, 0.03, 2.6, hw - 0.4, 1.47, -0.5, steel, steel)
   } else if (kind === 'market') {
-    for (const sx of [-2.6, 0, 2.6]) shelf(sx, 0.4, 0, 2.2)
-    shelf(-hw + 0.4, -0.6, Math.PI / 2, 2.4)
-    // fridge row on the right wall
-    for (let i = 0; i < 3; i++) {
-      c.box(0.7, 2.0, 0.7, hw - 0.5, 0, -1.4 + i * 0.85 + 1.6, white, white)
-      c.box(0.04, 1.7, 0.6, hw - 0.84, 0.15, -1.4 + i * 0.85 + 1.6, glass, glass)
-    }
-    // produce crates
-    for (let i = 0; i < 4; i++) {
-      c.box(0.6, 0.3, 0.45, -3.4 + i * 0.7, 0, 2.6, wood, wood)
-      c.sphere(0.16, -3.4 + i * 0.7 - 0.1, 0.42, 2.6, plain(['#d13b2c', '#e8a21c', '#6aa84f', '#c25a9c'][i], 0.7))
-      c.sphere(0.16, -3.4 + i * 0.7 + 0.12, 0.42, 2.6, plain(['#d13b2c', '#e8a21c', '#6aa84f', '#c25a9c'][i], 0.7))
-    }
+    for (const sx of [-2.6, 0, 2.6]) gondola(c, sx, 0.4, 0, 2.2, 'market', { accent: p.accent })
+    gondola(c, -hw + 0.03, -0.6, Math.PI / 2, 2.4, 'market', { both: false, h: 1.9, accent: p.accent })
+    // drinks along the right wall
+    for (let i = 0; i < 3; i++) fridge(c, hw - 0.34, 0.1 + i * 0.85, -Math.PI / 2, i)
+    // greengrocer's corner by the window: two tiers of crates, tipped to the buyer
+    const fr: Fruit[] = ['apple', 'orange', 'tomato', 'lemon', 'cucumber', 'apricot', 'aubergine', 'grape']
+    c.box(2.5, 0.42, 0.34, -3.0, 0, 3.02, wood, wood)
+    c.box(2.5, 0.2, 0.34, -3.0, 0, 2.68, wood, wood)
+    for (let i = 0; i < 8; i++) crate(c, -3.95 + (i % 4) * 0.62, i < 4 ? 0.5 : 0.27, i < 4 ? 3.02 : 2.64, Math.PI, fr[i], { w: 0.58, d: 0.34, tilt: 0.3, seed: i })
+    // by the till: what Elazığ sends its guests home with
+    for (let i = 0; i < 5; i++) orcik(c, -1.5 + i * 0.08, 1.62, cz + 0.1, i)
+    c.cyl(0.01, 0.01, 0.56, -1.56, 1.06, cz + 0.1, steel, 8)
+    c.cyl(0.01, 0.01, 0.56, -1.12, 1.06, cz + 0.1, steel, 8)
+    c.box(0.46, 0.015, 0.015, -1.34, 1.61, cz + 0.1, steel, steel)
+    pestil(c, -0.85, 1.06, cz + 0.16, 2)
   } else if (kind === 'pharmacy') {
-    for (const sx of [-2.6, 0, 2.6]) shelf(sx, 0.2, 0, 2.2)
+    for (const sx of [-2.6, 0, 2.6]) gondola(c, sx, 0.2, 0, 2.2, 'pharmacy', { accent: '#1f9d55' })
+    gondola(c, -hw + 0.03, 0.3, Math.PI / 2, 3, 'pharmacy', { both: false, h: 2, accent: '#1f9d55' })
     // green cross sign + display cabinet
     c.box(0.18, 0.7, 0.05, -hw + 0.6, 2.0, -hd + 0.04, acc, acc)
     c.box(0.7, 0.18, 0.05, -hw + 0.6, 2.26, -hd + 0.04, acc, acc)
@@ -222,12 +206,22 @@ export function room(kind: ShopKind, o?: RoomLook): ShopInterior {
   } else if (kind === 'bakery') {
     // glass display cases
     for (const sx of [-1.8, 1.8]) {
-      c.box(1.8, 0.9, 0.7, sx, 0, 0.6, white, glass)
-      for (let i = 0; i < 5; i++) c.sphere(0.12, sx - 0.7 + i * 0.35, 1.0, 0.6, plain(['#c98a3e', '#e0b060', '#a8662a'][i % 3], 0.8))
+      c.box(1.8, 0.82, 0.7, sx, 0, 0.6, white, wood)
+      c.add(new THREE.BoxGeometry(1.8, 0.42, 0.7), clearGlass(), c.place(sx, 1.03, 0.6))
+      for (const ex of [-0.89, 0.89]) for (const ez of [-0.34, 0.34]) c.box(0.02, 0.43, 0.02, sx + ex, 0.82, 0.6 + ez, steel, steel)
+      if (sx < 0) {
+        for (let i = 0; i < 18; i++) simit(c, sx - 0.7 + (i % 6) * 0.17, 0.85 + Math.floor(i / 12) * 0.036, 0.46 + (Math.floor(i / 6) % 2) * 0.2, 0, i)
+        for (let i = 0; i < 2; i++) kofteEkmek(c, sx + 0.6, 0.84, 0.45 + i * 0.22, 0.2)
+      } else for (let i = 0; i < 2; i++) tatliTray(c, sx - 0.45 + i * 0.85, 0.83, 0.6, 0.32, i)
     }
-    for (let i = 0; i < 6; i++) c.box(0.1, 1.5, 0.3, -hw + 0.3, 0.2 + (i % 2) * 0.0, -1 + i * 0.4, wood, wood)
-    c.box(0.5, 1.7, 3.0, -hw + 0.4, 0, 0.2, wood, wood)
-    for (let r = 0; r < 4; r++) for (let i = 0; i < 6; i++) c.sphere(0.12, -hw + 0.7, 0.35 + r * 0.4, -1.1 + i * 0.5, plain('#d29b52', 0.8))
+    // bread rack: sloping boards on a wooden frame
+    c.box(0.04, 1.8, 3.0, -hw + 0.03, 0.1, 0.2, wood, wood)
+    for (const ez of [-1.3, 0.2, 1.7]) c.box(0.5, 1.9, 0.05, -hw + 0.3, 0, ez, wood, wood)
+    for (let r = 0; r < 4; r++) {
+      c.add(new THREE.BoxGeometry(0.52, 0.03, 3.0), wood, c.place(-hw + 0.3, 0.35 + r * 0.42, 0.2, 0, 0, -0.12))
+      for (let i = 0; i < 18; i++) if ((i * 7 + r * 5) % 11) loaf(c, -hw + 0.32, 0.365 + r * 0.42, -1.19 + i * 0.163 + (i > 8 ? 0.03 : 0), ((i * 3) % 5) * 0.03 - 0.06, 1.1)
+    }
+    for (let i = 0; i < 3; i++) loaf(c, -0.95, 1.06 + (i === 2 ? 0.055 : 0), cz - 0.08 + (i % 2) * 0.14 + (i === 2 ? 0.07 : 0), 0.08 * i)
     // oven
     c.box(1.4, 1.5, 0.7, hw - 1.0, 0, -hd + 0.6, dark, steel)
   } else if (kind === 'cafe' || kind === 'restaurant') {
@@ -252,7 +246,13 @@ export function room(kind: ShopKind, o?: RoomLook): ShopInterior {
       c.cyl(0.4, 0.4, 0.05, tx, 0.74, tz, wood, 14)
       c.cyl(0.04, 0.04, 0.74, tx, 0, tz, steel, 6)
       for (const [dx, dz] of [[0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]]) chair(tx + dx * 1.1, tz + dz * 1.1, Math.atan2(dx, dz))
-      c.cyl(0.05, 0.05, 0.1, tx, 0.79, tz, white, 8)
+      if (kind === 'restaurant') {
+        if (i % 3 === 1) kofteEkmek(c, tx - 0.14, 0.79, tz + 0.1, 0.5)
+        else harputPlate(c, tx - 0.13, 0.79, tz + 0.1)
+        harputPlate(c, tx + 0.15, 0.79, tz - 0.12)
+      } else simit(c, tx - 0.16, 0.81, tz - 0.1, 0, i)
+      cup(c, tx + 0.18, 0.79, tz + 0.16, kind === 'restaurant' || i % 2 === 0)
+      cup(c, tx - 0.2, 0.79, tz - 0.22 + (kind === 'cafe' ? 0.34 : 0), kind === 'restaurant')
     }
     // espresso machine / kitchen pass on the counter
     c.box(0.7, 0.45, 0.4, -0.7, 1.06, cz, steel, steel)
@@ -290,7 +290,12 @@ export function room(kind: ShopKind, o?: RoomLook): ShopInterior {
     }
     c.box(0.06, 1.8, 0.9, hw - 0.1, 0.1, 1.0, steel, new THREE.MeshBasicMaterial({ color: '#cfe3ef', toneMapped: false }))
     c.box(1.1, 2.1, 1.1, hw - 0.9, 0, -hd + 0.8, acc, acc)
-    shelf(-hw + 0.4, -0.4, Math.PI / 2, 2.4)
+    // folded clothes on open boards
+    const wear = kind === 'fan' ? ['#6d1429', '#f4f1ea', '#1b1c20'] : ['#c0392b', '#2c5f8a', '#e6d9b8', '#3a3f45', '#6b8e5a']
+    for (let r = 0; r < 4; r++) {
+      c.box(0.42, 0.025, 2.4, -hw + 0.24, 0.25 + r * 0.38, -0.4, wood, wood)
+      for (let i = 0; i < 7; i++) for (let k = 0; k < 4; k++) c.add(new THREE.CapsuleGeometry(0.02, 0.22, 2, 6).scale(1, 1, 7), plain(wear[(i + r) % wear.length], 0.95), c.place(-hw + 0.26, 0.3 + r * 0.38 + k * 0.042, -1.42 + i * 0.34, 0, 0, Math.PI / 2))
+    }
   }
   c.build(g, false)
   const light = new Lamp('#fff2d6', 5, 14, 1.6)
