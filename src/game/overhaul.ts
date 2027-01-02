@@ -19,7 +19,11 @@
  * frame (after the sky update, before post.render), `overhaul.resize(w,h)`, `overhaul.dispose()`.
  */
 import * as THREE from 'three'
-import { SSR_GLSL, ssrUniforms, ssrWanted } from '../graphics/ssr'
+import { Bounce } from '../graphics/bounce'
+import { seaTexture } from '../graphics/ocean'
+import { LAKE_LEVEL, SSR_GLSL, ssrUniforms, ssrWanted } from '../graphics/ssr'
+import { Temporal, type Follow } from '../graphics/temporal'
+import { Leaves } from './leaves'
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js'
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js'
@@ -48,6 +52,14 @@ export interface OverhaulHost {
   quality: () => 'low' | 'medium' | 'high' | 'ultra'
   /** false while in menus / interiors where road effects make no sense */
   active?: () => boolean
+  /** height of what one stands on, and whether it is a road or pavement */
+  floor?: (x: number, z: number) => number | undefined
+  paved?: (x: number, z: number) => boolean
+  /** the walker, and whether the player is on foot */
+  hero?: () => { x: number; y: number; z: number; yaw: number; move: number } | null
+  onFoot?: () => boolean
+  /** the eye sits behind the windscreen */
+  cabin?: () => boolean
 }
 
 export interface OverhaulSettings {
@@ -94,6 +106,10 @@ const OVU = {
   uRefl: shared.uRefl,
   uSnow: shared.uSnow,
   uOvIn: shared.uIn,
+  uOvLake: LAKE_LEVEL,
+  uOvTime: shared.uTime,
+  uOvSunL: shared.uSunCol,
+  uOvSea: { value: null as THREE.Texture | null },
   uCloud: shared.uCloud,
   uSkyCap: shared.uSkyCap,
 }
@@ -109,6 +125,11 @@ uniform vec4 uOvG;
 uniform sampler2D uOvGT, uOvRel, uOvPudT;
 uniform vec3 uOvBounce;
 uniform float uOvLampK;
+#if OV_KIND == 2
+uniform vec2 uOvLake; uniform float uOvTime; uniform vec3 uOvSunL; uniform sampler2D uOvSea;
+#endif
+// a film thinner than light is long: each colour is cancelled at another thickness (nm) and angle
+vec3 ovFilm(float t, float c){ return 0.5 + 0.5 * cos(12.566 * 1.45 * t * sqrt(1.0 - (1.0 - c * c) / 2.1) / vec3(650.0, 532.0, 450.0)); }
 #ifndef REFL_DECL
 #define REFL_DECL
 uniform float uRefl, uCloud, uSkyCap;
@@ -184,7 +205,8 @@ float ovH = 50.0, ovGm = 0.0, ovLamp = 0.0;
 #endif
 
 float ovWet = uOvWet;
-float ovPud = 0.0;
+float ovPud = 0.0, ovOil = 0.0;
+vec3 ovGlow = vec3(0.0);
 #if OV_KIND < 2
   float ovBlob = 0.42 + 0.3 * texture2D(uOvPudT, vOvW.xz / 17.0).r;
   ovPud = smoothstep(0.65, 0.7, ovBlob + (ovN3 - 0.5) * 0.02) * smoothstep(0.75, 0.95, ovUp) * smoothstep(0.05, 0.5, ovWet) * (1.0 - smoothstep(60.0, 160.0, ovD));
@@ -202,6 +224,9 @@ float ovPud = 0.0;
     tr *= smoothstep(0.02, 0.1, ru) * smoothstep(0.98, 0.9, ru) * ovL2;
     float trk = tr * (0.55 + 0.45 * ovVN(vec2(ru * 34.0, rv * 0.35)));
     float oil = smoothstep(0.78, 0.9, ovVN(vec2(ru * 14.0, rv * 0.18))) * tr;
+    // where cars stand and drip, oil floats on the wet road
+    { vec2 oc = floor(vOvW.xz / 5.0), of_ = fract(vOvW.xz / 5.0) - 0.25 - 0.5 * vec2(ovHash(oc + 2.3), ovHash(oc + 8.9));
+      ovOil = step(0.72, ovHash(oc + 4.1)) * smoothstep(0.17, 0.05, length(of_ * vec2(1.0, 0.7 + 0.5 * ovHash(oc + 1.9))) + (ovVN(vOvW.xz * 2.6) - 0.5) * 0.14) * ovL2 * smoothstep(0.1, 0.5, ovWet); }
     // dry asphalt stays matt: low sun must not turn it into patches of mirror
     roughnessFactor = max(roughnessFactor, mix(0.8, 0.04, smoothstep(0.02, 0.3, ovWet)));
     diffuseColor.rgb *= 1.0 - trk * 0.22 - oil * 0.22;
@@ -237,6 +262,22 @@ diffuseColor.rgb *= 1.0 - ovPud * 0.22;
 roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.45 + 0.04, ovWet * 0.7);
 #endif
 roughnessFactor = mix(roughnessFactor, 0.06, ovPud);
+#if OV_KIND == 2
+if (uOvLake.y > 0.5) {
+  float cD = uOvLake.x - vOvW.y; // metres under water
+  // the beach stays dark as far as the waves reach
+  float cW = smoothstep(-0.5, -0.15, cD) * (1.0 - smoothstep(60.0, 200.0, ovD));
+  diffuseColor.rgb *= 1.0 - 0.38 * cW; roughnessFactor = mix(roughnessFactor, 0.35, cW * 0.7);
+  if (cD > 0.0 && ovD < 130.0) {
+    // every wave is a lens; where its focus meets the bed a bright line runs over the sand
+    vec2 s1 = texture2D(uOvSea, vOvW.xz / 7.1 + uOvTime * 0.011).ba - 0.5, s2 = texture2D(uOvSea, vOvW.zx / 4.3 - uOvTime * 0.017).ba - 0.5;
+    float ln = 1.0 - min(abs(s1.x + s2.y) * 5.5, 1.0), l2 = 1.0 - min(abs(s1.y - s2.x) * 5.5, 1.0);
+    float ca = ln * ln * ln + l2 * l2 * l2 * 0.7;
+    ovGlow = diffuseColor.rgb * uOvSunL * 0.3183 * ca * 1.5 * smoothstep(0.0, 0.35, cD) * exp(-cD * 0.55) * (1.0 - smoothstep(60.0, 130.0, ovD));
+    diffuseColor.rgb *= exp(-cD * vec3(0.5, 0.14, 0.11));
+  }
+}
+#endif
 #if OV_KIND < 3
 if (uSnow > 0.003) {
   // snow settles on whatever faces the sky, in drifts first, and is packed to slush where wheels run
@@ -298,7 +339,11 @@ function patchMaterial(m: THREE.MeshStandardMaterial) {
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
         { float ovF = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 3.0);
-          totalEmissiveRadiance += uOvSky * ovPud * (0.03 + 0.1 * ovF);
+          totalEmissiveRadiance += uOvSky * ovPud * (0.03 + 0.1 * ovF) + ovGlow;
+          if (ovOil > 0.01) {
+            vec3 oF = ovFilm(190.0 + 620.0 * smoothstep(0.0, 1.0, ovOil) + 160.0 * ovN1, clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0));
+            totalEmissiveRadiance += max(oF - 0.18, 0.0) * uOvSky * ovOil * (0.16 + 0.5 * ovF);
+          }
         #if OV_KIND == 0 || OV_KIND == 3
           totalEmissiveRadiance += diffuseColor.rgb * uOvBounce * (1.0 - 0.75 * ovUp) * exp(-max(ovH, 0.0) / 8.0) * ovGm;
           // light probes: what the lamps of this very street throw on the walls round it
@@ -523,8 +568,21 @@ class AOPass extends Pass {
   sun = 0
   /** puddles and the lake mirror the scene */
   mirror = true
+  /** samples of the light that bounces between surfaces, 0 = off */
+  gi = 0
+  bounce: Bounce | null = null
+  temporal: Temporal | null = null
+  /** rain on the glass in front of the eye: amount, 1 behind a windscreen, seconds */
+  readonly drops = new THREE.Vector3()
+  private cur: THREE.WebGLRenderTarget | null = null
+  private cur2: THREE.WebGLRenderTarget | null = null
+  private glass: THREE.ShaderMaterial | null = null
+  private w = 2
+  private h = 2
   constructor(private camera: THREE.PerspectiveCamera, private scale: number, w: number, h: number) {
     super()
+    this.w = w
+    this.h = h
     const mk = () => new THREE.WebGLRenderTarget(Math.max(2, Math.floor(w * scale)), Math.max(2, Math.floor(h * scale)), { type: THREE.UnsignedByteType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false })
     this.aoRT = mk()
     this.tmpRT = mk()
@@ -608,11 +666,11 @@ class AOPass extends Pass {
       depthWrite: false,
     })
     this.compMat = new THREE.ShaderMaterial({
-      uniforms: { ...common, tDiffuse: { value: null as THREE.Texture | null }, tAO: { value: null as THREE.Texture | null }, uPower: { value: 1 }, uSunK: { value: 0 }, ...ssrUniforms() },
+      uniforms: { ...common, tDiffuse: { value: null as THREE.Texture | null }, tAO: { value: null as THREE.Texture | null }, uPower: { value: 1 }, uSunK: { value: 0 }, tGi: { value: null as THREE.Texture | null }, uGi: { value: 0 }, ...ssrUniforms() },
       vertexShader: AO_VERT,
       fragmentShader: /* glsl */ `
         ${AO_DEPTH}
-        uniform sampler2D tDiffuse, tAO; uniform float uPower, uSunK; varying vec2 vUv;
+        uniform sampler2D tDiffuse, tAO, tGi; uniform float uPower, uSunK, uGi; varying vec2 vUv;
         ${SSR_GLSL}
         void main(){
           vec4 c = texture2D(tDiffuse, vUv);
@@ -637,6 +695,12 @@ class AOPass extends Pass {
             float k = uPower * (1.0 - smoothstep(80.0, 260.0, dist)) * (1.0 - 0.55 * smoothstep(1.5, 6.0, lum));
             c.rgb *= mix(1.0, ao * ao, clamp(k, 0.0, 1.0));
             c.rgb *= 1.0 - (1.0 - aoc.g) * 0.5 * uSunK;
+            if (uGi > 0.0) {
+              // the picture holds no albedo; what a surface swallows is guessed from its own colour
+              float mx = max(c.r, max(c.g, c.b));
+              vec3 alb = mix(vec3(0.22), c.rgb / (mx + 1e-4) * 0.5, smoothstep(0.0, 0.05, mx));
+              c.rgb += alb * texture2D(tGi, vUv).rgb * uGi;
+            }
             if (uSsr > 0.5) c.rgb = ssr(c.rgb, c.a, tDiffuse, vUv, ovVP(vUv));
           }
           gl_FragColor = vec4(c.rgb, 1.0);
@@ -651,6 +715,69 @@ class AOPass extends Pass {
     this.aoRT.setSize(W, H)
     this.tmpRT.setSize(W, H)
     this.aoMat.uniforms.uRes.value.set(W, H)
+    this.w = w
+    this.h = h
+    this.cur?.setSize(w, h)
+    this.cur2?.setSize(w, h)
+    this.bounce?.setSize(w, h)
+    this.temporal?.setSize(w, h)
+  }
+  private glassMat() {
+    return (this.glass ??= new THREE.ShaderMaterial({
+      uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uProjInv: { value: new THREE.Matrix4() }, uProj: { value: new THREE.Matrix4() }, uReversed: { value: 0 }, uDrop: { value: this.drops }, uAspect: { value: 1 } },
+      vertexShader: AO_VERT,
+      fragmentShader: /* glsl */ `
+        ${AO_DEPTH}
+        uniform sampler2D tDiffuse; uniform vec3 uDrop; uniform float uAspect; varying vec2 vUv;
+        vec3 h3(vec2 p){ vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
+        // one layer of drops: a few in every cell run down in jerks and leave small ones behind. xy = tilt of the water, z = how wet
+        vec3 run(vec2 uv, float t, float amt){
+          vec2 g = vec2(9.0, 2.2); uv.y += t * 0.11;
+          float col = floor(uv.x * g.x); uv.y += h3(vec2(col, 7.0)).x;
+          vec2 id = floor(uv * g), st = fract(uv * g) - vec2(0.5, 0.0); vec3 n = h3(id);
+          if (n.z > amt) return vec3(0.0);
+          float wob = sin(uv.y * 17.0 + n.y * 6.0) * 0.12, x = (n.x - 0.5) * 0.6 + wob * (0.5 - abs(n.x - 0.5));
+          float ti = fract(t * 0.23 + n.z * 9.0), y = smoothstep(0.0, 0.82, ti) * smoothstep(1.0, 0.82, ti); y = (y - 0.5) * 0.84 + 0.5;
+          vec2 a = g.yx / g.y; vec2 d = (st - vec2(x, y)) * a; float r = 0.30 + 0.16 * n.x;
+          float m = smoothstep(r, 0.0, length(d));
+          float tail = smoothstep(r * 0.55, 0.0, abs(d.x)) * smoothstep(y - 0.02, y + 0.06, st.y) * smoothstep(1.0, y, st.y);
+          float yy = fract(uv.y * 11.0) - 0.5; vec2 q = vec2(d.x, yy * 0.34); float sm = smoothstep(0.15, 0.0, length(q)) * tail;
+          return vec3(d * m * 1.5 + q * sm * 1.8, max(m, max(sm, tail * 0.25)));
+        }
+        vec3 still(vec2 uv, float t, float amt, float sc){
+          uv *= sc; vec2 id = floor(uv); vec3 n = h3(id + sc); vec2 d = fract(uv) - 0.5 - (n.xy - 0.5) * 0.6;
+          float life = fract(t * (0.05 + 0.05 * n.x) + n.z), a = step(fract(n.z * 13.7), amt) * smoothstep(0.0, 0.05, life) * smoothstep(1.0, 0.4, life);
+          float r = 0.12 + 0.24 * n.y * n.y; float m = smoothstep(r, r * 0.35, length(d)) * a;
+          return vec3(d / r * m * 0.5, m);
+        }
+        void main(){
+          vec2 p = vec2(vUv.x * uAspect, vUv.y); float t = uDrop.z, cab = uDrop.y, amt = uDrop.x;
+          // behind a windscreen only what lies outside the car is seen through the water
+          float outside = cab > 0.5 ? (ovSky(vUv) ? 1.0 : smoothstep(1.3, 2.2, -ovVP(vUv).z)) : 1.0;
+          if (cab > 0.5) {
+            // the wiper has just passed: no water for a moment, then it gathers again
+            vec2 w = p - vec2(uAspect * 0.36, -0.12); float a = atan(w.y, w.x), reach = 1.0 - smoothstep(1.02, 1.06, length(w));
+            float ph = mod(t * 2.5, 6.2831853), x = clamp((a - 0.28) / 2.3, 0.0, 1.0), th = acos(1.0 - 2.0 * x);
+            float since = min(mod(ph - th, 6.2831853), mod(ph - 6.2831853 + th, 6.2831853)) / 6.2831853;
+            amt *= mix(1.0, smoothstep(0.02, 0.55, since), reach);
+          }
+          amt *= outside;
+          vec3 w = vec3(0.0);
+          if (amt > 0.02) {
+            if (cab > 0.5) w += run(p * 1.1, t, amt * 0.9) + run(p * 1.9 + 3.7, t * 1.1, amt * 0.7) + still(p, t, amt, 26.0) + still(p + 5.0, t, amt, 48.0) * 0.8;
+            else w += still(p, t * 2.0, amt * 0.16, 7.0) + still(p + 2.3, t * 2.0, amt * 0.2, 13.0);
+          }
+          float m = clamp(w.z, 0.0, 1.0);
+          // a drop is a lens: it shows the street behind it small and upside down
+          vec2 o = -w.xy * (cab > 0.5 ? 0.16 : 0.11) * vec2(1.0 / uAspect, 1.0);
+          vec3 c = texture2D(tDiffuse, clamp(vUv + o, 0.001, 0.999)).rgb;
+          c *= 1.0 - 0.28 * smoothstep(0.35, 0.95, length(w.xy) * 1.6) * m;
+          c += min(c, vec3(1.0)) * 0.10 * m;
+          gl_FragColor = vec4(c, 1.0);
+        }`,
+      depthTest: false,
+      depthWrite: false,
+    }))
   }
   render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget) {
     const depth = readBuffer.depthTexture
@@ -683,16 +810,38 @@ class AOPass extends Pass {
       this.blurMat.uniforms.uDir.value.set(0, 1 / this.aoRT.height)
       draw(this.blurMat, this.aoRT)
       this.compMat.uniforms.tAO.value = this.aoRT.texture
+      if (this.gi) {
+        this.bounce ??= new Bounce(this.w, this.h, Math.min(0.3, 760 / this.w))
+        this.compMat.uniforms.tGi.value = this.bounce.render(renderer, readBuffer.texture, depth, this.camera, rev, this.gi)
+      }
     }
+    this.compMat.uniforms.uGi.value = depth && this.gi ? 1.5 : 0
     this.compMat.uniforms.tDiffuse.value = readBuffer.texture
     this.compMat.uniforms.uPower.value = depth ? this.power : 0
     this.compMat.uniforms.uSunK.value = depth ? this.sun : 0
     this.compMat.uniforms.uSsr.value = depth && this.mirror && ssrWanted() ? 1 : 0
     this.compMat.uniforms.uSsrWorld.value.copy(this.camera.matrixWorld)
     this.quad.material = this.compMat
-    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer)
+    const end = this.renderToScreen ? null : writeBuffer
+    const mk = () => new THREE.WebGLRenderTarget(this.w, this.h, { type: THREE.HalfFloatType, depthBuffer: false })
+    const wet = !!depth && this.drops.x > 0.02
+    renderer.setRenderTarget(depth && (this.temporal || wet) ? (this.cur ??= mk()) : end)
     if (this.clear) renderer.clear()
     this.quad.render(renderer)
+    if (!depth) return
+    if (this.temporal) this.temporal.render(renderer, this.cur!.texture, depth, this.camera, rev, wet ? (this.cur2 ??= mk()) : end)
+    if (wet) {
+      const g = this.glassMat(),
+        u = g.uniforms
+      u.tDiffuse.value = (this.temporal ? this.cur2! : this.cur!).texture
+      u.tDepth.value = depth
+      u.uProjInv.value.copy(this.camera.projectionMatrixInverse)
+      u.uReversed.value = rev
+      u.uAspect.value = this.w / this.h
+      this.quad.material = g
+      renderer.setRenderTarget(end)
+      this.quad.render(renderer)
+    }
   }
   dispose() {
     this.aoRT.dispose()
@@ -701,6 +850,7 @@ class AOPass extends Pass {
     this.blurMat.dispose()
     this.compMat.dispose()
     this.quad.dispose()
+    for (const t of [this.cur, this.cur2, this.glass, this.bounce, this.temporal]) t?.dispose()
   }
 }
 
@@ -859,14 +1009,21 @@ export class WorldVisualOverhaul {
   private rayK = 0
   private bounceC = new THREE.Color('#d8c9b0')
 
+  private shifts = false
+  private leaves: Leaves | null = null
+  private follow: Follow = { matrix: new THREE.Matrix4(), half: new THREE.Vector3() }
+  private foot = { x: 0, z: 0, d: 0, side: 1 }
+
   // skid marks
   private skid: THREE.Mesh
   private skidPos: Float32Array
   private skidCol: Float32Array
-  private skidMax = 1600
+  private skidUv: Float32Array
+  private round = false
+  private skidMax = 3200
   private skidHead = 0
   private skidCount = 0
-  private lastWheel: Array<[number, number] | null> = [null, null]
+  private lastWheel: Array<[number, number] | null> = [null, null, null, null]
   private skidDirty = false
 
   // panel
@@ -888,6 +1045,7 @@ export class WorldVisualOverhaul {
     OVU.uOvGT.value = this.ground.texture
     OVU.uOvRel.value = reliefTexture()
     OVU.uOvPudT.value = puddleRoughnessMap()
+    OVU.uOvSea.value = seaTexture()
     const cp = h.camera.position
     this.ground.update(cp.x, cp.z)
 
@@ -929,9 +1087,23 @@ export class WorldVisualOverhaul {
     this.skidCol = new Float32Array(this.skidMax * 16)
     g.setAttribute('position', new THREE.BufferAttribute(this.skidPos, 3).setUsage(THREE.DynamicDrawUsage))
     g.setAttribute('color', new THREE.BufferAttribute(this.skidCol, 4).setUsage(THREE.DynamicDrawUsage))
+    this.skidUv = new Float32Array(this.skidMax * 8)
+    g.setAttribute('uv', new THREE.BufferAttribute(this.skidUv, 2).setUsage(THREE.DynamicDrawUsage))
     g.setIndex(idx)
     g.setDrawRange(0, 0)
-    this.skid = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, side: THREE.DoubleSide }))
+    // left half: a line with soft sides; right half: the round end of a sole
+    const md = new Uint8Array(64 * 32 * 4)
+    for (let y = 0; y < 32; y++)
+      for (let x = 0; x < 64; x++) {
+        const u = ((x % 32) - 15.5) / 15.5,
+          v = (y - 15.5) / 15.5
+        const r = x < 32 ? Math.abs(u) : Math.hypot(u, v)
+        md.fill(255 * Math.max(0, Math.min(1, (1 - r) / 0.3)), (y * 64 + x) * 4, (y * 64 + x) * 4 + 4)
+      }
+    const mask = new THREE.DataTexture(md, 64, 32)
+    mask.minFilter = mask.magFilter = THREE.LinearFilter
+    mask.needsUpdate = true
+    this.skid = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, alphaMap: mask, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, side: THREE.DoubleSide, forceSinglePass: true }))
     this.skid.frustumCulled = false
     this.skid.renderOrder = 2
     h.scene.add(this.skid)
@@ -1008,10 +1180,29 @@ export class WorldVisualOverhaul {
       this.aoPass.mirror = this.strain < 1 && !isTouch()
       this.aoPass.samples = this.strain ? 8 : q === 'ultra' ? 16 : 12
       this.aoPass.radius = q === 'ultra' ? 1.4 : 1.2
+      this.aoPass.gi = this.strain || isTouch() ? 0 : q === 'ultra' ? 14 : 9
+      const want = wantAo && this.strain < 2 && !isTouch()
+      if (want && !this.aoPass.temporal) {
+        const r = this.h.post.composer.readBuffer
+        this.aoPass.temporal = new Temporal(r.width, r.height)
+        if (!this.shifts) {
+          // the picture itself is drawn with the camera moved by part of a pixel
+          this.shifts = true
+          const rp = this.h.post.composer.passes[0],
+            draw = rp.render
+          rp.render = (...a: Parameters<typeof draw>) => {
+            if (this.aoPass?.enabled) this.aoPass.temporal?.jitter(this.h.camera)
+            draw.apply(rp, a)
+          }
+        }
+      } else if (!want && this.aoPass.temporal) {
+        this.aoPass.temporal.dispose()
+        this.aoPass.temporal = null
+      }
     }
     // SMAA
     // the multisampled buffer already smooths edges of geometry; SMAA adds the ones inside textures and highlights
-    const smaa = s.smaa && this.strain < 2 && (q === 'high' || q === 'ultra') && !isTouch()
+    const smaa = s.smaa && this.strain < 2 && (q === 'high' || q === 'ultra') && !isTouch() && !this.aoPass?.temporal
     if (smaa && !this.smaaPass) {
       try {
         this.smaaPass = new (SMAAPass as unknown as new () => SMAAPass)()
@@ -1021,7 +1212,7 @@ export class WorldVisualOverhaul {
         this.settings.smaa = false
       }
     } else if (this.smaaPass) this.smaaPass.enabled = smaa
-    this.fin.uniforms.uAA.value = this.smaaPass?.enabled ? 0 : 1
+    this.fin.uniforms.uAA.value = this.smaaPass?.enabled || (wantAo && this.aoPass?.temporal) ? 0 : 1
     this.fin.enabled = q !== 'low'
     this.qCache = q
   }
@@ -1177,7 +1368,31 @@ export class WorldVisualOverhaul {
     this.lampMat.uniforms.uTime.value = this.t
     this.headMat.uniforms.uTime.value = this.t
     this.skid.visible = s.skid && !low
-    if (s.skid && !low && active && p) this.updateSkid(p)
+    const afoot = !!h.onFoot?.(),
+      hero = h.hero?.() ?? null
+    if (s.skid && !low && active && p) {
+      if (!afoot) this.updateSkid(p)
+      else if (hero) this.updateSteps(hero)
+      this.flushSkid()
+    }
+    if (this.aoPass) {
+      const t = this.aoPass.temporal
+      if (t) {
+        // what the camera travels with is looked up where it was itself, not where the street behind it was
+        const f = this.follow
+        if (afoot && hero) f.matrix.makeRotationY(hero.yaw).setPosition(hero.x, hero.y, hero.z), f.half.set(0.55, 2, 0.55)
+        else if (p) p.group.updateMatrixWorld(), f.matrix.copy(p.group.matrixWorld), f.half.set(p.spec.width * 0.56, 2.4, p.spec.length * 0.53)
+        t.follow = active ? f : null
+      }
+      const cab = !!h.cabin?.() && !afoot
+      this.aoPass.drops.set(active && !isTouch() ? Math.min(1, h.sky.rain * 1.25) * (cab ? 1 : cam.y > (p?.y ?? 0) - 3 ? 0.55 : 0) : 0, cab ? 1 : 0, this.t)
+    }
+    const wantLeaves = !low && active && shared.uSnow.value < 0.15 && !shared.uIn.value
+    if (wantLeaves && !this.leaves) {
+      this.leaves = new Leaves(h.quality() === 'medium' || isTouch() ? 260 : 900, OVU)
+      h.scene.add(this.leaves.mesh)
+    }
+    this.leaves?.update(dt, wantLeaves, h.sky.rain, (0.02 + 0.5 * (1 - nightK)) * h.sky.exposureK * 2, afoot || !p ? null : { x: p.x, z: p.z, psi: p.psi, speed: p.speed })
   }
 
   private applyBloom() {
@@ -1251,20 +1466,28 @@ export class WorldVisualOverhaul {
   }
 
   // ---- skid marks -----------------------------------------------------------------------------
+  /** what lies on the ground and takes a print: snow, or earth that the rain has softened */
+  private soft(x: number, z: number, offroad: boolean): 'snow' | 'mud' | null {
+    if (shared.uSnow.value > 0.3) return 'snow'
+    return offroad && !this.h.hf.inLake(x, z, 0) ? 'mud' : null
+  }
   private updateSkid(v: Vehicle) {
     const slipping = v.slip > 0.3 && v.speed > 5 && !v.offroad
+    const bed = v.airborne || v.speed < 0.6 ? null : this.soft(v.x, v.z, v.offroad)
     const fx = Math.sin(v.psi),
       fz = Math.cos(v.psi)
     const rx = fz,
       rz = -fx
-    const back = v.spec.length * 0.3,
-      side = v.spec.width * 0.38
-    for (let w = 0; w < 2; w++) {
-      if (!slipping) {
+    const side = v.spec.width * 0.38
+    for (let w = 0; w < 4; w++) {
+      const rear = w < 2
+      // on firm ground only the sliding rear wheels leave a line
+      if (v.airborne || (!bed && !(slipping && rear))) {
         this.lastWheel[w] = null
         continue
       }
-      const sgn = w === 0 ? -1 : 1
+      const sgn = w % 2 ? 1 : -1,
+        back = (rear ? 0.5 : -0.5) * v.spec.wheelbase
       const x = v.x - fx * back + rx * side * sgn,
         z = v.z - fz * back + rz * side * sgn
       const last = this.lastWheel[w]
@@ -1275,37 +1498,75 @@ export class WorldVisualOverhaul {
       const dx = x - last[0],
         dz = z - last[1]
       const d = Math.hypot(dx, dz)
-      if (d < 0.5) continue
+      if (d < (bed ? 0.9 : 0.5)) continue
       if (d > 6) {
         this.lastWheel[w] = [x, z]
         continue
       }
-      const a = Math.max(0.25, Math.min(0.8, (v.slip - 0.28) * 1.7))
-      this.pushQuad(last[0], last[1], x, z, (-dz / d) * 0.11, (dx / d) * 0.11, a)
+      const nx = -dz / d,
+        nz = dx / d
+      if (bed) this.press(last[0], last[1], x, z, nx * 0.1, nz * 0.1, bed)
+      else this.pushQuad(last[0], last[1], x, z, nx * 0.11, nz * 0.11, Math.max(0.25, Math.min(0.8, (v.slip - 0.28) * 1.7)))
       this.lastWheel[w] = [x, z]
     }
-    if (this.skidDirty) {
-      const g = this.skid.geometry
-      g.attributes.position.needsUpdate = true
-      g.attributes.color.needsUpdate = true
-      g.setDrawRange(0, this.skidCount * 6)
-      this.skidDirty = false
-    }
   }
-  private pushQuad(x0: number, z0: number, x1: number, z1: number, nx: number, nz: number, a: number) {
-    const hf = this.h.hf
+  /** a groove: dark where it is deep, with the rim that faces the sun catching the light */
+  private press(x0: number, z0: number, x1: number, z1: number, nx: number, nz: number, bed: 'snow' | 'mud') {
+    const s = shared.uSunDir.value,
+      k = nx * s.x + nz * s.z > 0 ? -1 : 1
+    const day = 1 - this.h.sky.night,
+      m = (this.round ? 0.35 : 1.2) * k
+    if (day > 0.2) this.pushQuad(x0 + nx * m, z0 + nz * m, x1 + nx * m, z1 + nz * m, nx * (this.round ? 1 : 0.4), nz * (this.round ? 1 : 0.4), (bed === 'snow' ? 0.32 : 0.16) * day, bed === 'snow' ? [0.9, 0.95, 1] : [0.42, 0.33, 0.22])
+    const c = bed === 'snow' ? [0.13 * day, 0.17 * day, 0.25 * day] : [0.05 * day, 0.035 * day, 0.02 * day]
+    this.pushQuad(x0, z0, x1, z1, nx, nz, bed === 'snow' ? 0.42 : 0.4 + 0.3 * this.wetNow, c)
+  }
+  private updateSteps(p: { x: number; z: number; yaw: number; move: number }) {
+    const f = this.foot,
+      d = Math.hypot(p.x - f.x, p.z - f.z)
+    f.x = p.x
+    f.z = p.z
+    if (d > 2) return
+    f.d += d
+    if (f.d < (p.move > 3 ? 1.05 : 0.68)) return
+    f.d = 0
+    f.side = -f.side
+    const bed = this.soft(p.x, p.z, this.wetNow > 0.35 && !(this.h.paved?.(p.x, p.z) ?? true))
+    if (!bed) return
+    const s = Math.sin(p.yaw),
+      c = Math.cos(p.yaw)
+    const x = p.x + c * 0.1 * f.side,
+      z = p.z - s * 0.1 * f.side
+    // sole and heel
+    this.round = true
+    this.press(x - s * 0.04, z - c * 0.04, x + s * 0.17, z + c * 0.17, c * 0.06, -s * 0.06, bed)
+    this.press(x - s * 0.145, z - c * 0.145, x - s * 0.025, z - c * 0.025, c * 0.046, -s * 0.046, bed)
+    this.round = false
+  }
+  private flushSkid() {
+    if (!this.skidDirty) return
+    const g = this.skid.geometry
+    g.attributes.position.needsUpdate = true
+    g.attributes.color.needsUpdate = true
+    g.attributes.uv.needsUpdate = true
+    g.setDrawRange(0, this.skidCount * 6)
+    this.skidDirty = false
+  }
+  private pushQuad(x0: number, z0: number, x1: number, z1: number, nx: number, nz: number, a: number, rgb: number[] = [0.02, 0.02, 0.02]) {
     const i = this.skidHead
-    const y0 = hf.at(x0, z0) + 0.05,
-      y1 = hf.at(x1, z1) + 0.05
+    const at = (x: number, z: number) => (this.h.floor?.(x, z) ?? this.h.hf.at(x, z)) + 0.05
+    const y0 = at(x0, z0),
+      y1 = at(x1, z1)
     const P = this.skidPos,
       C = this.skidCol,
       o = i * 12,
       co = i * 16
     P.set([x0 - nx, y0, z0 - nz, x0 + nx, y0, z0 + nz, x1 - nx, y1, z1 - nz, x1 + nx, y1, z1 + nz], o)
+    const u = this.round ? 0.51 : 0.01
+    this.skidUv.set([u, 0.02, u + 0.48, 0.02, u, 0.98, u + 0.48, 0.98], i * 8)
     for (let k = 0; k < 4; k++) {
-      C[co + k * 4] = 0.02
-      C[co + k * 4 + 1] = 0.02
-      C[co + k * 4 + 2] = 0.02
+      C[co + k * 4] = rgb[0]
+      C[co + k * 4 + 1] = rgb[1]
+      C[co + k * 4 + 2] = rgb[2]
       C[co + k * 4 + 3] = a
     }
     this.skidHead = (i + 1) % this.skidMax
@@ -1410,6 +1671,7 @@ export class WorldVisualOverhaul {
     this.allCones.clear()
     this.liveCones.clear()
     this.h.scene.remove(this.lampMesh, this.skid)
+    if (this.leaves) this.h.scene.remove(this.leaves.mesh), this.leaves.mesh.geometry.dispose(), (this.leaves.mesh.material as THREE.Material).dispose()
     this.lampMesh.dispose()
     this.headGeo.dispose()
     this.lampGeo.dispose()

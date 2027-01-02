@@ -102,6 +102,9 @@ float cgVn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f
 { // metallic paint: deep where the body turns away, bright where it faces you
   float cgF = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
   diffuseColor.rgb *= 0.74 + 0.42 * cgF * cgF;
+  // the mica in the lacquer is a film thinner than light is long: its colour shifts as the body turns away
+  vec3 cgFm = 0.5 + 0.5 * cos(12.566 * 1.5 * 420.0 * sqrt(1.0 - (1.0 - cgF * cgF) / 2.25) / vec3(650.0, 532.0, 450.0));
+  diffuseColor.rgb *= 1.0 + (cgFm - 0.5) * 0.34 * (1.0 - cgF) * smoothstep(0.02, 0.2, max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)));
   float cgD = length(vViewPosition);
   float cgNr = 1.0 - smoothstep(4.0, 14.0, cgD);
 #ifdef USE_CLEARCOAT

@@ -1,7 +1,7 @@
 // node scripts/people/build.mjs [name ... | pack]  ->  public/data/people.bin
 // Sculpts the people of the game very finely, lets Blender thin the meshes out (three levels of detail) and packs them with the bones that move them.
 import { build } from 'vite'
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -33,8 +33,9 @@ if (!isMainThread) {
   await build({ configFile: false, root: process.cwd(), logLevel: 'error', publicDir: false, build: { ssr: join(T, 'entry.ts'), outDir: T, emptyOutDir: false, minify: false, rollupOptions: { output: { entryFileNames: 'defs.mjs' } } }, ssr: { noExternal: true } })
   const { DEFS } = await import(pathToFileURL(lib).href + '?' + Date.now())
   const want = process.argv[2] === 'pack' ? [] : process.argv.length > 2 ? process.argv.slice(2) : Object.keys(DEFS)
-  const N = 5
-  const load = [...want].sort((a, b) => +b.startsWith('head') - +a.startsWith('head'))
+  const N = 9
+  // 'thin': the sculptures are there already, only thin them out
+  const load = (process.env.THIN ? [] : [...want]).sort((a, b) => +b.startsWith('head') - +a.startsWith('head'))
   await Promise.all(
     Array.from({ length: N }, (_, i) => new Promise((ok, no) => {
       const l = load.filter((_, k) => k % N === i)
@@ -43,8 +44,15 @@ if (!isMainThread) {
     })),
   )
   const job = want.map((n) => ({ src: join(T, n + '.raw'), out: DEFS[n].tris.map((t, k) => [t, join(T, `${n}.${k}`)]) }))
-  writeFileSync(join(T, 'job.json'), JSON.stringify(job))
-  if (want.length) execFileSync(BLENDER, ['-b', '--factory-startup', '--python', 'scripts/people/decimate.py', '--', join(T, 'job.json')], { stdio: ['ignore', 'ignore', 'inherit'] })
+  // several Blenders at once, each with its share
+  const shares = Array.from({ length: 7 }, (_, i) => job.filter((_, k) => k % 7 === i)).filter((l) => l.length)
+  await Promise.all(
+    shares.map((l, i) => new Promise((ok, no) => {
+      const f = join(T, `job${i}.json`)
+      writeFileSync(f, JSON.stringify(l))
+      execFile(BLENDER, ['-b', '--factory-startup', '--python', 'scripts/people/decimate.py', '--', f], { maxBuffer: 1e8 }, (e) => (e ? no(e) : ok()))
+    })),
+  )
 
   // ---- attributes come from the shapes themselves, so they are exact however coarse the mesh is ----
   const head = {},
@@ -120,4 +128,5 @@ if (!isMainThread) {
   H.writeUInt32LE(j.length + pad, 0)
   writeFileSync('public/data/people.bin', Buffer.concat([H, j, Buffer.alloc(pad, 32), ...chunks]))
   console.log('public/data/people.bin', ((4 + j.length + pad + off) / 1e6).toFixed(2), 'MB', Object.keys(DEFS).length, 'mesh')
+  process.exit() // Vite keeps the process alive otherwise
 }

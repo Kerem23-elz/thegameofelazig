@@ -1,3 +1,5 @@
+import { CloudDome } from '../graphics/clouds'
+import { isTouch } from '../graphics'
 import { SunShadows } from '../graphics/cascades'
 import * as THREE from 'three'
 import { Sky } from 'three/examples/jsm/objects/Sky.js'
@@ -40,7 +42,9 @@ export class SkySystem {
   private pmrem: THREE.PMREMGenerator
   private envRT?: THREE.WebGLRenderTarget
   private lastEnvHour = -99
-  private clouds: THREE.Mesh
+  /** few, long steps through the clouds of a phone come out too dark: made up for in the shade */
+  private coarse = false
+  private dome: CloudDome
   private stars: THREE.Points
   private moonSprite: THREE.Sprite
   private rainLines: THREE.LineSegments
@@ -113,43 +117,11 @@ export class SkySystem {
     this.shadows = new SunShadows(scene)
 
     // clouds
-    this.cloudU = {
-      uTime: { value: 0 },
-      uCover: { value: 0.45 },
-      uSun: { value: new THREE.Vector3(0, 1, 0) },
-      uLight: { value: new THREE.Color('#ffffff') },
-      uDark: { value: new THREE.Color('#8793a5') },
-    }
-    this.clouds = new THREE.Mesh(
-      new THREE.SphereGeometry(30000, 40, 20),
-      new THREE.ShaderMaterial({
-        uniforms: this.cloudU,
-        side: THREE.BackSide,
-        transparent: true,
-        depthWrite: false,
-        fog: false,
-        vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-        fragmentShader: `
-          varying vec3 vDir; uniform float uTime; uniform float uCover; uniform vec3 uSun; uniform vec3 uLight; uniform vec3 uDark;
-          float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
-          float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
-          float fbm(vec2 p){ float a=0.5, s=0.0; for(int i=0;i<6;i++){ s+=a*n(p); p=p*2.03+vec2(7.1,3.3); a*=0.5; } return s; }
-          void main(){
-            vec3 d = normalize(vDir);
-            if (d.y < 0.0) discard;
-            vec2 uv = d.xz / (d.y + 0.12) * 2.7 + vec2(uTime*0.004, uTime*0.0016);
-            float f = fbm(uv);
-            float dens = smoothstep(1.0 - uCover, 1.0 - uCover + 0.17, f);
-            float f2 = fbm(uv + uSun.xz * 0.07);
-            float lightK = clamp(0.55 + (f - f2) * 4.5, 0.0, 1.0);
-            vec3 col = mix(uDark, uLight, lightK);
-            float edge = smoothstep(0.0, 0.25, d.y);
-            gl_FragColor = vec4(col, dens * edge * 0.92);
-          }`,
-      }),
-    )
-    this.clouds.renderOrder = -1
-    this.group.add(this.clouds)
+    const small = isTouch()
+    this.coarse = small
+    this.dome = small ? new CloudDome(256, 32, 22, 4) : new CloudDome(640, 40, 44, 6)
+    this.cloudU = this.dome.u
+    this.group.add(this.dome.mesh)
 
     // stars
     const rnd = mulberry(5)
@@ -346,11 +318,9 @@ export class SkySystem {
     this.expU.value = k
 
     // clouds
-    this.cloudU.uTime.value = shared.uTime.value
-    this.cloudU.uCover.value = 0.39 + rainK * 0.56
-    ;(this.cloudU.uSun.value as THREE.Vector3).copy(this.sunDir)
+    this.dome.update(this.renderer, shared.uTime.value, 0.31 + rainK * 0.6, this.sunDir.y > -0.12 ? this.sunDir : this.tmpV.copy(this.sunDir).negate())
     ;(this.cloudU.uLight.value as THREE.Color).set('#ffffff').lerp(new THREE.Color('#ffb27a'), Math.max(dusk * 0.7, golden * 0.6)).multiplyScalar(lerp(0.05, 1.05, day)).lerp(new THREE.Color('#5d6573'), rainK * 0.6)
-    ;(this.cloudU.uDark.value as THREE.Color).set('#7f8da3').multiplyScalar(lerp(0.03, 0.9, day)).lerp(new THREE.Color('#444b55'), rainK * 0.7)
+    ;(this.cloudU.uDark.value as THREE.Color).set('#9fadc2').multiplyScalar(lerp(0.03, this.coarse ? 2.1 : 1.3, day)).lerp(new THREE.Color('#444b55'), rainK * 0.7)
     ;(this.cloudU.uLight.value as THREE.Color).multiplyScalar(k)
     ;(this.cloudU.uDark.value as THREE.Color).multiplyScalar(k)
 

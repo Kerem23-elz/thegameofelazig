@@ -96,6 +96,7 @@ function Play() {
           {map && <FullMap game={game} onClose={() => setMap(false)} />}
         </>
       )}
+      {hud?.warming && <div className="warming" role="status">Grafikler hazırlanıyor…</div>}
       <Splash />
       {error && <pre className="error">{error}</pre>}
     </>

@@ -203,7 +203,7 @@ export function huzurlu7(k: Ctx) {
     block(q, sillM, a - 0.12, b + 0.12, -0.1, -0.075, 0.09, 0.13)
     const frame: [number, number, number, number][] = [[a + 0.02, a + 0.09, 0.02, WH - 0.02], [b - 0.09, b - 0.02, 0.02, WH - 0.02], [a, b, WH - 0.09, WH - 0.02], [a, b, 0.0, 0.05]]
     for (const [x0, x1, y0, y1] of frame) block(q, timber, x0, x1, y0, y1, -DEEP, -DEEP + 0.085)
-    const glassy = new THREE.MeshStandardMaterial({ color: '#b9cbd6', roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false })
+    const glassy = new THREE.MeshStandardMaterial({ color: '#b9cbd6', roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.28, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false })
     for (const s of [-1, 1]) {
       const m = new THREE.Matrix4().makeRotationY(-s * 1.35).setPosition(s * (KIN.w / 2 - 0.09), 0, -DEEP)
       const L0 = s > 0 ? -0.62 : 0

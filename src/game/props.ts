@@ -583,7 +583,8 @@ export async function buildProps(world: WorldData, hf: Heightfield, graph: NavGr
     if (['atm', 'parking', 'bench', 'place_of_worship', 'police', 'townhall', 'post_office'].includes(poi.k) && !/ptt|belediye|emniyet/i.test(poi.n)) {
       if (poi.k === 'atm' || poi.k === 'parking') continue
     }
-    if (poi.m) continue
+    // squares have their name stone, stops their own sign
+    if (poi.m || poi.k === 'square' || poi.k === 'platform') continue
     const dup = (nameCount.get(poi.n) ?? 0) + 1
     nameCount.set(poi.n, dup)
     // find the facade facing the street

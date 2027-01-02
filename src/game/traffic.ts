@@ -150,6 +150,8 @@ export class AICar {
   yielded = 0
   /** officers are out of the car: stay put */
   hold = false
+  /** drives by timetable (busline.ts), not by its own head */
+  scripted = false
   private hid: THREE.Object3D[] = []
   /** which beat of the slower clocks for distant cars is his */
   readonly turn = Math.floor(Math.random() * 6)
@@ -177,6 +179,8 @@ export class AICar {
 
 export class TrafficManager {
   cars: AICar[] = []
+  /** the town bus in service near the player */
+  line: AICar | null = null
   police: AICar[] = []
   group = new THREE.Group()
   count = 55
@@ -319,7 +323,7 @@ export class TrafficManager {
   }
 
   all(): AICar[] {
-    return this.police.length ? this.cars.concat(this.police) : this.cars
+    return this.police.length || this.line ? [...this.cars, ...this.police, ...(this.line ? [this.line] : [])] : this.cars
   }
 
   /** parked cars left behind by the player: traffic queues behind them instead of driving through */
@@ -346,8 +350,10 @@ export class TrafficManager {
     this.driver.clear()
     for (const c of this.all()) this.driver.set(c.v, c)
 
+    if (this.line?.v.group.visible) others.push(this.line.v)
     for (const a of this.all()) {
       const v = a.v
+      if (a.scripted) continue
       if (!v.group.visible) {
         if (this.cars.indexOf(a) < this.count && !a.police) this.respawn(a, px, pz, 160, 420)
         continue

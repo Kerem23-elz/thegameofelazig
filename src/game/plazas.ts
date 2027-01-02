@@ -50,7 +50,7 @@ function stoneTexture(): THREE.CanvasTexture {
   return t
 }
 
-function polar(hf: Heightfield, cx: number, cz: number, r0: number, r1: number, lift: number, mat: THREE.Material, segs = 40, rings = 5): THREE.Mesh {
+export function polar(hf: Heightfield, cx: number, cz: number, r0: number, r1: number, lift: number, mat: THREE.Material, segs = 40, rings = 5): THREE.Mesh {
   const pos: number[] = [],
     uv: number[] = [],
     idx: number[] = []

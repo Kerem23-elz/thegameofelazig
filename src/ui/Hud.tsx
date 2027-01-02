@@ -125,6 +125,26 @@ function LockPick({ game }: { game: Game }) {
   )
 }
 
+/** the light that runs through the bar: every frame, not only when the numbers change */
+function BeatBar({ at }: { at: () => number }) {
+  const dot = useRef<HTMLElement>(null)
+  useEffect(() => {
+    let id = 0
+    const run = () => {
+      if (dot.current) dot.current.style.left = `${at() * 100}%`
+      id = requestAnimationFrame(run)
+    }
+    run()
+    return () => cancelAnimationFrame(id)
+  })
+  return (
+    <div>
+      <span />
+      <i ref={dot} />
+    </div>
+  )
+}
+
 export function HudView({ game, hud }: { game: Game; hud: Hud }) {
   const touch = isTouchDevice()
   const locKey = hud.road || hud.district
@@ -178,6 +198,19 @@ export function HudView({ game, hud }: { game: Game; hud: Hud }) {
           <div className="m-row">
             <span>{fmtDist(hud.waypointDist)}</span>
           </div>
+        </div>
+      )}
+      {hud.saga && (
+        <div className={`mission saga${mission || hud.waypointDist > 0 ? ' low' : ''}`}>
+          <div className="m-title">{hud.saga.title}</div>
+          <p>{hud.saga.text}</p>
+        </div>
+      )}
+      {hud.beat && (
+        <div className="beat">
+          <b>{hud.beat.say || `${hud.beat.hits}/${hud.beat.need}`}</b>
+          <BeatBar at={() => game.saga?.beat?.at ?? 0} />
+          <small>{hud.beat.left} ölçü kaldı</small>
         </div>
       )}
       {hud.turn && !hud.job && (

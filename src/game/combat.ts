@@ -606,7 +606,7 @@ export class Combat {
     g.add(tail)
     add(new THREE.BoxGeometry(0.03, 1.7, 0.14), dk, 0, 0, 0, tail)
     // searchlight: an additive cone, so no extra scene light is needed
-    const beam = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 24, 1, true).translate(0, -0.5, 0), new THREE.MeshBasicMaterial({ color: '#dfeaff', transparent: true, opacity: 0.09, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }))
+    const beam = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 24, 1, true).translate(0, -0.5, 0), new THREE.MeshBasicMaterial({ color: '#dfeaff', transparent: true, opacity: 0.09, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }))
     this.h.scene.add(g, beam)
     const a = Math.random() * 6.28
     this.heli = { g, rotor, tail, beam, x: x + Math.cos(a) * 160, y: this.h.ctx.hf.at(x, z) + 60, z: z + Math.sin(a) * 160, vx: 0, vz: 0, hp: 420, cd: 2, yaw: 0, fall: 0 }

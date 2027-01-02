@@ -145,6 +145,10 @@ export function signTexture(name: string, kind: string): THREE.CanvasTexture {
   return t
 }
 
+/** a board that is seen from behind carries the words on that side too, not their mirror image */
+export const readBothSides = (sh: { fragmentShader: string }) => {
+  sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', THREE.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', 'texture2D( map, vec2( gl_FrontFacing ? vMapUv.x : 1.0 - vMapUv.x, vMapUv.y ) )'))
+}
 export function signMaterial(name: string, kind: string): THREE.MeshStandardMaterial {
   const key = name + '|' + kind
   let m = matCache.get(key)
@@ -153,6 +157,7 @@ export function signMaterial(name: string, kind: string): THREE.MeshStandardMate
   m = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, side: THREE.DoubleSide })
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = shared.uNight
+    readBothSides(sh)
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uNight;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * (0.12 + 1.15 * uNight);')
@@ -217,6 +222,7 @@ export function streetPlateMaterial(name: string): THREE.MeshStandardMaterial {
   t.colorSpace = THREE.SRGBColorSpace
   t.anisotropy = 8
   m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.4, metalness: 0.2, side: THREE.DoubleSide })
+  m.onBeforeCompile = readBothSides
   matCache.set(key, m)
   return m
 }

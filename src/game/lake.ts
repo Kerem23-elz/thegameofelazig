@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { updateSea } from '../graphics/ocean'
 import { LAKE_LEVEL } from '../graphics/ssr'
 import type { Heightfield } from './data'
 import { mergeGeometries } from './shared'
@@ -206,6 +207,7 @@ export function updateLake(lake: THREE.Object3D, hf: Heightfield, cam: THREE.Vec
   SWELL.value.z = on ? 260 : 0
   LAKE_LEVEL.value.set(L.W + 0.05, on ? 1 : 0)
   if (on) {
+    updateSea(shared.uTime.value)
     if (Math.hypot(cam.x - seen.x, cam.z - seen.z) > 6) {
       // moved in whole steps: vertices keep their place in the waves for as long as possible
       seen.x = Math.round(cam.x / 4) * 4

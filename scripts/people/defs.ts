@@ -28,8 +28,8 @@ export interface Face {
   neck: number
 }
 const EYE = [0.0315, 1.6105, 0.0718]
-const upLid = (u: number) => 0.0044 * Math.max(0, 1 - (u / 0.0152) ** 2) ** 0.8
-const loLid = (u: number) => 0.0043 * Math.max(0, 1 - (u / 0.0152) ** 2)
+const upLid = (u: number) => 0.0039 * Math.max(0, 1 - (u / 0.0152) ** 2) ** 0.72
+const loLid = (u: number) => 0.0037 * Math.max(0, 1 - ((u - 0.0016) / 0.0152) ** 2) ** 1.1
 const cranium = (x: number, y: number, z: number) => {
   let d = ell(x, y, z, 0, 1.646, -0.022, 0.0765, 0.082, 0.0965)
   d = smin(d, ell(x, y, z, 0, 1.652, 0.03, 0.0625, 0.056, 0.0505), 0.03)
@@ -44,8 +44,8 @@ export const headOf =
     d = smax(d, -ell(x, y, z, 0.106, 1.634, 0.05, 0.022, 0.034, 0.04), 0.03) // temples
     d = smin(d, ell(x, y, z, 0, 1.583, 0.02, f ? 0.054 : 0.057, 0.07, 0.0665), 0.03)
     // lower jaw: ramus, body, chin
-    d = smin(d, cone(x, y, z, [0.0545 * P.jaw, 1.588, -0.006], [0.049 * P.jaw, 1.538, 0.006], 0.0165, f ? 0.0125 : 0.0155), 0.026)
-    d = smin(d, cone(x, y, z, [0.049 * P.jaw, 1.538, 0.006], [0.0165, 1.5085, 0.064], f ? 0.0125 : 0.0152, f ? 0.012 : 0.0142), 0.024)
+    d = smin(d, cone(x, y, z, [0.0545 * P.jaw, 1.588, -0.006], [0.049 * P.jaw, 1.538, 0.006], 0.0165, f ? 0.0125 : 0.0155), 0.034)
+    d = smin(d, cone(x, y, z, [0.049 * P.jaw, 1.538, 0.006], [0.0165, 1.5085, 0.064], f ? 0.0125 : 0.0152, f ? 0.012 : 0.0142), 0.032)
     d = smin(d, ell(x, y, z, 0, 1.509 - 0.003 * (P.chin - 1), 0.0705, (f ? 0.0155 : 0.0205) * P.chin, 0.0135, 0.0135), 0.018)
     d = smin(d, ell(x, y, z, 0, 1.53, 0.03, 0.038, 0.02, 0.043), 0.022)
     // cheekbone, running back to the ear, and the flesh below it
@@ -126,11 +126,11 @@ export const headOf =
     return smax(d, 1.39 - y, 0.004)
   }
 export const FACES: Record<string, Face> = {
-  headA: { jaw: 1, chin: 1, noseL: 1, noseW: 1, hump: 0.4, brow: 1, cheek: 1, lip: 1, age: 0.12, neck: 1 },
+  headA: { jaw: 0.96, chin: 0.97, noseL: 0.95, noseW: 0.94, hump: 0.4, brow: 0.96, cheek: 1, lip: 1.08, age: 0.08, neck: 1 },
   headB: { jaw: 1.07, chin: 1.14, noseL: 1.13, noseW: 1.12, hump: 1.3, brow: 1.16, cheek: 0.94, lip: 0.9, age: 0.55, neck: 1.06 },
   headC: { jaw: 0.95, chin: 0.9, noseL: 1.07, noseW: 1.02, hump: 0.9, brow: 0.95, cheek: 1.08, lip: 1.02, age: 1, neck: 0.94 },
-  headF: { fem: true, jaw: 0.85, chin: 0.85, noseL: 0.9, noseW: 0.86, hump: 0, brow: 0.8, cheek: 1.08, lip: 1.2, age: 0, neck: 1 },
-  headG: { fem: true, jaw: 0.9, chin: 0.92, noseL: 0.99, noseW: 0.95, hump: 0.4, brow: 0.88, cheek: 1.02, lip: 1.08, age: 0.55, neck: 1.05 },
+  headF: { fem: true, jaw: 0.76, chin: 0.78, noseL: 0.78, noseW: 0.76, hump: 0, brow: 0.62, cheek: 1.14, lip: 1.34, age: 0, neck: 0.92 },
+  headG: { fem: true, jaw: 0.83, chin: 0.86, noseL: 0.9, noseW: 0.87, hump: 0.35, brow: 0.74, cheek: 1.06, lip: 1.16, age: 0.5, neck: 0.99 },
 }
 const headW: (x: number, y: number, z: number) => W = (x0, y, z) => {
   const x = Math.abs(x0)
@@ -194,7 +194,7 @@ export const hairOf =
     d = Math.max(d, (0.35 - k) * 0.02)
     return Math.max(d, -(cranium(x, y, z) + 0.012))
   }
-const strand = (x: number, y: number, z: number) => Math.sin(Math.atan2(x, z + 0.02) * 38 + Math.sin(y * 34) * 2.2) * 0.0016 + Math.sin(Math.atan2(x, z) * 15 + y * 40) * 0.0026
+const strand = (x: number, y: number, z: number) => Math.sin(Math.atan2(x, z + 0.02) * 52 + Math.sin(y * 34) * 2.2) * 0.0013 + Math.sin(Math.atan2(x, z) * 21 + y * 31 + Math.sin(y * 13) * 2) * 0.0026
 const hairL: Sdf = (x0, y, z) => {
   const x = Math.abs(x0)
   const c = cranium(x, y, z)
@@ -211,22 +211,29 @@ const hairL: Sdf = (x0, y, z) => {
 const hairT: Sdf = (x0, y, z) => {
   // drawn back into a knot
   const x = Math.abs(x0)
-  let d = cranium(x, y, z) - 0.0085 * rise(x, y, z, true) - 0.001
+  let d = cranium(x, y, z) - 0.0125 * rise(x, y, z, true) - 0.001 + 0.007 * G(x0 - 0.012, 0.003) * S(1.685, 1.705, y) * S(-0.05, 0, z) + 0.0022 * Math.sin(y * 260 + Math.abs(x0) * 90 + z * 40) * S(0.01, 0.035, x)
   d = smax(d, (0.5 - scalp(x, y, z, true)) * 0.03, 0.002)
   d = smin(d, ell(x0, y, z, 0, 1.655, -0.137, 0.034, 0.033, 0.029) + 0.0025 * Math.sin(Math.atan2(x0, y - 1.655) * 9 + z * 160), 0.012)
   return d + strand(x0, y, z) * 0.5
 }
 const maleHead = headOf(FACES.headA)
+const cheekLine = (x: number) => 1.5675 + 0.0385 * S(0.03, 0.073, x) ** 1.25
+/** 0 at the edge of the beard .. 1 inside */
+const beardIn = (x: number, y: number, z: number) => {
+  const lips = Math.hypot(x / 0.0262, (y - 1.5465) / 0.0092)
+  const nose = Math.hypot(x / 0.0205, (y - 1.5835) / 0.0165)
+  return S(0.0005, 0.0125, cheekLine(x) - y) * S(1.02, 1.3, z > 0.05 ? lips : 9) * S(1, 1.25, z > 0.05 ? nose : 9) * S(1.488, 1.5, y) * S(-0.006, 0.012, z)
+}
 const beard: Sdf = (x0, y, z) => {
   const x = Math.abs(x0)
-  const full = 0.0085 * S(1.545, 1.51, y) + 0.0045
+  const k = beardIn(x, y, z)
+  const full = (0.0075 * S(1.545, 1.51, y) + 0.0042 + 0.0012 * Math.sin(Math.atan2(x0, z) * 46 + y * 90)) * (0.1 + 0.9 * k)
   let d = maleHead(x0, y, z) - full
-  const edge = x > 0.05 ? 1.6 : x > 0.03 ? 1.6 - S(0.05, 0.03, x) * 0.034 : 1.5685
-  d = smax(d, y - edge, 0.004)
-  d = smax(d, 1.49 - y + (z < 0.03 ? 0.012 : 0), 0.004)
-  d = Math.max(d, -0.002 - z)
-  d = smax(d, -ell(x, y, z, 0, 1.5465, 0.1, 0.0268, 0.0098, 0.04), 0.002)
-  d = smax(d, -ell(x, y, z, 0, 1.584, 0.1, 0.0235, 0.0165, 0.04), 0.002)
+  d = smax(d, y - cheekLine(x) - 0.002, 0.003)
+  d = smax(d, 1.488 - y, 0.004)
+  d = Math.max(d, -0.006 - z)
+  d = smax(d, -ell(x, y, z, 0, 1.5465, 0.1, 0.0262, 0.0092, 0.04), 0.002)
+  d = smax(d, -ell(x, y, z, 0, 1.5835, 0.1, 0.0205, 0.0165, 0.04), 0.002)
   return Math.max(d, -(maleHead(x0, y, z) + 0.006))
 }
 const onHead = (): W => [[BONE.head, 1]]
@@ -253,6 +260,11 @@ const withArms =
     let a = 1e3
     if (upper) a = upper(ax, ay, z)
     if (lower) a = smin(a, lower(ax, ay + 0.31, z), 0.022)
+    if (upper) {
+      // rings at the elbow, above the cuff and under the shoulder
+      const q = Math.sin(ay * 190 + ax * 30 + Math.sin(z * 55 + ay * 22) * 1.5)
+      a += (1 - Math.abs(q)) ** 2 * (0.0042 * (lower ? G(ay + 0.31, 0.075) : 0) + 0.0034 * (lower ? G(ay + 0.49, 0.045) : G(ay + 0.17, 0.05)) + 0.0022 * G(ay + 0.07, 0.05)) - 0.0008
+    }
     return smin(body(x, y, z), a - grow, k)
   }
 const legAt = (x0: number) => Math.abs(x0) - HIP
@@ -260,7 +272,9 @@ const cloth = (x: number, y: number, z: number, k: number) => {
   // broken folds: long soft waves with sharper ridges between them
   const a = Math.sin(x * 38 + y * 23 + Math.sin(z * 31 + y * 12) * 1.7),
     b = Math.sin(y * 57 - x * 21 + z * 29 + Math.sin(x * 26) * 1.9)
-  return (Math.abs(a) * a * 0.6 + (1 - Math.abs(b)) ** 2 * 0.5 - 0.2) * k
+  // falling cloth hangs in long, slightly slanting pleats
+  const c = Math.sin(x * 74 + z * 46 + y * 9 + Math.sin(y * 17 + x * 9) * 1.3)
+  return (Math.abs(a) * a * 0.55 + (1 - Math.abs(b)) ** 2 * 0.7 + (1 - Math.abs(c)) ** 3 * 0.55 - 0.3) * k
 }
 const pantsOf =
   (fem: boolean): Sdf =>
@@ -274,7 +288,7 @@ const pantsOf =
     l += 0.0042 * Math.sin((y - 0.13) * 150 + z * 14 + x * 9) * G(y - 0.15, 0.045) + 0.0036 * Math.sin((y - 0.5) * 120 - z * 22) * G(y - 0.51, 0.055) * S(0.02, -0.04, z)
     d = smin(d, l, 0.035)
     d = smax(d, 0.098 - y, 0.004)
-    d += cloth(x0, y, z, 0.0022)
+    d += cloth(x0, y, z, 0.003)
     // fly, belt and side seams
     if (y > 0.9 && z > 0.05) d += 0.0008 * G(x0 - 0.012, 0.0016)
     d -= 0.0016 * S(0.985, 0.99, y)
@@ -306,8 +320,8 @@ const hands = (sx: number): Sdf => (x, y, z) => {
   return smax(d, ay + 0.31 + 0.19, 0.004)
 }
 const wet: Sdf = () => 1e3
-const shirtLong = (t: Sdf, sx: number) => withArms((x, y, z) => t(x, y, z) + cloth(x, y, z, 0.0018) * S(1.42, 1.3, y), B.upArm, B.cuff, sx)
-const shirtShort = (t: Sdf, sx: number) => withArms((x, y, z) => t(x, y, z) + cloth(x, y, z, 0.0018) * S(1.42, 1.3, y), B.sleeve, null, sx)
+const shirtLong = (t: Sdf, sx: number) => withArms((x, y, z) => t(x, y, z) + cloth(x, y, z, 0.0034) * S(1.42, 1.3, y), B.upArm, B.cuff, sx)
+const shirtShort = (t: Sdf, sx: number) => withArms((x, y, z) => t(x, y, z) + cloth(x, y, z, 0.0034) * S(1.42, 1.3, y), B.sleeve, null, sx)
 
 /** which bones move a point of the clothes or the body */
 const bodyW =
@@ -364,11 +378,11 @@ const M = SHOULDER,
   F = SHOULDER_F
 const box = (x: number, y0: number, y1: number, z0: number, z1: number) => ({ lo: [-x, y0, z0], hi: [x, y1, z1] })
 export const DEFS: Record<string, Def> = {
-  topM: { f: shirtLong(B.torso, M), ...box(0.62, 0.84, 1.5, -0.18, 0.18), cell: 0.0052, tris: [7000, 1500, 260], w: bodyW(M), tint: B.topTint },
-  topF: { f: shirtLong(B.torsoF, F), ...box(0.6, 0.84, 1.5, -0.18, 0.18), cell: 0.0052, tris: [7000, 1500, 260], w: bodyW(F), tint: B.topTint },
-  teeM: { f: shirtShort(B.torso, M), ...box(0.42, 0.84, 1.5, -0.18, 0.18), cell: 0.0052, tris: [6000, 1200, 220], w: bodyW(M), tint: B.topTint },
-  teeF: { f: shirtShort(B.torsoF, F), ...box(0.4, 0.84, 1.5, -0.18, 0.18), cell: 0.0052, tris: [6000, 1200, 220], w: bodyW(F), tint: B.topTint },
-  kitM: { f: B.torso, ...box(0.26, 0.84, 1.5, -0.18, 0.18), cell: 0.0052, tris: [5000, 1100, 220], w: bodyW(M), tint: B.topTint },
+  topM: { f: shirtLong(B.torso, M), ...box(0.62, 0.815, 1.5, -0.18, 0.18), cell: 0.0052, tris: [7000, 1500, 260], w: bodyW(M), tint: B.topTint },
+  topF: { f: shirtLong(B.torsoF, F), ...box(0.6, 0.815, 1.5, -0.18, 0.18), cell: 0.0052, tris: [7000, 1500, 260], w: bodyW(F), tint: B.topTint },
+  teeM: { f: shirtShort(B.torso, M), ...box(0.42, 0.815, 1.5, -0.18, 0.18), cell: 0.0052, tris: [6000, 1200, 220], w: bodyW(M), tint: B.topTint },
+  teeF: { f: shirtShort(B.torsoF, F), ...box(0.4, 0.815, 1.5, -0.18, 0.18), cell: 0.0052, tris: [6000, 1200, 220], w: bodyW(F), tint: B.topTint },
+  kitM: { f: B.torso, ...box(0.26, 0.815, 1.5, -0.18, 0.18), cell: 0.0052, tris: [5000, 1100, 220], w: bodyW(M), tint: B.topTint },
   jacket: { f: withArms(B.jacket, B.upArm, B.cuff, M, 0.0085), ...box(0.63, 0.83, 1.52, -0.2, 0.2), cell: 0.0052, tris: [9000, 1900, 320], w: bodyW(M), tint: B.jacketTint },
   coat: { f: withArms((x, y, z) => smin(B.torsoF(x, y, z) - 0.006, B.coat(x, y, z), 0.03), B.upArm, B.cuff, F, 0.004), ...box(0.6, 0.41, 1.5, -0.25, 0.25), cell: 0.0062, tris: [9000, 1900, 320], w: bodyW(F, 0.8), tint: (x, y, z) => (y < 1.16 ? B.coatTint(x, y, z) : B.topTint(x, y, z)) },
   yelek: { f: B.yelek, ...box(0.21, 0.87, 1.52, -0.19, 0.19), cell: 0.0048, tris: [5200, 1200, 200], w: bodyW(M), tint: B.yelekTint },
@@ -388,7 +402,7 @@ export const DEFS: Record<string, Def> = {
   ),
   hairL: { f: hairL, ...box(0.15, 1.28, 1.77, -0.18, 0.12), cell: 0.0042, tris: [7000, 1500, 200], w: longW, aux: (x, y, z) => (cranium(Math.abs(x), y, z) < 0.012 && z > -0.02 ? 0.03 + 0.3 * rise(Math.abs(x), y, z, true) : 0.28) },
   hairT: { f: hairT, ...box(0.12, 1.5, 1.76, -0.185, 0.115), cell: 0.0038, tris: [4000, 1000, 160], w: onHead, aux: (x, y, z) => (z < -0.09 ? 0.3 : 0.03 + 0.27 * rise(Math.abs(x), y, z, true)) },
-  beard: { f: beard, ...box(0.095, 1.475, 1.62, -0.01, 0.12), cell: 0.0026, tris: [3600, 700, 90], w: (x, y, z) => (y < 1.546 ? [[BONE.jaw, S(0.012, 0.05, z)], [BONE.head, 1 - S(0.012, 0.05, z)]] : onHead()), aux: (_x, y) => (0.0045 + 0.0085 * S(1.545, 1.51, y)) / 0.03 },
+  beard: { f: beard, ...box(0.095, 1.475, 1.62, -0.01, 0.12), cell: 0.0026, tris: [3600, 700, 90], w: (x, y, z) => (y < 1.546 ? [[BONE.jaw, S(0.012, 0.05, z)], [BONE.head, 1 - S(0.012, 0.05, z)]] : onHead()), aux: (x, y, z) => 0.012 + 0.33 * beardIn(Math.abs(x), y, z) ** 1.4 },
   scarf: { f: B.scarf, ...box(0.18, 1.32, 1.76, -0.15, 0.13), cell: 0.0045, tris: [6000, 1300, 200], w: (x, y, z) => { void x; const k = S(1.53, 1.44, y - Math.max(0, z) * 0.2); return [[BONE.head, 1 - k], [BONE.chest, k]] } },
   cap: { f: B.cap, ...box(0.11, 1.62, 1.76, -0.14, 0.185), cell: 0.0036, tris: [2600, 700, 120], w: onHead },
   kasket: { f: B.kasket, ...box(0.15, 1.63, 1.815, -0.155, 0.17), cell: 0.0036, tris: [3600, 900, 140], w: onHead, tint: B.kasketTint },

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { shared } from '../game/shared'
 import { SWELL } from './water'
+import { PROBE } from './reflectionProbe'
 import { puddleRoughnessMap } from './weatherMaterials'
 
 /**
@@ -18,6 +19,9 @@ export const ssrUniforms = () => ({
   uSsrLake: LAKE_LEVEL,
   uWet: shared.uWet,
   uTime: shared.uTime,
+  uPrA: PROBE.a,
+  uPrB: PROBE.b,
+  uPrK: PROBE.k,
 })
 
 /** is there anything to do in this frame? */
@@ -25,7 +29,7 @@ export const ssrWanted = () => shared.uWet.value > 0.05 || (SWELL.value.z > 0 &&
 
 /** needs ovVP(uv), ovSky(uv), uProj */
 export const SSR_GLSL = /* glsl */ `
-  uniform float uSsr, uWet, uTime; uniform mat4 uSsrWorld; uniform sampler2D uSsrPud; uniform vec2 uSsrLake;
+  uniform float uSsr, uWet, uTime; uniform mat4 uSsrWorld; uniform sampler2D uSsrPud; uniform vec2 uSsrLake; uniform samplerCube uPrA, uPrB; uniform vec2 uPrK;
   vec3 ssr(vec3 col, float mark, sampler2D pic, vec2 uv0, vec3 P){
     vec3 cam = uSsrWorld[3].xyz;
     vec3 D = mat3(uSsrWorld) * P;                       // from the eye to the point, world axes
@@ -76,7 +80,14 @@ export const SSR_GLSL = /* glsl */ `
       }
       last = t; t = t * 1.27 + 0.06;
     }
-    if (hit.x < 0.0) return col;
+    if (hit.x < 0.0) {
+      // the ray left the picture: houses behind the eye or beyond its edge are still in the cube the reflection probe keeps
+      if (uPrK.x <= 0.0 || soft > 0.99) return col;
+      vec3 Rw = mat3(uSsrWorld) * R; float lod = 0.5 + 3.0 * soft;
+      vec4 p = mix(textureLod(uPrA, Rw, lod), textureLod(uPrB, Rw, lod), uPrK.y);
+      float a = clamp(p.a * 1.7, 0.0, 1.0) * smoothstep(-0.05, 0.05, Rw.y) * uPrK.x * (1.0 - smoothstep(25.0, 60.0, length(P)));
+      return mix(col, min(p.rgb / max(p.a, 0.05), vec3(6.0)), clamp(amt * a, 0.0, 1.0));
+    }
     // rough water and merely damp asphalt smear the picture upwards, as long lamp streaks show
     vec2 s = vec2(0.0008, 0.006) * soft * min(1.0, t * 0.12);
     vec3 r = min(texture2D(pic, hit).rgb, vec3(6.0)) * 0.4 + (min(texture2D(pic, hit + s).rgb, vec3(6.0)) + min(texture2D(pic, hit - s).rgb, vec3(6.0))) * 0.3;

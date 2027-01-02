@@ -27,9 +27,6 @@ export const PART = {
     new THREE.BoxGeometry(0.03, 0.04, 0.13).translate(0, -0.33, 0.02).toNonIndexed(), // grip
   ])!,
   bat: new THREE.CylinderGeometry(0.018, 0.038, 0.82, 10).translate(0, -0.68, 0.01).toNonIndexed(),
-  // a wrap in paper, and a glass of tea
-  food: new THREE.CapsuleGeometry(0.03, 0.13, 4, 10).rotateX(1.35).translate(0, -0.33, 0.07).toNonIndexed(),
-  cup: new THREE.CylinderGeometry(0.03, 0.026, 0.09, 12).rotateX(1.5).translate(0, -0.34, 0.075).toNonIndexed(),
 }
 
 /** A seated driver/passenger bust with vertex colours baked (one mesh, one draw call). */
@@ -92,40 +89,6 @@ function bustGeometry(rnd: () => number, female?: boolean, look?: Look): THREE.B
   if (look?.beard) parts.push(['beard', 1, look.hair])
   // the seat takes the hips at 0.55 m; the seats of the cars are measured for that
   return frozen(pose, parts, -0.55 + 0.06, 0)
-}
-
-/** someone who works behind a counter, feet at y = 0, looking along +z */
-export function makeClerk(seed: number, shirt: string): THREE.Mesh {
-  const rnd = () => (seed = (seed * 16807 + 11) % 2147483647) / 2147483647
-  for (let i = 0; i < 4; i++) rnd()
-  const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)]
-  const f = rnd() < 0.5
-  const pose = restPose(f)
-  // both hands rest on the counter
-  pose.arms = [{ x: -0.42, y: 0.12, z: -0.07, bend: -1.0 }, { x: -0.42, y: -0.12, z: 0.07, bend: -1.0 }]
-  const skin = pick(SKIN)
-  const parts: [BodyMesh, number, string][] = [
-    [f ? 'topF' : 'topM', 1, shirt],
-    [f ? 'pantsF' : 'pantsM', 1, pick(PANTS)],
-    [f ? 'handsF' : 'handsM', 1, skin],
-    [f ? 'headF' : pick<BodyMesh>(['headA', 'headB', 'headC']), 0, skin],
-    [f ? pick<BodyMesh>(['hairL', 'hairT']) : pick<BodyMesh>(['hairA', 'hairB', 'hairC']), 0, pick(HAIR.slice(0, 4))],
-  ]
-  const eyes = [-1, 1].map((s) => {
-    const e = new THREE.SphereGeometry(0.01345, 24, 18).rotateX(Math.PI / 2)
-    e.deleteAttribute('uv')
-    const n = e.attributes.normal.array
-    const C = new Float32Array(n.length)
-    const iris = new THREE.Color(pick(['#4a2f1b', '#38240f', '#5d6b45']))
-    for (let i = 0; i < n.length; i += 3) {
-      const d = n[i + 2]
-      const c = d > 0.97 ? [0.01, 0.01, 0.01] : d > 0.86 ? [iris.r, iris.g, iris.b] : [0.72, 0.68, 0.64]
-      C.set(c, i)
-    }
-    e.setAttribute('color', new THREE.BufferAttribute(C, 3))
-    return e.translate(s * 0.0315, 1.6105, 0.0718)
-  })
-  return new THREE.Mesh(mergeGeometries([frozen(pose, parts, 0, 0), ...eyes])!, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }))
 }
 
 export const seatDefs = (kind: string, L: number, W: number): { x: number; y: number; z: number; driver?: boolean }[] => {

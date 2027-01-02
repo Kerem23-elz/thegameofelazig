@@ -39,14 +39,15 @@ export class Particles {
     this.mat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
+      defines: { PUFF: additive || near ? '0.0' : '0.28' },
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
       uniforms: { uScale: { value: 800 }, uNight: shared.uNight },
       vertexShader: `
-        attribute vec4 aColor; attribute float aSize; uniform float uScale; varying vec4 vC;
-        void main(){ vC = aColor; vec4 mv = modelViewMatrix * vec4(position,1.0); vC.a *= smoothstep(${near ? '0.3, 1.2' : '2.5, 9.0'}, -mv.z); gl_PointSize = min(aSize * uScale / max(0.1, -mv.z), 260.0); gl_Position = projectionMatrix * mv; }`,
+        attribute vec4 aColor; attribute float aSize; uniform float uScale; varying vec4 vC; varying float vId;
+        void main(){ vC = aColor; vId = float(gl_VertexID); vec4 mv = modelViewMatrix * vec4(position,1.0); vC.a *= smoothstep(${near ? '0.3, 1.2' : '2.5, 9.0'}, -mv.z); gl_PointSize = min(aSize * uScale / max(0.1, -mv.z), 260.0); gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `
-        varying vec4 vC; uniform float uNight;
-        void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; float a = smoothstep(1.0, 0.15, d) * vC.a; if (a < 0.004) discard; gl_FragColor = vec4(vC.rgb, a); }`,
+        varying vec4 vC; varying float vId; uniform float uNight;
+        void main(){ vec2 q = gl_PointCoord - 0.5; float an = atan(q.y, q.x); float d = length(q) * 2.0 * (1.0 + PUFF * (sin(an * 3.0 + vId) * 0.55 + sin(an * 5.0 - vId * 2.3) * 0.3)); float a = smoothstep(1.0, 0.15, d) * vC.a; if (a < 0.004) discard; gl_FragColor = vec4(vC.rgb, a); }`,
     })
     this.points = new THREE.Points(this.geo, this.mat)
     this.points.frustumCulled = false
@@ -68,7 +69,11 @@ export class Particles {
     this.grav[i] = grav
   }
 
+  /** how strongly the eddies of the air pull at a light particle */
+  swirl = 0
+
   update(dt: number, scale: number) {
+    const T = shared.uTime.value
     this.mat.uniforms.uScale.value = scale
     for (let i = 0; i < this.max; i++) {
       if (this.life[i] <= 0) {
@@ -81,6 +86,16 @@ export class Particles {
       this.vel[i * 3] *= d
       this.vel[i * 3 + 1] = this.vel[i * 3 + 1] * d - this.grav[i] * dt
       this.vel[i * 3 + 2] *= d
+      if (this.swirl && this.grav[i] < 1) {
+        // curl of a smooth potential: smoke rolls up into itself and never gathers in one place
+        const x = this.pos[i * 3] * 1.25,
+          y = this.pos[i * 3 + 1] * 1.25 - T * 0.9,
+          z = this.pos[i * 3 + 2] * 1.25
+        const f = this.swirl * (1.15 - k) * dt
+        this.vel[i * 3] += (Math.cos(y * 1.1 + x * 0.4) * 1.1 - Math.cos(z * 0.9 + 2) * 0.9 + 0.7 * Math.cos(y * 2.7 - z)) * f
+        this.vel[i * 3 + 1] += (Math.cos(z * 1.3) * 1.3 - Math.cos(x * 1.2 + y * 0.3) * 1.2) * f * 0.6
+        this.vel[i * 3 + 2] += (Math.cos(x * 0.8 + 1) * 0.8 - Math.cos(y * 1.4 + z * 0.5) * 1.4 + 0.7 * Math.cos(x * 2.5 + y)) * f
+      }
       this.pos[i * 3] += this.vel[i * 3] * dt
       this.pos[i * 3 + 1] += this.vel[i * 3 + 1] * dt
       this.pos[i * 3 + 2] += this.vel[i * 3 + 2] * dt

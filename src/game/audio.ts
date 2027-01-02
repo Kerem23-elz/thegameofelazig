@@ -678,6 +678,44 @@ export class GameAudio {
     this.rotorG.gain.setTargetAtTime(vol, c.currentTime, 0.1)
   }
 
+  /** compressed air: the doors of a bus */
+  air() {
+    if (!this.ready) return
+    const c = this.ctx,
+      n = c.createBufferSource(),
+      f = c.createBiquadFilter(),
+      g = c.createGain(),
+      t = c.currentTime
+    const b = c.createBuffer(1, c.sampleRate * 0.9, c.sampleRate),
+      d = b.getChannelData(0)
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
+    n.buffer = b
+    f.type = 'bandpass'
+    f.Q.value = 0.7
+    f.frequency.setValueAtTime(4200, t)
+    f.frequency.exponentialRampToValueAtTime(1100, t + 0.8)
+    g.gain.setValueAtTime(0.0001, t)
+    g.gain.exponentialRampToValueAtTime(0.09, t + 0.04)
+    g.gain.exponentialRampToValueAtTime(0.0005, t + 0.85)
+    n.connect(f).connect(g).connect(this.master)
+    n.start()
+  }
+  /** the scanner at the till has read the code */
+  beep() {
+    if (!this.ready) return
+    const c = this.ctx
+    const o = c.createOscillator(),
+      g = c.createGain()
+    o.type = 'square'
+    o.frequency.value = 2350
+    g.gain.setValueAtTime(0, c.currentTime)
+    g.gain.linearRampToValueAtTime(0.045, c.currentTime + 0.004)
+    g.gain.setValueAtTime(0.045, c.currentTime + 0.085)
+    g.gain.linearRampToValueAtTime(0, c.currentTime + 0.1)
+    o.connect(g).connect(this.master)
+    o.start()
+    o.stop(c.currentTime + 0.12)
+  }
   chime(up = true) {
     if (!this.ready) return
     const c = this.ctx,
@@ -756,6 +794,42 @@ export class GameAudio {
     o.start(t)
     o.stop(t + 0.3)
     this.noiseHit(t, 0.05, 700, 0.15)
+  }
+
+  private feast: GainNode | null = null
+  /** davul and zurna, one eighth note: `s` counts them from the start of the dance */
+  davulZurna(s: number, vol: number) {
+    if (!this.ready || vol < 0.01) return
+    const c = this.ctx
+    if (!this.feast) {
+      this.feast = c.createGain()
+      this.feast.connect(this.master)
+    }
+    this.feast.gain.setTargetAtTime(vol, c.currentTime, 0.1)
+    const own = this.radioBus
+    this.radioBus = this.feast
+    const t = c.currentTime + 0.02,
+      st = s % 8
+    if (st === 0 || st === 3) this.dum(t)
+    if (st === 2 || st === 5 || st === 6) this.noiseHit(t, 0.05, 2600, 0.2)
+    if (st === 7) this.noiseHit(t, 0.03, 4200, 0.1)
+    // a slow tune of its own in uşşak, played on the zurna over its drone
+    const tune = [0, -1, 3, -1, 5, -1, 3, 1.5, 0, -1, 1.5, 3, 5, -1, -1, -1, 7, -1, 8, 7, 5, -1, 3, 5, 3, -1, 1.5, -1, 0, -1, -1, -1]
+    const n = tune[s % 32]
+    const hz = (k: number) => 440 * 2 ** (k / 12)
+    if (n >= 0) {
+      const len = tune[(s + 1) % 32] < 0 ? 0.62 : 0.32
+      this.tone(t, hz(n), len, 'sawtooth', 0.1, 4200, 0.35)
+      this.tone(t + 0.008, hz(n) * 1.004, len, 'square', 0.035, 3000, 0.3)
+      if (s % 4 === 0) this.tone(t, hz(n + 1.5), 0.05, 'sawtooth', 0.05, 4200, 0.2)
+    }
+    if (st === 0) this.tone(t, hz(-12), 2.4, 'sawtooth', 0.03, 1500, 0.3)
+    this.radioBus = own
+  }
+  /** everybody claps and calls */
+  applause(vol: number) {
+    for (let i = 0; i < 26; i++) setTimeout(() => this.burst('bandpass', 1500 + Math.random() * 900, 1200, 0.1 * vol, 0.07, 0.9), i * 90 + Math.random() * 80)
+    this.cheer(vol * 0.35, true)
   }
 
   private schedule() {
