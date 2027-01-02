@@ -1222,6 +1222,7 @@ export class Game {
     if (this.hud.mode === 'loading' || this.hud.mode === 'menu') return
     this.hud.mode = p ? 'pause' : 'play'
     this.sky.paused = p
+    this.audio.ezanPause(p)
     this.audio.setMuted(p)
     this.emit()
   }
