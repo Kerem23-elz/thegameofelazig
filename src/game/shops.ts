@@ -1,3 +1,4 @@
+import { crate, flatBread, harputPlate, loaf, row as packs, simit } from './goods'
 import * as THREE from 'three'
 import { mulberry, type Heightfield, type PoiData, type WorldData } from './data'
 import type { BuildingIndex, RoadIndex } from './roadnet'
@@ -103,13 +104,32 @@ const put = (c: Collector, g: THREE.BufferGeometry, m: THREE.Material, x: number
 function product(c: Collector, kind: ShopKind, w: number, rnd: () => number, x: number, y: number, z: number) {
   // goods on shelves inside the display bay
   const cols = kind === 'pharmacy' ? ['#f4f4f0', '#2ea35a', '#dfe9e4', '#f0f0f0'] : kind === 'bakery' ? ['#b8803c', '#d9a65a', '#8a5a2b'] : kind === 'cafe' ? ['#e9a7b6', '#8a5a3a', '#f2e0c0'] : kind === 'bank' ? ['#2b4f8c', '#e8e8e8'] : ['#d9382c', '#f0b429', '#3c9a4d', '#2f6fb5', '#f2f2f2', '#9b59b6']
+  const real = kind === 'market' || kind === 'pharmacy' || kind === 'bakery' || kind === 'restaurant'
   for (let row = 0; row < 3; row++) {
     c.box(w, 0.04, 0.4, x, y + 0.55 + row * 0.55, z + 0.3, plain('#8b6b45'), plain('#8b6b45'))
     for (let i = 0; i < Math.floor(w / 0.22); i++) {
       const col = cols[Math.floor(rnd() * cols.length)]
-      c.box(0.14 + rnd() * 0.06, 0.2 + rnd() * 0.12, 0.2, x - w / 2 + 0.15 + i * 0.22, y + 0.57 + row * 0.55, z + 0.3, plain(col), plain(col))
+      const bw = 0.14 + rnd() * 0.06,
+        bh = 0.2 + rnd() * 0.12
+      if (real) continue
+      c.box(bw, bh, 0.2, x - w / 2 + 0.15 + i * 0.22, y + 0.57 + row * 0.55, z + 0.3, plain(col), plain(col))
     }
   }
+  if (!real) return
+  c.run((q) => {
+    for (let row = 0; row < 3; row++) {
+      const yy = y + 0.572 + row * 0.55
+      if (kind === 'market' || kind === 'pharmacy') packs(q, x, yy, z + 0.38, w, kind, row, 0.5)
+      else if (kind === 'bakery') {
+        for (let i = 0; i < Math.floor(w / 0.4); i++) {
+          const px = x - w / 2 + 0.2 + i * 0.4
+          if (row === 1) for (const k of [-1, 1]) simit(q, px + k * 0.09, yy + 0.022, z + 0.33 - k * 0.03, 0, i)
+          else if (row) flatBread(q, px, yy, z + 0.31, 0.17, i)
+          else for (let k = 0; k < 2; k++) loaf(q, px, yy + k * 0.05, z + 0.36 - k * 0.05, 0.06 * (i % 3))
+        }
+      } else for (let i = 0; i < Math.floor(w / 0.45); i++) harputPlate(q, x - w / 2 + 0.24 + i * 0.45, yy, z + 0.33, 1.25)
+    }
+  })
 }
 
 function mannequin(c: Collector, x: number, z: number, col: string) {
@@ -360,8 +380,9 @@ export function buildShops(data: WorldData, hf: Heightfield, roadIndex: RoadInde
       c.box(0.18, 0.15, 0.5, w / 2 - 0.15, 2.97, 0.5, greenGlow, greenGlow)
     } else if (kind === 'market') {
       for (let i = 0; i < 3; i++) {
-        c.box(0.8, 0.4, 0.55, -w * 0.4 + i * 0.85, 0, 1.4, plain('#8b6b45'), plain('#8b6b45'))
-        for (let k2 = 0; k2 < 6; k2++) c.sphere(0.1, -w * 0.4 + i * 0.85 - 0.25 + (k2 % 3) * 0.25, 0.5, 1.3 + Math.floor(k2 / 3) * 0.25, plain(['#d9382c', '#f0b429', '#3c9a4d'][i], 0.6))
+        const cx = -w * 0.4 + i * 0.85
+        c.box(0.8, 0.3, 0.5, cx, 0, 1.4, plain('#8b6b45'), plain('#8b6b45'))
+        c.run((q) => crate(q, cx, 0.34, 1.42, 0, (['apple', 'orange', 'cucumber'] as const)[i], { w: 0.78, d: 0.46, tilt: 0.22, lite: true, seed: i }))
       }
       for (let i = 0; i < 2; i++) {
         c.box(0.5, 0.05, 0.8, doorX + 1.0 + i * 0.6, 0.55, 1.6, plain('#aab0b5', 0.4, 0.7), plain('#aab0b5', 0.4, 0.7))

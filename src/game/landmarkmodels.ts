@@ -486,6 +486,10 @@ export class Collector {
     if (!b) this.buckets.set(m, (b = []))
     b.push(c)
   }
+  /** detail that is only worked out when the model is really built (a recorder just remembers it) */
+  run(f: (c: Collector) => void) {
+    f(this)
+  }
   place(x: number, y: number, z: number, ry = 0, rx = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
     this.e.set(rx, ry, rz, 'YXZ')
     this.q.setFromEuler(this.e)

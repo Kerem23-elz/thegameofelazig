@@ -4,6 +4,7 @@ import type { Pedestrians, Ped } from './pedestrians'
 import type { NpcDef, Shop } from './shops'
 import { BIZ, STALL_DEFS, WORKERS, type StallDef } from './careerdata'
 import { homePrice, homeRent, shopRent, type Biz, type CareerState, type HomeAd, type ShopAd, type Site, type Spot } from './career'
+import { basket, chestnut, chestnutCone, cornCob, flowers, cup, grill, kofteEkmek, loaf, orcik, pestil, simit } from './goods'
 import { Collector, plain } from './landmarkmodels'
 import { makeCanvas } from './util'
 
@@ -323,54 +324,41 @@ export class WorkWorld {
   }
   private goods(c: Collector, id: string, m: Record<'steel' | 'dark' | 'wood', THREE.Material>) {
     const y = 0.98
-    const heap = (x: number, r: number, hex: string[], n: number, sy = 1) => {
-      c.cyl(0.27, 0.22, 0.09, x, y, 0.05, m.wood, 16)
-      for (let i = 0; i < n; i++) {
-        const a = i * 2.4,
-          q = 0.062 * Math.sqrt(i)
-        c.add(new THREE.SphereGeometry(r, 9, 7).scale(1, sy, 1), plain(hex[i % hex.length], 0.55), c.place(x + Math.cos(a) * q, y + 0.1 + (n - i) * 0.006, 0.05 + Math.sin(a) * q))
-      }
-    }
     if (id === 'simit') {
-      for (let i = 0; i < 24; i++) c.add(new THREE.TorusGeometry(0.085, 0.026, 8, 18), plain(i % 2 ? '#a8641c' : '#96561a', 0.75), c.place(-0.72 + (i % 6) * 0.2, y + 0.03 + Math.floor(i / 12) * 0.05, -0.12 + (Math.floor(i / 6) % 2) * 0.24, 0, Math.PI / 2))
+      for (let i = 0; i < 24; i++) simit(c, -0.72 + (i % 6) * 0.19, y + 0.022 + Math.floor(i / 12) * 0.036, -0.14 + (Math.floor(i / 6) % 2) * 0.2, 0, i)
       c.cyl(0.13, 0.17, 0.32, 0.68, y, -0.08, m.steel, 16)
       c.cyl(0.09, 0.12, 0.18, 0.68, y + 0.32, -0.08, m.steel, 16)
-      for (let i = 0; i < 4; i++) c.cyl(0.028, 0.02, 0.08, 0.54 + i * 0.1, y, 0.26, plain('#a8381a', 0.1), 8)
+      for (let i = 0; i < 4; i++) cup(c, 0.48 + i * 0.12, y, 0.28, true)
     } else if (id === 'misir') {
-      c.box(1.1, 0.16, 0.5, -0.3, y, 0, m.dark, plain('#d1461c', 0.9))
-      for (let i = 0; i < 7; i++) c.add(new THREE.CapsuleGeometry(0.035, 0.2, 4, 10), plain(i % 3 ? '#e2b02c' : '#8a5a1c', 0.6), c.place(-0.75 + i * 0.15, y + 0.2, 0, 0, Math.PI / 2))
+      grill(c, -0.3, y, 0, 1.1, 0.5, true)
+      for (let i = 0; i < 9; i++) cornCob(c, -0.76 + i * 0.115, y + 0.2, 0.03, (i % 3) * 0.05)
       for (let i = 0; i < 5; i++) c.cyl(0.055, 0.042, 0.12, 0.45 + (i % 3) * 0.14, y, -0.1 + Math.floor(i / 3) * 0.16, plain('#f3ead8', 0.7), 12)
     } else if (id === 'kestane') {
       c.cyl(0.42, 0.42, 0.14, -0.35, y, 0, m.dark, 24)
-      for (let i = 0; i < 34; i++) {
+      for (let i = 0; i < 46; i++) {
         const a = i * 2.4,
-          q = 0.066 * Math.sqrt(i)
-        c.add(new THREE.SphereGeometry(0.042, 8, 6).scale(1.15, 0.75, 1), plain(i % 4 ? '#5a2c18' : '#c99a5a', 0.4), c.place(-0.35 + Math.cos(a) * q, y + 0.17, Math.sin(a) * q))
+          q = 0.057 * Math.sqrt(i)
+        chestnut(c, -0.35 + Math.cos(a) * q, y + 0.155 + (i < 8 ? 0.03 : 0), Math.sin(a) * q, i)
       }
-      for (let i = 0; i < 6; i++) c.cone(0.06, 0.2, 0.42 + (i % 3) * 0.16, y, -0.1 + Math.floor(i / 3) * 0.2, plain('#d9c79a', 0.9), 10)
+      for (let i = 0; i < 6; i++) chestnutCone(c, 0.38 + (i % 3) * 0.17, y, -0.1 + Math.floor(i / 3) * 0.2, i)
     } else if (id === 'orcik') {
-      c.box(1.7, 0.03, 0.03, 0, 1.68, 0.1, m.steel, m.steel)
-      for (let i = 0; i < 15; i++) for (let j = 0; j < 5; j++) c.add(new THREE.SphereGeometry(0.026, 7, 5).scale(1, 1.35, 1), plain(['#5a2415', '#6e2f1a', '#472012'][(i + j) % 3], 0.35), c.place(-0.75 + i * 0.107, 1.6 - j * 0.066, 0.1))
-      for (let i = 0; i < 4; i++) c.box(0.3, 0.03 + i * 0.012, 0.24, -0.6 + i * 0.4, y, 0.16, plain(['#7a3d1c', '#9a5a24', '#5b2a18', '#b0702e'][i], 0.45))
+      c.cyl(0.011, 0.011, 1.88, -0.94, 1.66, 0.1, m.steel, 8, false, 0, -Math.PI / 2)
+      for (let i = 0; i < 15; i++) orcik(c, -0.75 + i * 0.107, 1.66, 0.1 + (i % 2) * 0.03, i)
+      for (let i = 0; i < 4; i++) pestil(c, -0.66 + i * 0.44, y, 0.18, i, i % 2 === 0)
     } else if (id === 'meyve') {
-      heap(-0.62, 0.07, ['#b3261e', '#c8452c', '#9a1f1a'], 15)
-      heap(0, 0.032, ['#35204a', '#4a2a5e', '#2b1a3c'], 36)
-      heap(0.62, 0.05, ['#d98a2b', '#e29a3c'], 20, 0.6)
+      basket(c, -0.62, y, 0.05, 'apple')
+      basket(c, 0, y, 0.05, 'grape')
+      basket(c, 0.62, y, 0.05, 'apricot')
     } else if (id === 'cicek') {
       for (let b = 0; b < 5; b++) {
         const x = -0.72 + b * 0.36
         c.cyl(0.13, 0.1, 0.26, x, y, 0, m.steel, 14)
-        for (let i = 0; i < 9; i++) {
-          const a = i * 2.4,
-            q = 0.05 * Math.sqrt(i)
-          c.cyl(0.006, 0.006, 0.2, x + Math.cos(a) * q * 0.7, y + 0.22, Math.sin(a) * q * 0.7, plain('#3f7a3a', 0.9), 5)
-          c.sphere(0.04, x + Math.cos(a) * q, y + 0.44 + (i % 2) * 0.03, Math.sin(a) * q, plain(['#c3283c', '#f2c53a', '#f4f0ea', '#e07aa8', '#8a4ab8'][b], 0.7))
-        }
+        flowers(c, x, y, 0, ['#c3283c', '#f2c53a', '#f4f0ea', '#e07aa8', '#8a4ab8'][b], b)
       }
     } else {
-      c.box(1.0, 0.16, 0.5, -0.3, y, 0, m.dark, plain('#d1461c', 0.9))
-      for (let i = 0; i < 12; i++) c.add(new THREE.SphereGeometry(0.05, 9, 7).scale(1.25, 0.55, 0.8), plain(i % 3 ? '#5e2f1a' : '#7a4022', 0.55), c.place(-0.72 + (i % 6) * 0.17, y + 0.2, -0.12 + Math.floor(i / 6) * 0.24))
-      for (let i = 0; i < 5; i++) c.add(new THREE.SphereGeometry(0.1, 10, 8).scale(1.5, 0.6, 0.8), plain('#c98f48', 0.8), c.place(0.45 + (i % 2) * 0.24, y + 0.07 + Math.floor(i / 2) * 0.09, -0.05, 0.3))
+      grill(c, -0.36, y, 0, 1.0, 0.5)
+      for (let i = 0; i < 5; i++) loaf(c, 0.55 + (i % 2) * 0.1, y + Math.floor(i / 2) * 0.05, -0.24 + (i % 2) * 0.12, 0.15 * (i - 2))
+      for (let i = 0; i < 2; i++) kofteEkmek(c, 0.5 + i * 0.28, y, 0.24, 0.3)
     }
   }
 
