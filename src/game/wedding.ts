@@ -120,7 +120,7 @@ export class Wedding {
     g.add(line)
     // the board over the musicians
     const bx = x + Math.cos(0) * (R + 1.5)
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.7), signMaterial('Düğünümüze Hoş Geldiniz', 'gov'))
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.7), new THREE.MeshStandardMaterial({ map: signMaterial('Düğünümüze Hoş Geldiniz', 'gov').map, roughness: 0.9 })) // cloth: lit by the bulbs, no light of its own
     sign.position.set(bx + 1.2, hf.at(bx, z) + 3, z)
     sign.rotation.y = -Math.PI / 2
     g.add(sign)

@@ -29,7 +29,7 @@ const net = () => {
   const t = new THREE.CanvasTexture(cv)
   t.wrapS = t.wrapT = THREE.RepeatWrapping
   t.anisotropy = 8
-  return (netM = new THREE.MeshBasicMaterial({ color: '#f2f2f2', map: t, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false }))
+  return (netM = new THREE.MeshBasicMaterial({ color: '#f2f2f2', map: t, transparent: true, opacity: 0.75, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false }))
 }
 const netPlane = (w: number, h: number) => {
   const g = new THREE.PlaneGeometry(w, h)

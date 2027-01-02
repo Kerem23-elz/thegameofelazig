@@ -106,6 +106,8 @@ export interface Hud {
   turn: { text: string; dist: number; dir: 'L' | 'R' | 'S' | 'E' } | null
   /** false while the world is still being built behind the menu */
   ready: boolean
+  /** the materials are being made anew after a change of quality */
+  warming: boolean
   /** the player has already pressed start and waits for the world */
   starting: boolean
   loadP: number
@@ -192,6 +194,7 @@ export class Game {
   hud: Hud = {
     mode: 'menu',
     ready: false,
+    warming: false,
     starting: false,
     speedKmh: 0,
     gear: 'N',
@@ -962,7 +965,7 @@ export class Game {
   }
 
   /** has the graphics card translate every material of the scene, a few at a time so that the page never stands still */
-  private async warm(until: number) {
+  private async warm(until: number, again = false) {
     const r = this.renderer,
       seen = new Set<string>(),
       list: THREE.Object3D[] = []
@@ -1044,8 +1047,10 @@ export class Game {
         await rest()
       }
       // and everything around the player is handed to the card in small parcels, so that the first picture finds it there
-      cam.position.set(this.spawn.x + 14, this.player.y + 7, this.spawn.z + 14)
-      cam.lookAt(this.player.group.position)
+      if (!again) {
+        cam.position.set(this.spawn.x + 14, this.player.y + 7, this.spawn.z + 14)
+        cam.lookAt(this.player.group.position)
+      }
       cam.updateMatrixWorld()
       this.streamer!.setHaze(2.25 / ((this.scene.fog as THREE.FogExp2 | null)?.density || 0.001))
       this.streamer!.update(1, cam.position)
@@ -1157,7 +1162,10 @@ export class Game {
     this.settings = { ...this.settings, ...p }
     this.audio.setVolume(this.settings.volume)
     if (this.post) {
-      if (p.quality && p.quality !== q) this.applyQuality()
+      if (p.quality && p.quality !== q) {
+        this.applyQuality()
+        if (this.hud.ready) void this.rewarm()
+      }
       else if (p.traffic !== undefined) {
         this.crowdSize()
       }
@@ -1270,6 +1278,30 @@ export class Game {
   }
 
   private scaledFor = ''
+  /** another quality means other programs for nearly every material: they are made while a notice is up, or the page would stand still */
+  private async rewarm() {
+    const turn = ++this.warming
+    this.hud.warming = true
+    this.emit()
+    try {
+      await rest()
+      await this.warm(performance.now() + 25000, true)
+    } catch (e) {
+      console.warn(e)
+    } finally {
+      // a second change while the first was being prepared: the last one puts the notice away
+      if (turn === this.warming) {
+        this.warming = 0
+        this.clock.getDelta()
+        // the picture effects are only made with the first real pictures: the notice stays up over those
+        for (let i = 0; i < 4; i++) await new Promise((f) => requestAnimationFrame(f))
+        if (this.warming) return
+        this.hud.warming = false
+        this.emit()
+      }
+    }
+  }
+  private warming = 0
   applyQuality() {
     const q = this.settings.quality
     if (this.scaledFor !== q) {
@@ -3613,7 +3645,7 @@ export class Game {
     g.add(ring)
     const beam = new THREE.Mesh(
       new THREE.CylinderGeometry(6, 6, 260, 24, 1, true).translate(0, 130, 0),
-      new THREE.MeshBasicMaterial({ color: '#ffcf3a', transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }),
+      new THREE.MeshBasicMaterial({ color: '#ffcf3a', transparent: true, opacity: 0.22, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }),
     )
     g.add(beam)
     return g
@@ -3753,7 +3785,7 @@ export class Game {
       this.fpsN = 0
     }
     const mode = this.hud.mode
-    if (mode === 'loading') return
+    if (mode === 'loading' || this.warming) return
     const playing = mode === 'play'
     if (playing) {
       this.acc += dt

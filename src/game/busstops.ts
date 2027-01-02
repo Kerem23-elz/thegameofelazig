@@ -13,7 +13,7 @@ export interface BusStop {
   yaw: number
 }
 
-const glass = new THREE.MeshStandardMaterial({ color: '#a8c9dc', metalness: 0.6, roughness: 0.1, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide })
+const glass = new THREE.MeshStandardMaterial({ color: '#a8c9dc', metalness: 0.6, roughness: 0.1, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true })
 const boxLit = new THREE.MeshBasicMaterial({ color: '#f1f6ff', toneMapped: false })
 const signCache = new Map<string, THREE.MeshBasicMaterial>()
 

@@ -169,21 +169,21 @@ varying vec3 vWp; varying float vUp; varying vec3 vSw; uniform float uTime; unif
 }
 
 let lakeM: THREE.MeshStandardMaterial | null = null
-export const lakeWater = () => (lakeM ??= build(new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 0.07, metalness: 0, depthWrite: false, side: THREE.DoubleSide }), true))
+export const lakeWater = () => (lakeM ??= build(new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 0.07, metalness: 0, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }), true))
 
 let swellM: THREE.MeshStandardMaterial | null = null
 /** the same water with real waves in it, for the patch round the camera */
-export const swellWater = () => (swellM ??= build(new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 0.07, metalness: 0, depthWrite: false, side: THREE.DoubleSide }), true, true))
+export const swellWater = () => (swellM ??= build(new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 0.07, metalness: 0, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }), true, true))
 
 let riverM: THREE.MeshStandardMaterial | null = null
 /** running water: needs aRiv = metres across, metres downstream, heading */
-export const riverWater = () => (riverM ??= build(new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 0.09, metalness: 0, depthWrite: false, side: THREE.DoubleSide }), true, false, true))
+export const riverWater = () => (riverM ??= build(new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, roughness: 0.09, metalness: 0, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }), true, false, true))
 
 const pools = new Map<string, THREE.MeshStandardMaterial>()
 /** ponds, canals and fountain basins */
 export function poolWater(color = '#1d4f5c', opacity = 0.8) {
   const k = color + opacity
   let m = pools.get(k)
-  if (!m) pools.set(k, (m = build(new THREE.MeshStandardMaterial({ color, transparent: true, opacity, roughness: 0.07, metalness: 0, side: THREE.DoubleSide }), false)))
+  if (!m) pools.set(k, (m = build(new THREE.MeshStandardMaterial({ color, transparent: true, opacity, roughness: 0.07, metalness: 0, side: THREE.DoubleSide, forceSinglePass: true }), false)))
   return m
 }

@@ -1103,7 +1103,7 @@ export class WorldVisualOverhaul {
     const mask = new THREE.DataTexture(md, 64, 32)
     mask.minFilter = mask.magFilter = THREE.LinearFilter
     mask.needsUpdate = true
-    this.skid = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, alphaMap: mask, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, side: THREE.DoubleSide }))
+    this.skid = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, alphaMap: mask, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, side: THREE.DoubleSide, forceSinglePass: true }))
     this.skid.frustumCulled = false
     this.skid.renderOrder = 2
     h.scene.add(this.skid)

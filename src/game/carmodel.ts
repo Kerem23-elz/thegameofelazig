@@ -116,7 +116,7 @@ function decal(text: string, w: number, h: number, bg: string | null, fg: string
   ctx.fillText(text, c.width / 2, c.height / 2 + 2)
   const t = new THREE.CanvasTexture(c)
   t.colorSpace = THREE.SRGBColorSpace
-  return new THREE.MeshBasicMaterial({ map: t, transparent: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 })
+  return new THREE.MeshBasicMaterial({ map: t, transparent: true, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -2 })
 }
 
 const paintCache = new Map<string, THREE.MeshPhysicalMaterial>()
@@ -514,7 +514,7 @@ function makeDamageFx(
       const [cv, cx] = makeCanvas(256, 160)
       void cx
       const tex = new THREE.CanvasTexture(cv)
-      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })
+      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })
       const m = new THREE.Mesh(new THREE.PlaneGeometry(W * (isFront ? 0.7 : 0.62), len * 0.96), mat)
       const th = Math.atan2(dz, dy)
       m.rotation.x = th

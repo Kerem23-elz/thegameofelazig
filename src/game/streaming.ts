@@ -396,7 +396,7 @@ export class WorldStreamer {
 
   /** quality scales every cap: phones stream a smaller world, ultra a bigger one */
   setQuality(q: string, load = 1) {
-    this.tiny = q === 'low' ? 0.009 : q === 'medium' ? 0.005 : 0
+    this.tiny = (q === 'low' ? 0.009 : q === 'medium' ? 0.005 : 0) / (load * load)
     this.k = (q === 'low' ? 0.5 : q === 'medium' ? 0.75 : q === 'ultra' ? 1.15 : 1) * load
     this.lastX = 1e9
   }

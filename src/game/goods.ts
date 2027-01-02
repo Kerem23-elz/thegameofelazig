@@ -504,7 +504,7 @@ export function fridge(c: Collector, x: number, z: number, ry: number, seed = 1)
 }
 let glassM: THREE.MeshStandardMaterial | null = null
 export function clearGlass() {
-  return (glassM ??= new THREE.MeshStandardMaterial({ color: '#d6ecf6', transparent: true, opacity: 0.16, roughness: 0.04, metalness: 0.3, depthWrite: false, side: THREE.DoubleSide }))
+  return (glassM ??= new THREE.MeshStandardMaterial({ color: '#d6ecf6', transparent: true, opacity: 0.16, roughness: 0.04, metalness: 0.3, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }))
 }
 
 let tillM: THREE.MeshBasicMaterial | null = null

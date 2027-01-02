@@ -1040,7 +1040,7 @@ function helperBlocks(k: Ctx, floors: number, wall: string, band: string) {
 // ---------- ilçe yapıtları: doğa ve kasaba simgeleri ----------
 const mkWater = (color: string, opacity: number, rough: number, metal: number) => {
   let m: THREE.MeshStandardMaterial | null = null
-  return () => (m ??= new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, transparent: true, opacity, side: THREE.DoubleSide }))
+  return () => (m ??= new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, transparent: true, opacity, side: THREE.DoubleSide, forceSinglePass: true }))
 }
 const waterMat = () => poolWater('#1c5260', 0.86)
 const foamMat = mkWater('#f4fbff', 0.8, 0.9, 0)
@@ -1065,7 +1065,7 @@ let fallM: THREE.MeshStandardMaterial | null = null
 /** water sheet whose streaks scroll downward (uv.y = 0 at the bottom, 1 at the lip) */
 function fallMat() {
   if (fallM) return fallM
-  const m = new THREE.MeshStandardMaterial({ color: '#e9f6fb', roughness: 0.25, metalness: 0.05, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false })
+  const m = new THREE.MeshStandardMaterial({ color: '#e9f6fb', roughness: 0.25, metalness: 0.05, transparent: true, opacity: 0.85, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false })
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = shared.uTime
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vFu;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFu = uv;')

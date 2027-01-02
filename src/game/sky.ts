@@ -42,6 +42,8 @@ export class SkySystem {
   private pmrem: THREE.PMREMGenerator
   private envRT?: THREE.WebGLRenderTarget
   private lastEnvHour = -99
+  /** few, long steps through the clouds of a phone come out too dark: made up for in the shade */
+  private coarse = false
   private dome: CloudDome
   private stars: THREE.Points
   private moonSprite: THREE.Sprite
@@ -116,6 +118,7 @@ export class SkySystem {
 
     // clouds
     const small = isTouch()
+    this.coarse = small
     this.dome = small ? new CloudDome(256, 32, 22, 4) : new CloudDome(640, 40, 44, 6)
     this.cloudU = this.dome.u
     this.group.add(this.dome.mesh)
@@ -317,7 +320,7 @@ export class SkySystem {
     // clouds
     this.dome.update(this.renderer, shared.uTime.value, 0.31 + rainK * 0.6, this.sunDir.y > -0.12 ? this.sunDir : this.tmpV.copy(this.sunDir).negate())
     ;(this.cloudU.uLight.value as THREE.Color).set('#ffffff').lerp(new THREE.Color('#ffb27a'), Math.max(dusk * 0.7, golden * 0.6)).multiplyScalar(lerp(0.05, 1.05, day)).lerp(new THREE.Color('#5d6573'), rainK * 0.6)
-    ;(this.cloudU.uDark.value as THREE.Color).set('#7f8da3').multiplyScalar(lerp(0.03, 0.9, day)).lerp(new THREE.Color('#444b55'), rainK * 0.7)
+    ;(this.cloudU.uDark.value as THREE.Color).set('#9fadc2').multiplyScalar(lerp(0.03, this.coarse ? 2.1 : 1.3, day)).lerp(new THREE.Color('#444b55'), rainK * 0.7)
     ;(this.cloudU.uLight.value as THREE.Color).multiplyScalar(k)
     ;(this.cloudU.uDark.value as THREE.Color).multiplyScalar(k)
 
