@@ -5,6 +5,7 @@ import type { BuildingIndex, NavGraph, RoadIndex } from './roadnet'
 import type { Vehicle } from './vehicle'
 import type { Plaza } from './plazas'
 import { bodyMaterial } from '../graphics/bodyMaterials'
+import { faceRow } from './face'
 import { Crowd, joints, restPose, solve, type PartName } from './people'
 import { BONE, BONES, SHOULDER, SHOULDER_F } from './skeleton'
 import { gossip, shout, type Mind } from './brain'
@@ -68,6 +69,10 @@ export interface Ped {
   shoeHex?: string
   hairStyle?: number // 0 short, 1 long, 2 bald, 3 cap
   beard?: boolean
+  /** the player's choice: 0 none, 1 stubble, 2 moustache, 3 goatee, 4 full */
+  trim?: number
+  eyeHex?: string
+  glasses?: number
   kit?: number // Elazığspor shirt
   thief?: boolean
   // combat state
@@ -175,6 +180,45 @@ const FAR = 32
 const GUNS: string[] = ['bat', 'pistol', 'smg', 'shotgun', 'rpg']
 const GUN_COL: Record<string, string> = { bat: '#b98a56', pistol: '#1d2024', smg: '#23272c', shotgun: '#33281f', rpg: '#4a5a3a' }
 
+/** two pairs of glasses for the player: clear and dark; they sit on the bone of the head */
+function spectacles(): THREE.Group {
+  const all = new THREE.Group()
+  all.matrixAutoUpdate = false
+  for (const dark of [false, true]) {
+    const g = new THREE.Group()
+    const rim = new THREE.MeshStandardMaterial({ color: dark ? '#17181a' : '#2b2622', roughness: 0.35, metalness: 0.2 })
+    const lens = new THREE.MeshStandardMaterial(dark ? { color: '#0b0d10', roughness: 0.08, metalness: 0.6 } : { color: '#dfeaf0', roughness: 0.05, transparent: true, opacity: 0.14, depthWrite: false })
+    rim.userData.noOv = lens.userData.noOv = true
+    const Y = 1.6085 - 1.54,
+      Z = 0.1 + 0.012
+    const bar = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, r: number) => {
+      const a = new THREE.Vector3(x0, y0, z0),
+        b = new THREE.Vector3(x1, y1, z1)
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, a.distanceTo(b), 6), rim)
+      m.position.copy(a).add(b).multiplyScalar(0.5)
+      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.sub(a).normalize())
+      g.add(m)
+    }
+    for (const s of [-1, 1]) {
+      const o = new THREE.Shape()
+      const w = dark ? 0.0275 : 0.0255,
+        h = dark ? 0.0215 : 0.0195
+      o.absellipse(0, 0, w, h, 0, Math.PI * 2, false, 0)
+      const l = new THREE.Mesh(new THREE.ShapeGeometry(o, 20), lens)
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.055, 6, 28).scale(w, h, 0.03), rim)
+      for (const m of [l, ring]) {
+        m.position.set(s * 0.0325, Y, Z)
+        m.rotation.y = s * 0.13
+        g.add(m)
+      }
+      bar(s * 0.0585, Y + 0.005, Z - 0.006, s * 0.081, Y + 0.004, 0.02, 0.0016)
+    }
+    bar(-0.007, Y + 0.005, Z + 0.003, 0.007, Y + 0.005, Z + 0.003, 0.0016)
+    all.add(g)
+  }
+  return all
+}
+
 export class Pedestrians {
   group = new THREE.Group()
   count = 70
@@ -226,6 +270,7 @@ export class Pedestrians {
     const held = std(0.62)
     held.side = THREE.DoubleSide
     for (const n of PROPS) cap(n, propGeometry(n), n === 'poset' || n === 'telefon' ? 60 : 24, held)
+    this.group.add(this.specs)
     const blank = () => this.blank()
     for (let i = 0; i < this.max; i++) this.peds.push(blank())
     this.hero = blank()
@@ -382,6 +427,8 @@ export class Pedestrians {
     const pool = [...this.peds.slice(0, this.count), ...this.visNpcs, ...this.indoor, ...(own ? this.buddies : [])]
     for (const p of pool) {
       if (!p.active || p.down >= 0 || p.mode) continue
+      // not through the ceiling to the floor above
+      if (this.groundY !== null && Math.abs(p.y - this.hero.y) > 1.6) continue
       const d = Math.hypot(p.x - x, p.z - z)
       if (d < bd) {
         bd = d
@@ -390,7 +437,7 @@ export class Pedestrians {
     }
     // people at a window can be called from the street when nobody stands closer
     // the one who spoke longest ago has the next word
-    if (!best) for (const p of this.visNpcs) if (p.active && p.reach && Math.hypot(p.x - x, p.z - z) < p.reach && (!best || (p.spoke ?? 0) < (best.spoke ?? 0))) best = p
+    if (!best && this.groundY === null) for (const p of this.visNpcs) if (p.active && p.reach && Math.hypot(p.x - x, p.z - z) < p.reach && (!best || (p.spoke ?? 0) < (best.spoke ?? 0))) best = p
     return best
   }
   private faceTo(p: Ped, x: number, z: number, dt: number) {
@@ -1052,10 +1099,19 @@ export class Pedestrians {
   private clock = 0
   private bones = new Float32Array(BONES * 12)
   private pose = restPose(false)
+  private specs = spectacles()
+  /** only the player, for the wardrobe in the menu */
+  portrait(dt: number) {
+    this.clock += dt
+    this.step = dt
+    this.draw()
+  }
   private draw() {
     for (const k of Object.keys(this.meshes) as Names[]) this.n[k] = 0
     const crowd = this.people
     crowd.begin()
+    faceRow.value = -1
+    this.specs.visible = false
     const list = [...this.peds.slice(0, Math.min(this.count, this.peds.length)), ...this.visNpcs, ...this.cops, ...this.guests, ...this.extras, ...this.riders, ...this.troupe, ...this.indoor, ...this.buddies, this.hero]
     // the nearest few get the finest bodies
     const near = list
@@ -1380,6 +1436,7 @@ export class Pedestrians {
     LO[3] = seed
     const row = this.people.pose(this.bones, LO)
     if (row < 0) return
+    if (p.hero) faceRow.value = row
     // falling: over the heels, then flat on the ground
     const tilt = down || up ? -(1 - (1 - fall) ** 2) * 1.5 * (up ? fall * fall : 1) : (p.stagger ?? 0) > 0 ? -0.22 : 0
     e.set(p.wave !== undefined ? 0.07 : tilt, p.yaw, down ? 0 : p.hop ? -p.hop.x : rig ? 0 : p.bank, 'YXZ')
@@ -1413,19 +1470,33 @@ export class Pedestrians {
       const hairC = grey ? '#8f857a' : (p.hairHex ?? HAIR[p.hair])
       const hs = p.hairStyle ?? 0
       const face: PartName = p.female ? (p.old || pick % 2 ? 'headG' : 'headF') : p.hero ? 'headA' : old ? 'headC' : pick % 2 ? 'headB' : 'headA'
-      put(face, skinC, mixC.set(hairC), p.female ? (p.scarf >= 0 ? -2 : -1) : p.beard ? 0.9 : 0.25 + 0.12 * pick)
-      if (lv < 2) put('eyes', IRIS[(p.skin * 3 + p.hair + p.shirt) % IRIS.length])
+      put(face, skinC, mixC.set(hairC), p.female ? (p.scarf >= 0 ? -2 : -1) : p.trim !== undefined ? [0.12, 0.8, 0.45, 0.45, 0.9][p.trim] : p.beard ? 0.9 : 0.25 + 0.12 * pick)
+      if (lv < 2) put('eyes', p.eyeHex ?? IRIS[(p.skin * 3 + p.hair + p.shirt) % IRIS.length])
       if (p.gakgos) {
         put('hairC', hairC)
         put('kasket', '#3a3d42')
       } else if (p.scarf >= 0) put('scarf', SCARF[p.scarf])
       else if (hs === 0) put(p.female ? 'hairT' : p.hero ? 'hairA' : old ? 'hairC' : (['hairA', 'hairB', 'hairC'] as const)[pick % 3], hairC)
       else if (hs === 1) put(p.female ? (pick === 3 ? 'hairT' : 'hairL') : 'hairB', hairC)
-      else if (hs === 3) {
+      else if (hs === 4) put('hairC', hairC)
+      else if (hs === 5) put('hairL', hairC)
+      else if (hs === 6) put('hairT', hairC)
+      else if (hs === 7) {
+        put('hairC', hairC)
+        put('kasket', '#3a3d42')
+      } else if (hs === 3) {
         put('hairC', hairC)
         put('cap', p.jacket ?? CAPS[p.pants % CAPS.length])
       }
-      if (p.beard && p.scarf < 0) put('beard', hairC)
+      if (p.trim !== undefined) {
+        if (p.trim >= 2 && !p.female) put((['biyik', 'keci', 'beard'] as const)[p.trim - 2], hairC)
+      } else if (p.beard && p.scarf < 0) put('beard', hairC)
+      if (p.hero && p.glasses) {
+        this.specs.visible = true
+        this.specs.children.forEach((c, i) => (c.visible = i === p.glasses! - 1))
+        this.specs.matrix.multiplyMatrices(root, joints[BONE.head])
+        this.specs.matrixWorldNeedsUpdate = true
+      }
     }
     // ---- what hangs on a single bone: shirt sleeves of the club, weapons ----
     if (lv < 2 && kit !== undefined)

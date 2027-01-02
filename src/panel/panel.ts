@@ -1,6 +1,7 @@
 import './panel.css'
 import { caption, FORMATS, iso, LIB, make, PLATS, seedPosts, size, STATUS, TEMPLATES, type Plat, type Post } from './data'
 import { draw } from './draw'
+import { studio } from './video'
 import { getImg, imgIds, loadPosts, putImg, savePosts } from './store'
 
 const app = document.getElementById('app')!
@@ -136,7 +137,7 @@ function editor() {
     <div class="bar"><button type="button" class="back" data-do="close">‹ Liste</button>${opts(Object.fromEntries(keys(FORMATS).map((k) => [k, FORMATS[k].n])), p.fmt, 'fmt')}</div>
     <div class="cvs"><canvas id="cv" tabindex="0" role="img" aria-label="Paylaşım görseli önizlemesi. Ok tuşlarıyla fotoğrafı kaydır."></canvas></div>
     <label class="zoom"><span>Yakınlaştır</span><input type="range" min="1" max="2.5" step="0.01" value="${p.zoom}" data-f="zoom" /><small>Kaydırmak için fotoğrafı sürükle</small></label>
-    <div class="go"><button type="button" class="pri" data-do="png">Görseli indir</button>${share ? '<button type="button" data-do="share">Telefondan paylaş</button>' : ''}${p.film ? '<a class="btn" href="/trailer/trailer.mp4" download="the-game-of-elazig-film.mp4">Filmi indir</a>' : ''}</div>`
+    <div class="go"><button type="button" class="pri" data-do="png">Görseli indir</button><button type="button" data-do="video">9:16 video üret</button>${share ? '<button type="button" data-do="share">Telefondan paylaş</button>' : ''}${p.film ? '<a class="btn" href="/trailer/trailer.mp4" download="the-game-of-elazig-film.mp4">Filmi indir</a>' : ''}</div>`
   $('.form')!.innerHTML = `
     <fieldset><legend>Görsel</legend>
       ${opts(TEMPLATES, p.tpl, 'tpl')}
@@ -221,6 +222,7 @@ const actions: Record<string, () => void | Promise<void>> = {
     down(await blob('image/png'), file(post()!) + '.png')
     toast('Görsel indirildi.')
   },
+  video: () => studio(post()!, { pic, logo, mine, esc, thumb, down, toast, name: file(post()!) }),
   share: async () => {
     const p = post()!
     const f = new File([await blob('image/jpeg', 0.93)], file(p) + '.jpg', { type: 'image/jpeg' })

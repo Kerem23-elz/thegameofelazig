@@ -636,8 +636,6 @@ function schoolBlock(k: Ctx, o: { wall: string; band: string; floors: number }) 
   c.box(w * 0.34, 1.1, 0.2, 0, H - 2.4, l / 2 + 0.15, plain('#e0b320'), plain('#e0b320'))
   c.sign(name, w * 0.4, 1.0, 0, H - 1.2, l / 2 + 3.0, 0)
   c.flag(w * 0.3, 0, l / 2 + 8, 10)
-  c.box(w * 0.6, 0.1, 14, 0, 0, l / 2 + 12, plain('#3f6b4a'), plain('#3f6b4a'))
-  for (let i = 0; i < 8; i++) c.cyl(0.4, 0.4, 0.05, -w * 0.3 + i * 1.6, 0.05, l / 2 + 12, plain('#f4f4f4'), 8)
 }
 
 function university(k: Ctx, o: { tower?: boolean; glass?: string; floors: number }) {

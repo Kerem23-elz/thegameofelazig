@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { Face } from './face'
 import { frozen, restPose, type BodyMesh } from './people'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
@@ -43,6 +44,17 @@ export interface Look {
   female: boolean
   height: number
   scarf?: number
+  /** 0.9 slim .. 1.15 stout */
+  build?: number
+  eye?: string
+  /** 0 none, 1 stubble, 2 moustache, 3 goatee, 4 full */
+  trim?: number
+  /** 0 none, 1 clear, 2 dark */
+  glasses?: number
+  /** open jacket over the top */
+  jacket?: string
+  sleeves?: boolean
+  face?: Face
 }
 export const DEFAULT_LOOK: Look = { skin: '#d9a47b', hair: '#2b1d14', style: 0, beard: false, shirt: '#33373d', pants: '#34435a', shoe: '#1c1b1b', female: false, height: 1.02 }
 

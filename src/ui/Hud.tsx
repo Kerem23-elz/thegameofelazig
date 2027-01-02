@@ -320,6 +320,19 @@ export function HudView({ game, hud }: { game: Game; hud: Hud }) {
       )}
       {hud.chat && <ChatView key={hud.chat.name} game={game} chat={hud.chat} />}
       {hud.bell && <BellView game={game} />}
+      {hud.lift && (
+        <div className="lift" onPointerDown={(e) => e.stopPropagation()}>
+          <b>{hud.lift.dir ? (hud.lift.dir > 0 ? '▲' : '▼') : ''}{hud.lift.at || 'Z'}</b>
+          <div>
+            {[7, 6, 5, 4, 3, 2, 1, 0].map((f) => (
+              <button key={f} className={hud.lift!.lit.includes(f) ? 'on' : ''} onClick={() => game.liftTo(f)} aria-label={f ? f + '. kat' : 'Zemin kat'}>
+                {f || 'Z'}
+              </button>
+            ))}
+          </div>
+          <small>1. kat babaannenler · 3. kat evin</small>
+        </div>
+      )}
       {hud.prompt &&
         (touch && /^\[[EF]\]/.test(hud.prompt) ? (
           <button className="prompt tap" onClick={() => (hud.prompt[1] === 'F' ? game.service() : game.toggleFoot())}>

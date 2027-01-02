@@ -380,6 +380,31 @@ function Shops({ game, go, far, open, redraw }: P & { open?: string; redraw: () 
         <OpenShop game={game} ad={ad} back={() => setAd(null)} done={(k) => (setAd(null), setSel(k))} />
       ) : (
         <>
+          <h3>Devren büyük işletmeler</h3>
+          <div className="wk-grid">
+            {[...(game.trade?.big ?? [])].map((a) => {
+              const q = BIZ.find((z) => z.id === a.def)!
+              return (
+                <section className="wk-card" key={`${a.def}${a.x},${a.z}`}>
+                  <h4>
+                    <Icon name={q.icon} size={18} /> {a.was}
+                  </h4>
+                  <small>
+                    {q.n} · {a.where} · {far(a)}
+                  </small>
+                  <small>
+                    <em>{tl(c.openCost(q, a))}</em> · ayda {tl(a.rent)} gider
+                  </small>
+                  <div className="wk-row">
+                    <button onClick={() => setAd(a)}>Devral</button>
+                    <button className="quiet" onClick={() => go(a)}>
+                      Gör
+                    </button>
+                  </div>
+                </section>
+              )
+            })}
+          </div>
           <h3>Kiralık dükkânlar</h3>
           <div className="wk-grid">
             {[...(game.trade?.shops ?? [])]
@@ -410,8 +435,9 @@ function Shops({ game, go, far, open, redraw }: P & { open?: string; redraw: () 
 
 function OpenShop({ game, ad, back, done }: { game: Game; ad: ShopAd; back: () => void; done: (k: string) => void }) {
   const c = game.career
-  const [d, setD] = useState(BIZ[0])
-  const [name, setName] = useState(BIZ[0].names[0])
+  const list = BIZ.filter((q) => (ad.def ? q.id === ad.def : !q.big))
+  const [d, setD] = useState(list[0])
+  const [name, setName] = useState(ad.was ?? list[0].names[0])
   const fits = (q: typeof d) => ad.m2 >= q.m2 * 0.8
   return (
     <section className="wk-card on">
@@ -420,7 +446,7 @@ function OpenShop({ game, ad, back, done }: { game: Game; ad: ShopAd; back: () =
         {ad.m2} m² · kira {tl(ad.rent)} · kalabalık {pc(ad.f)}
       </small>
       <div className="wk-chips pick">
-        {BIZ.map((q) => (
+        {list.map((q) => (
           <button key={q.id} className={q === d ? 'on' : ''} disabled={!fits(q)} title={fits(q) ? '' : `En az ${Math.ceil(q.m2 * 0.8)} m² gerekir`} onClick={() => (setD(q), setName(q.names[0]))}>
             <Icon name={c.has(q.need) ? q.icon : 'lock'} size={14} /> {q.n}
           </button>
@@ -430,7 +456,7 @@ function OpenShop({ game, ad, back, done }: { game: Game; ad: ShopAd; back: () =
       <input className="search" type="text" maxLength={26} value={name} placeholder="Dükkânın adı" onChange={(e) => setName(e.target.value)} />
       <div className="wk-nums">
         <span>
-          Kurulum<b>{tl(d.setup)}</b>
+          {d.big ? 'Devir bedeli' : 'Kurulum'}<b>{tl(d.setup)}</b>
         </span>
         <span>
           Depozito<b>{tl(ad.rent * 2)}</b>
@@ -446,7 +472,7 @@ function OpenShop({ game, ad, back, done }: { game: Game; ad: ShopAd; back: () =
             if (c.openBiz(d, ad, name.trim())) done(c.s.biz[c.s.biz.length - 1].key)
           }}
         >
-          Aç
+          {d.big ? 'Devral' : 'Aç'}
         </button>
         <button className="quiet" onClick={back}>
           Vazgeç

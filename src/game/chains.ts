@@ -12,7 +12,7 @@ export interface Chain {
   accent?: string
   font?: 'heavy' | 'light' | 'serif' | 'italic'
   kind: ShopKind
-  look?: 'tech' | 'sport' | 'book' | 'tyre' | 'beauty'
+  look?: 'hotel' | 'tech' | 'sport' | 'book' | 'tyre' | 'beauty'
   role: string
   greet: string[]
   items: Item[]

@@ -40,6 +40,11 @@ import { Career, newCareer, type CareerState } from './career'
 import { OWN, WorkWorld } from './workworld'
 import { Brain, type Line, type Mind, type Scene } from './brain'
 import { lookUp } from './learn'
+import { Lamp } from '../graphics/lightPool'
+import { setFace } from './face'
+import { AIRS, type Air } from './turku'
+import { Block, HOME_FLOOR, KIN_FLOOR } from './block'
+import { clock, HALL, HALL_SOLID, Mosque, NAMAZ, pray, PRAYER, prayer, TIMES } from './mosque'
 import { asleep, KIN_SOLID, KINROOM, KinHome } from './kinhome'
 import { Bubbles } from './bubbles'
 import { brandFor } from './signage'
@@ -124,6 +129,8 @@ export interface Hud {
   chat: { name: string; role: string; log: { me: boolean; text: string; who?: string; src?: { title: string; url: string } }[]; quick: string[]; typing: boolean } | null
   /** at the bells of Kaya Apartmanı */
   bell: boolean
+  /** standing in the lift: the floor it shows, the lit buttons and the way it goes */
+  lift: { at: number; lit: number[]; dir: number } | null
   /** burglary in progress */
   job: { noise: number; time: number; got: number; value: number } | null
   picking: boolean
@@ -232,7 +239,7 @@ export class Game {
     match: null,
     sleeping: false,
     chat: null,
-    bell: false, job: null, picking: false, work: '', task: false,
+    bell: false, lift: null, job: null, picking: false, work: '', task: false,
   }
   settings: Settings = { quality: 'medium', traffic: 45, volume: 0.7, fov: 62, units: 'kmh', showFps: false, showHints: true, lookUp: true, motionFx: true, dof: false, grain: true, radioStart: 0, touchSize: 1, steerMode: 'stick', sens: 1, tiltInvert: false, camSens: 1, camInvert: false, camAuto: true, autoPerf: true }
   private listeners = new Set<() => void>()
@@ -344,11 +351,65 @@ export class Game {
     this.save()
     this.emit()
   }
+  /** the wardrobe of the menu: the real figure of the player stands beside the car and can be turned */
+  studio: { turn: number; zoom: number; face: boolean; lamp: Lamp; eye: THREE.Vector3; aim: THREE.Vector3 } | null = null
+  openStudio(on: boolean) {
+    const h = this.peds?.hero
+    if (!h || this.hud.mode !== 'menu') return
+    if (!on) {
+      if (!this.studio) return
+      this.studio.lamp.removeFromParent()
+      this.studio = null
+      this.peds.removeHero()
+      this.peds.portrait(0)
+      return
+    }
+    if (this.studio) return
+    const v = this.player
+    const a = this.menuOrbit(v.x, v.z, v.spec.length * 1.6 + 4, 0)[0]
+    const r = v.spec.length / 2 + 1.1
+    this.peds.spawnHero(v.x + Math.sin(a) * r, v.z + Math.cos(a) * r, a)
+    h.y = this.ctx.hf.at(h.x, h.z) + 0.04
+    h.rig = undefined
+    const lamp = new Lamp('#fff2e0', 5, 7, 1.6)
+    this.scene.add(lamp)
+    this.studio = { turn: 0, zoom: 0, face: false, lamp, eye: new THREE.Vector3(), aim: new THREE.Vector3() }
+    this.studioAt = a
+  }
+  private studioAt = 0
+  private studioCamera(dt: number) {
+    const s = this.studio!,
+      h = this.peds.hero,
+      cam = this.camera
+    s.zoom = damp(s.zoom, s.face ? 1 : 0, 5, dt)
+    h.yaw = h.lastYaw = this.studioAt + s.turn
+    h.move = 0
+    const k = s.zoom,
+      far = 3.9 - 2.95 * k,
+      y = h.y + (0.98 + 0.62 * k) * h.scale
+    s.eye.set(h.x + Math.sin(this.studioAt) * far, y + 0.12 - 0.08 * k, h.z + Math.cos(this.studioAt) * far)
+    cam.position.copy(s.eye)
+    cam.up.set(0, 1, 0)
+    cam.lookAt(h.x, y, h.z)
+    cam.fov = 34 - 6 * k
+    const near = 0.15
+    if (cam.near !== near) cam.near = near
+    const vw = window.innerWidth,
+      vh = window.innerHeight
+    if (vw > 900) cam.setViewOffset(vw, vh, -vw * 0.27, 0, vw, vh)
+    else cam.setViewOffset(vw, vh, vw > vh ? -vw * 0.25 : 0, vw > vh ? 0 : vh * 0.27, vw, vh)
+    cam.updateProjectionMatrix()
+    s.lamp.position.set(s.eye.x + Math.cos(this.studioAt) * 1.1, y + 0.9, s.eye.z - Math.sin(this.studioAt) * 1.1)
+    s.lamp.intensity = 2 + 5 * this.sky.night
+    this.peds.eye.copy(cam.position)
+    this.peds.portrait(dt)
+  }
   applyLook() {
     const l = this.look
+    setFace(l.face)
     const h = this.peds?.hero
     if (h) {
-      Object.assign(h, { skinHex: l.skin, hairHex: l.hair, hairStyle: l.style, beard: l.beard, kit: l.gakgos ? undefined : l.kit, sleeves: l.kit === undefined || !!l.gakgos, shirtHex: l.shirt, pantsHex: l.pants, shoeHex: l.shoe, female: l.female, scale: l.height * (l.female ? 0.95 : 1), gakgos: l.gakgos, scarf: -1 })
+      Object.assign(h, { skinHex: l.skin, hairHex: l.hair, hairStyle: l.style, beard: l.beard, trim: l.trim ?? (l.beard ? 4 : undefined), eyeHex: l.eye, glasses: l.glasses, girth: l.build ?? 1, jacket: l.gakgos ? undefined : l.jacket, kit: l.gakgos ? undefined : l.kit, sleeves: (l.sleeves ?? true) && (l.kit === undefined || !!l.gakgos), shirtHex: l.shirt, pantsHex: l.pants, shoeHex: l.shoe, female: l.female, scale: l.height * (l.female ? 0.95 : 1), gakgos: l.gakgos, scarf: l.scarf ?? -1 })
     }
     if (this.player) {
       const out = this.onFoot
@@ -603,6 +664,14 @@ export class Game {
   /** in the grandparents' flat (inHome is set as well) */
   atKin = false
   kin: KinHome | null = null
+  /** the inside of Kaya Apartmanı, walked into from the street */
+  block: Block | null = null
+  /** in a prayer hall (inHome is set as well) */
+  inMosque = false
+  private hall: Mosque | null = null
+  /** seconds into the player's own prayer, −1 otherwise */
+  private namaz = -1
+  private namazRig = newRig()
   /** family and friends */
   company!: Company
   saga: Sagas | null = null
@@ -637,7 +706,7 @@ export class Game {
       say: (p, t, n) => this.sayOver(p, t, n),
       notify: (t, k) => this.notify(t, k),
       chime: (up) => this.audio.chime(up),
-      drum: (n, v) => this.audio.davulZurna(n, v),
+      drum: (n, v, id) => this.audio.davulZurna(n, v, id),
       applause: () => this.audio.applause(0.8),
       pay: (n) => {
         this.money += n
@@ -663,7 +732,7 @@ export class Game {
   private thief: { p: Ped; at: { x: number; z: number } } | null = null
   private thiefT = 100
   private room() {
-    return this.job ? FLAT : this.atKin ? KINROOM : HOME
+    return this.job ? FLAT : this.inMosque ? HALL : this.atKin ? KINROOM : HOME
   }
   inShop: Shop | null = null
   private shopRooms = new Map<string, ShopInterior>()
@@ -1131,7 +1200,7 @@ export class Game {
     this.audio.init()
     this.audio.resume()
     this.audio.setMuted(false)
-    this.station = this.settings.radioStart
+    this.station = Math.min(1, this.settings.radioStart)
     this.audio.setVolume(this.settings.volume)
     this.audio.setStation(this.station)
     this.hud.radio = STATIONS[this.station]
@@ -1352,6 +1421,7 @@ export class Game {
       else if (mode === 'pause') this.setPaused(false)
     }
     if (mode !== 'play') return
+    if (this.hud.lift && /^Digit[0-7]$/.test(e.code)) return this.liftTo(+e.code[5])
     switch (e.code) {
       case 'Space':
         if (!e.repeat) this.jump()
@@ -1891,6 +1961,15 @@ export class Game {
       this.bus.update(dt, q.x, q.z, !this.inShop && !this.inHome && !this.inStand && !this.job)
     }
     ;(this.saga ??= this.makeSaga()).update(dt)
+    this.vakit(dt)
+    this.calgi(dt)
+    if (!this.block && this.world.block) this.block = new Block(this.world.block, this.peds, this.audio.house)
+    if (this.block) {
+      const b = this.block
+      if (!b.group.parent) this.scene.add(b.group)
+      const q = this.onFoot ? this.peds.hero : this.player
+      b.update(dt, q.x, q.z, this.onFoot ? this.footHold : 0, this.onFoot && !this.inHome && !this.inShop, this.sky.hour)
+    }
     const sv = (this.shopLife ??= new Service(this.peds))
     sv.onBeep = () => this.audio.beep()
     sv.update(dt, h, !!this.shopOpen)
@@ -1946,7 +2025,7 @@ export class Game {
   }
   private nearHomeDoor() {
     const hm = this.world.home
-    return !!hm && !this.inHome && this.distTo(hm.doorX, hm.doorZ) < 3.2
+    return !!hm && !this.inHome && !this.block?.on && this.distTo(hm.doorX, hm.doorZ) < 1.3
   }
   private shopRoom(): ShopInterior | null {
     const s = this.inShop
@@ -2075,11 +2154,12 @@ export class Game {
   }
   private nearBed() {
     const hm = this.world.home
-    return !!hm && this.inHome && !this.job && !this.atKin && this.distTo(hm.bedX, hm.bedZ) < 2.0
+    return !!hm && this.inHome && !this.job && !this.atKin && !this.inMosque && this.distTo(hm.bedX, hm.bedZ) < 2.0
   }
   private nearLeave() {
     const hm = this.world.home
     if (this.job && this.flat) return this.distTo(this.flat.outX, this.flat.outZ) < 1.2
+    if (this.inMosque && this.hall) return this.distTo(this.hall.leaveX, this.hall.leaveZ) < 1.6
     if (this.atKin && this.kin) return this.distTo(this.kin.leaveX, this.kin.leaveZ) < 1.5
     return !!hm && this.inHome && this.distTo(hm.leaveX, hm.leaveZ) < 1.7
   }
@@ -2105,6 +2185,12 @@ export class Game {
     if (!hm) return
     this.inHome = false
     this.atKin = false
+    if (this.inMosque) {
+      this.inMosque = false
+      this.hall?.leave()
+      this.peds.hero.rig = undefined
+      this.namaz = -1
+    }
     this.kin?.leave()
     this.peds.indoor = []
     this.peds.groundY = null
@@ -2112,14 +2198,151 @@ export class Game {
     this.peds.moveHero(this.homeBack.x, this.homeBack.z, this.homeBack.yaw, 0)
     this.footYaw = this.homeBack.yaw
     this.orbit = 0
-    this.camPos.set(this.homeBack.x, this.ctx.hf.at(this.homeBack.x, this.homeBack.z) + 2, this.homeBack.z)
+    const by = (this.homeBack as { y?: number }).y
+    if (by !== undefined) {
+      this.peds.groundY = by - 0.18
+      this.block!.on = this.block!.inside = true
+    }
+    this.camPos.set(this.homeBack.x, (by ?? this.ctx.hf.at(this.homeBack.x, this.homeBack.z)) + 2, this.homeBack.z)
     this.keys.clear()
+  }
+  // ---------- mosques ----------
+  private mosqueDoors: { n: string; x: number; z: number }[] | null = null
+  /** the door of every mosque on the map, on the side of the street */
+  private mosques() {
+    return (this.mosqueDoors ??= this.world.data.pois.filter((p) => (p.k === 'place_of_worship' || p.m) && !/kilise|church|türbe/i.test(p.n)).map((p) => ({ n: p.n || 'Cami', ...(this.trade?.approach(p.x, p.z) ?? { x: p.x, z: p.z }) })))
+  }
+  private nearMosque() {
+    if (this.inHome || this.inShop || this.inStand) return null
+    const h = this.peds.hero
+    return this.mosques().find((m) => Math.abs(m.x - h.x) < 6 && Math.abs(m.z - h.z) < 6 && Math.hypot(m.x - h.x, m.z - h.z) < 5) ?? null
+  }
+  private enterMosque(m: { n: string }) {
+    const h = this.peds.hero
+    if (!this.hall) {
+      this.hall = new Mosque(this.peds)
+      this.scene.add(this.hall.group)
+    }
+    const k = this.hall
+    this.homeBack = { x: h.x, z: h.z, yaw: h.yaw + Math.PI }
+    this.inHome = this.inMosque = true
+    this.peds.groundY = 0
+    this.peds.indoor = k.people
+    k.enter(this.sky.hour)
+    this.peds.moveHero(k.inX, k.inZ, Math.PI, 0)
+    this.footYaw = Math.PI
+    this.orbit = 0
+    this.camPos.set(k.inX, 2.2, k.inZ + 0.8)
+    this.keys.clear()
+    const q = prayer(this.sky.hour)
+    this.notify(`${m.n} · sıradaki vakit ${NAMAZ[q.next]} ${clock(TIMES[q.next])}`)
+  }
+  /** takes the free place in the row; with the congregation if it is about to begin */
+  private startNamaz() {
+    const k = this.hall
+    if (!k || this.namaz >= 0) return
+    if (!k.praying) k.begin()
+    this.peds.moveHero(k.spot.x, k.spot.z, Math.PI, 0)
+    this.namaz = 0
+    this.keys.clear()
+    this.footYaw = Math.PI
+    this.orbit = 0.5
+    this.orbitPitch = 0.25
+  }
+  private endNamaz(whole: boolean) {
+    this.namaz = -1
+    this.peds.hero.rig = undefined
+    if (!whole) return
+    this.career.s.energy = Math.min(100, this.career.s.energy + 15)
+    this.combat.hp = Math.min(100, this.combat.hp + 20)
+    this.notify(`${NAMAZ[prayer(this.sky.hour).now]} namazı kılındı · Allah kabul etsin`, 'good')
+  }
+  private ezanHour = -1
+  private ezanT = 0
+  /** the call from the minarets five times a day, and what happens in the hall */
+  private venues: { x: number; z: number; r: number; hall: boolean }[] | null = null
+  private calgiT = 0
+  private calgiN = 0
+  calgiAir = ''
+  /** davul and zurna on the squares by day and before the wedding halls in the evening */
+  private calgi(dt: number) {
+    const w = this.world
+    this.venues ??= [...w.plazas.map((p) => ({ x: p.x, z: p.z, r: p.r, hall: false })), ...w.data.pois.filter((p) => /düğün/i.test(p.n)).map((p) => ({ x: p.x, z: p.z, r: 16, hall: true }))]
+    const h = this.sky.hour
+    let vol = 0,
+      id: Air['id'] = 'dik-halay'
+    if (/düğün/i.test(this.inShop?.n ?? '')) vol = 0.5
+    else if (!this.saga?.feasting && !this.inHome && !this.inShop && !this.inMosque && !this.inStand && this.ezanT <= 0) {
+      const p = this.camera.position
+      this.venues.forEach((v, i) => {
+        if (v.hall ? h < 17 : h < 10 || h > 21 || Math.floor(h) % 3 === 2) return
+        const d = Math.max(0, Math.hypot(v.x - p.x, v.z - p.z) - v.r)
+        const q = d > 95 ? 0 : 0.34 * (1 - d / 95) ** 2 * (this.onFoot ? 1 : 0.5)
+        if (q <= vol) return
+        vol = q
+        id = v.hall || (i + Math.floor(h / 3)) % 3 === 0 ? 'dik-halay' : (i + Math.floor(h / 3)) % 3 === 1 ? 'cayda-cira' : 'babos'
+      })
+    }
+    if (vol < 0.01) {
+      this.calgiAir = ''
+      return
+    }
+    if (this.calgiAir !== id) {
+      this.calgiAir = id
+      this.calgiN = this.calgiT = 0
+    }
+    this.calgiT -= dt
+    if (this.calgiT > 0) return
+    this.calgiT = Math.max(0.02, this.calgiT + AIRS.find((a) => a.id === id)!.e)
+    this.audio.davulZurna(this.calgiN++, vol, id)
+  }
+  private vakit(dt: number) {
+    const h = this.sky.hour,
+      was = this.ezanHour
+    this.ezanHour = h
+    if (was >= 0) {
+      // not when the clock was moved by hand or a night was slept through
+      const d = (h - was + 24) % 24
+      const i = TIMES.findIndex((t) => (t - was + 24) % 24 <= d && d > 0 && d < 1)
+      if (i >= 0) {
+        this.ezanT = this.audio.ezan(i)
+        const q = this.peds.hero,
+          p = !this.onFoot ? this.player : this.inHome ? this.homeBack : this.inShop ? this.shopBack : q
+        const m = this.mosques().reduce((a, b) => (Math.hypot(a.x - p.x, a.z - p.z) < Math.hypot(b.x - p.x, b.z - p.z) ? a : b))
+        this.notify(`${NAMAZ[i]} ezanı okunuyor · en yakın cami: ${m.n}`)
+      }
+    }
+    if (this.ezanT > 0) {
+      this.ezanT -= dt
+      const p = this.camera.position
+      let d = 1e9
+      for (const m of this.mosques()) d = Math.min(d, Math.hypot(m.x - p.x, m.z - p.z))
+      this.audio.ezanLevel(this.inMosque ? 0.5 : this.inHome || this.inShop ? 0.12 : this.onFoot ? Math.max(0.05, Math.min(0.8, 45 / (d + 30))) : Math.max(0.02, Math.min(0.35, 20 / (d + 30))), this.inHome || !!this.inShop || !this.onFoot)
+    }
+    const k = this.hall
+    if (!this.inMosque || !k) return
+    k.update(dt, h, this.sky.night)
+    if (this.namaz >= 0) {
+      const H = this.peds.hero
+      this.namaz = Math.max(0, k.t - 0.3)
+      H.rig = this.namazRig
+      H.y = 0
+      pray(this.namazRig, k.t < 0 ? 2 : this.namaz)
+      if (!k.praying || this.namaz >= PRAYER - 0.35) this.endNamaz(true)
+    }
   }
   /** which bell at the front door */
   ring(who: 'home' | 'kin') {
     this.closeBell()
+    const inside = this.block?.inside
     if (who === 'home') this.enterHome()
     else this.enterKin()
+    // who came up the stairs also leaves by the door of the flat
+    if (inside) this.homeBack = this.block!.back(who === 'home' ? HOME_FLOOR : KIN_FLOOR, 0)
+  }
+  /** a button in the cabin of the lift */
+  liftTo(f: number) {
+    this.block?.go(f)
   }
   closeBell() {
     if (!this.hud.bell) return
@@ -2984,12 +3207,23 @@ export class Game {
     if (this.doing || this.leap >= 0) return
     if (this.pick) return this.tryPick()
     if (this.saga?.press()) return
+    if (this.onFoot && this.block?.on) {
+      const p = this.block.press((s) => this.notify(s), (who) => this.ring(who))
+      if (p) return this.act(p.hand, p.then, p.hand === 'pat' ? 0.45 : 0.75, p.yaw)
+      if (this.block.riding) return
+    }
     if (this.onFoot && this.inShop) {
       if (this.nearCounter()) {
         const mc = this.mallCounter()
         return this.openShop(mc ? this.mallShop(mc) : this.inShop)
       }
       if (this.nearShopDoor()) return this.act('door', () => this.leaveShop(), 0.7, 0)
+      return void this.talkTo(true)
+    }
+    if (this.onFoot && this.inMosque) {
+      if (this.namaz >= 0) return this.endNamaz(false)
+      if (this.nearLeave()) return this.act('door', () => this.leaveHome(), 0.7)
+      if (this.peds.hero.z < HALL.z + 4) return this.startNamaz()
       return void this.talkTo(true)
     }
     if (this.onFoot && this.inHome) {
@@ -3012,6 +3246,8 @@ export class Game {
     const ws = this.workSpot()
     if (ws) return ws.go()
     if (this.onFoot) {
+      const ms = this.nearCar() ? null : this.nearMosque()
+      if (ms) return this.act('door', () => this.enterMosque(ms), 0.7)
       const sh = this.nearShop()
       if (sh && !this.atCar()) return (INTERIOR_KINDS as string[]).includes(sh.kind) ? this.act('door', () => this.enterShop(sh), 0.7, Math.atan2(sh.x - this.peds.hero.x, sh.z - this.peds.hero.z)) : this.openShop(sh)
       if (!this.nearCar()) {
@@ -3093,7 +3329,7 @@ export class Game {
       this.peds.moveHero(hero.x, hero.z, null, 0)
       return
     }
-    if (this.hud.sleeping) {
+    if (this.hud.sleeping || this.namaz >= 0) {
       this.peds.moveHero(hero.x, hero.z, null, 0)
       return
     }
@@ -3126,7 +3362,15 @@ export class Game {
       this.footHold = sp
       return
     }
-    ;[x, z] = this.passable(hero.x, hero.z, x, z)
+    const bl = !this.inHome && !this.inShop ? this.block?.step(hero.x, hero.z, x, z) : null
+    if (bl) {
+      x = bl.x
+      z = bl.z
+      this.peds.groundY = Number.isNaN(bl.y) ? null : bl.y - 0.18
+    } else {
+      if (!this.inHome && !this.inShop) this.peds.groundY = null
+      ;[x, z] = this.passable(hero.x, hero.z, x, z)
+    }
     this.peds.moveHero(x, z, yaw, sp)
     this.footHold = sp
   }
@@ -3166,8 +3410,8 @@ export class Game {
         if (!open && (px - wx) * (x - wx) <= 0) x = px
         if (!open && Math.abs(x - wx) < 0.32) x = wx + Math.sign(px - wx || 1) * 0.32
       }
-      if (this.job || this.atKin)
-        for (const [bx, bz, bw, bd] of this.job ? FLAT_SOLID : KIN_SOLID) {
+      if (this.job || this.atKin || this.inMosque)
+        for (const [bx, bz, bw, bd] of this.job ? FLAT_SOLID : this.inMosque ? HALL_SOLID : KIN_SOLID) {
           const dx = x - R.x - bx,
             dz = z - R.z - bz
           const ox = bw / 2 + 0.28 - Math.abs(dx),
@@ -3850,7 +4094,7 @@ export class Game {
     g.uSpeed.value = damp(g.uSpeed.value, this.settings.motionFx ? clamp((v.speed * 3.6 - 60) / 160, 0, 1) : 0, 3, dt)
     g.uDamage.value = clamp(1 - v.hp / 40, 0, 1) * (0.7 + 0.3 * Math.sin(performance.now() / 180))
     g.uFlash.value = this.sky.flash * 0.6
-    shared.uIn.value = this.inShop || this.inHome ? 1 : 0
+    shared.uIn.value = this.inShop || this.inHome || this.block?.inside ? 1 : 0
     if (this.overhaul) this.overhaul.settings.grain = this.settings.grain ? 1 : 0
     this.graphics?.updateGraphics(dt, performance.now() / 1000, {
       paused: mode === 'pause',
@@ -3867,7 +4111,7 @@ export class Game {
       cam.updateProjectionMatrix()
     }
     this.lamps.update(this.camera.position)
-    this.streamer?.cull(cam, this.renderer.shadowMap.needsUpdate ? this.sky.shadows.frusta() : [], !this.inShop && !this.inHome, this.traffic.cars.filter((a) => !a.v.model.headLights.length).map((a) => a.v.group), this.player.group)
+    this.streamer?.cull(cam, this.renderer.shadowMap.needsUpdate ? this.sky.shadows.frusta() : [], !this.inShop && !this.inHome && !this.block?.inside, this.traffic.cars.filter((a) => !a.v.model.headLights.length).map((a) => a.v.group), this.player.group)
     this.post.render(dt)
     this.streamer?.uncull()
     const q = this.settings.quality
@@ -4417,7 +4661,8 @@ export class Game {
     const hero = this.peds.hero
     this.orbitIdle += dt
     this.homeCamera(dt)
-    const fp = this.footFP && !this.inShop && !this.inHome && !this.boarding
+    // in the cabin of the lift there is no room behind the player
+    const fp = (this.footFP || !!this.block?.riding) && !this.inShop && !this.inHome && !this.boarding
     if (this.boarding && !this.dragging && !this.locked) {
       // over the left shoulder of the car, where the door is seen
       const d = this.player.psi - 0.62 - (this.footYaw + this.orbit)
@@ -4504,7 +4749,12 @@ export class Game {
     }
     if (this.inHome) {
       const R = this.room()
-      if (this.atKin) {
+      if (this.inMosque) {
+        const far = this.namaz >= 0 ? 3.4 : 3.8
+        target.x = clamp(hero.x - Math.sin(yaw) * far, R.x - R.hw + 0.7, R.x + R.hw - 0.7)
+        target.z = clamp(hero.z - Math.cos(yaw) * far, R.z - R.hd + 0.7, R.z + R.hd - 0.7)
+        target.y = clamp(2.1 + this.orbitPitch * 3, 0.9, 4.6)
+      } else if (this.atKin) {
         target.x = clamp(hero.x - Math.sin(yaw) * 3, R.x - R.hw + 0.25, R.x + R.hw - 0.25)
         target.z = clamp(hero.z - Math.cos(yaw) * 3, R.z - R.hd + 0.25, R.z + R.hd - 0.25)
         target.y = Math.hypot(target.x - hero.x, target.z - hero.z) < 1.4 ? 2.45 : 2
@@ -4524,7 +4774,7 @@ export class Game {
       this.camPos.lerp(target, 1 - Math.exp(-12 * dt))
       cam.position.copy(this.camPos)
       cam.up.set(0, 1, 0)
-      if (this.job || this.atKin) cam.lookAt(hero.x + Math.sin(yaw) * 0.9, hero.y + 1.2, hero.z + Math.cos(yaw) * 0.9)
+      if (this.job || this.atKin || this.inMosque) cam.lookAt(hero.x + Math.sin(yaw) * 0.9, hero.y + 1.2, hero.z + Math.cos(yaw) * 0.9)
       else cam.lookAt(hero.x, hero.y + 0.9, hero.z)
       cam.fov = damp(cam.fov, this.settings.fov + 10, 5, dt)
       cam.updateProjectionMatrix()
@@ -4564,6 +4814,18 @@ export class Game {
       cam.up.set(0, 1, 0)
       cam.lookAt(cam.position.x + fx * Math.cos(p), cam.position.y - Math.sin(p) - (this.match.arms ? 0.26 : 0.12), cam.position.z + fz * Math.cos(p))
       cam.fov = damp(cam.fov, this.settings.fov + 4, 5, dt)
+      cam.updateProjectionMatrix()
+      return
+    }
+    if (this.block?.inside) {
+      const { far, top } = this.block.eye(hero.x, hero.z, yaw, 2.9)
+      target.set(hero.x - Math.sin(yaw) * far, hero.y + 1.78 + (1 - far / 2.9) * 0.35 + this.orbitPitch * far * 0.5, hero.z - Math.cos(yaw) * far)
+      target.y = Math.min(target.y, hero.y + 2.45, top)
+      this.camPos.lerp(target, 1 - Math.exp(-14 * dt))
+      cam.position.copy(this.camPos)
+      cam.up.set(0, 1, 0)
+      cam.lookAt(hero.x + Math.sin(yaw) * 0.9, hero.y + 1.25, hero.z + Math.cos(yaw) * 0.9)
+      cam.fov = damp(cam.fov, this.settings.fov + 12, 5, dt)
       cam.updateProjectionMatrix()
       return
     }
@@ -4716,7 +4978,7 @@ export class Game {
     const v = this.player
     const cam = this.camera
     // from the driver's seat the wheel is an arm's length away; depth is reversed, so a close near plane costs no precision far off
-    const near = (this.camMode === 1 || this.camMode === 3) && !this.onFoot && !this.drone && mode === 'play' ? 0.05 : 0.6
+    const near = (this.camMode === 1 || this.camMode === 3) && !this.onFoot && !this.drone && mode === 'play' ? 0.05 : this.onFoot && !this.drone && this.block?.inside ? 0.06 : 0.6
     if (cam.near !== near) {
       cam.near = near
       cam.updateProjectionMatrix()
@@ -4746,6 +5008,7 @@ export class Game {
       pass.fstop = 4
       pass.focus = Math.max(this.onFoot ? 5 : 9, (this.onFoot ? 0 : cam.position.distanceTo(v.group.position)) + 3)
     }
+    if (mode === 'menu' && this.studio) return this.studioCamera(dt)
     if (mode === 'menu') {
       this.menuAngle += dt * 0.25
       const [a, r] = this.menuOrbit(v.x, v.z, v.spec.length * 1.6 + 4, dt)
@@ -4901,13 +5164,14 @@ export class Game {
     h.altitude = Math.round(this.ctx.hf.at(v.x, v.z))
     h.lights = this.sky.night > 0.25 || this.lightsOn
     h.photoCredit = this.world.facades.shown > 0
-    h.radio = STATIONS[this.station]
+    h.radio = this.audio.onAir
     h.carName = v.spec.name
     if (this.servicePrompt) {
       const cost = Math.round((v.spec.tank - v.fuel) * 46 + (100 - v.hp) * 5)
       h.prompt = cost >= 5 ? `[F] ${this.player.spec.engineNote ? 'Yakıt' : 'Hızlı şarj'} + onarım · ₺${cost}` : ''
     } else if (v.fuel > 0) h.prompt = ''
     h.foot = this.onFoot
+    h.lift = (this.onFoot && !this.inHome && this.block?.hud) || null
     const cb = this.combat,
       wp = cb.weapon
     h.hero = this.onFoot ? { hp: Math.ceil(cb.hp), armor: Math.ceil(cb.armor), weapon: wp.n, id: wp.id, clip: cb.clip[wp.id] ?? 0, ammo: cb.ammo[wp.id] ?? 0, melee: !wp.clip, reloading: cb.reloadT > 0, aim: cb.aiming || (this.locked && wp.clip > 0), hit: cb.hitMark > 0, lock: this.locked || this.noLock || this.touchActive } : null
@@ -4922,8 +5186,8 @@ export class Game {
       const own = this.shopOpen || talker || this.job ? null : this.peds.nearestTalker(hr.x, hr.z, 2.7, true)
       const lt = this.nearLoot()
       const hd = this.inHome || this.inShop ? null : this.nearHouseDoor()
-      const tale = this.hud.sleeping || this.hud.chat || this.hud.bell ? '' : (this.saga?.prompt() ?? '')
-      h.prompt = tale ? tale : this.busy || this.hud.sleeping || this.hud.chat || this.hud.bell ? '' : this.inStand ? (this.match.arms ? '[F] Bırak · [E] Stadyumdan çık' : '[F] Omuz omuza · [E] Stadyumdan çık') : this.matchSpot() ? this.matchPrompt() : this.pick ? '[E] Pimi oturt' : this.job ? (lt ? `[E] ${lt.n} · al` : this.nearLeave() ? '[E] Sessizce çık' : 'Eşyaları topla · koşma, ses yapma') : this.inShop ? (this.shopOpen ? '' : this.nearCounter() ? (this.mallCounter() ? `[E] ${this.mallCounter()!.brand.n} · ${this.mallCounter()!.brand.role} ile alışveriş${this.employedAt(this.mallShop(this.mallCounter()!)) ? ' ya da iş başı' : ''}` : this.employedAt(this.inShop) ? '[E] İşe başla ya da alışveriş yap' : `[E] ${this.inShop.npc.role} ile alışveriş · iş başvurusu`) : this.nearShopDoor() ? '[E] Dışarı çık' : own ? `[E] ${own.name} ile konuş` : (this.inShop.kind === 'mall' ? 'Mağazalara gir, tezgâha yaklaş: alışveriş · çıkış kapısına yaklaş: çık' : 'Tezgâha yaklaş: alışveriş · kapıya yaklaş: çık')) : this.inHome ? (this.nearBed() ? '[E] Uyu · sabaha kadar' : this.atKin && this.talkFirst() ? `[E] ${this.talkFirst()!.name} ile konuş` : this.nearLeave() ? '[E] Evden çık' : own ? `[E] ${own.name} ile konuş` : this.atKin ? ( 'Yanlarına git: sohbet et · kapıya yaklaş: çık') : 'Yatağa yaklaş: uyu · kapıya yaklaş: çık') : this.nearHomeDoor() ? '[E] Kaya Apartmanı · evin ya da babaannenle deden' : !this.shopOpen && !sh && this.nearCar() ? '[E] Araca bin' : !this.shopOpen && !sh && steal ? (steal.own ? `[E] ${steal.own.spec.name} · araca bin` : `[E] ${steal.kerb ? SPECS[steal.kerb.spec].name : steal.ai!.v.spec.name} · aracı çal`) : this.nearBusStop() && !this.shopOpen ? (this.bus?.waiting ? '[E] Beklemeden git' : '[E] Otobüse bin · ₺5 · ' + this.nearBusStop()!.n) : this.shopOpen ? '' : sh ? ((INTERIOR_KINDS as string[]).includes(sh.kind) ? `[E] ${sh.n} · içeri gir` : `[E] ${sh.n} · ${sh.npc.role} ile konuş`) : hd && !talker && !this.nearCar() ? (hd.robbed ? 'Bu ev boşaltılmış' : '[E] Kilidi zorla · ev soy') : talker ? `[E] ${talker.name ?? 'Yaya'} ile konuş` : this.nearCar() ? '[E] Araca bin' : own ? `[E] ${own.name} ile konuş` : !h.hero!.lock ? 'Nişan ve dövüş için ekrana tıkla' : ''
+      const tale = this.hud.sleeping || this.hud.chat || this.hud.bell ? '' : (this.saga?.prompt() || this.block?.prompt() || '')
+      h.prompt = tale ? tale : this.busy || this.hud.sleeping || this.hud.chat || this.hud.bell ? '' : this.inStand ? (this.match.arms ? '[F] Bırak · [E] Stadyumdan çık' : '[F] Omuz omuza · [E] Stadyumdan çık') : this.matchSpot() ? this.matchPrompt() : this.pick ? '[E] Pimi oturt' : this.job ? (lt ? `[E] ${lt.n} · al` : this.nearLeave() ? '[E] Sessizce çık' : 'Eşyaları topla · koşma, ses yapma') : this.inShop ? (this.shopOpen ? '' : this.nearCounter() ? (this.mallCounter() ? `[E] ${this.mallCounter()!.brand.n} · ${this.mallCounter()!.brand.role} ile alışveriş${this.employedAt(this.mallShop(this.mallCounter()!)) ? ' ya da iş başı' : ''}` : this.employedAt(this.inShop) ? '[E] İşe başla ya da alışveriş yap' : `[E] ${this.inShop.npc.role} ile alışveriş · iş başvurusu`) : this.nearShopDoor() ? '[E] Dışarı çık' : own ? `[E] ${own.name} ile konuş` : (this.inShop.kind === 'mall' ? 'Mağazalara gir, tezgâha yaklaş: alışveriş · çıkış kapısına yaklaş: çık' : 'Tezgâha yaklaş: alışveriş · kapıya yaklaş: çık')) : this.inMosque ? (this.namaz >= 0 ? '[E] Namazı bırak' : this.nearLeave() ? '[E] Camiden çık' : hr.z < HALL.z + 4 ? `[E] Safa dur · ${NAMAZ[prayer(this.sky.hour).now]} namazı kıl` : 'Öne, saflara yürü: namaz kıl · kapı: çık') : this.inHome ? (this.nearBed() ? '[E] Uyu · sabaha kadar' : this.atKin && this.talkFirst() ? `[E] ${this.talkFirst()!.name} ile konuş` : this.nearLeave() ? '[E] Evden çık' : own ? `[E] ${own.name} ile konuş` : this.atKin ? ( 'Yanlarına git: sohbet et · kapıya yaklaş: çık') : 'Yatağa yaklaş: uyu · kapıya yaklaş: çık') : !this.shopOpen && !this.nearCar() && this.nearMosque() ? `[E] ${this.nearMosque()!.n} · içeri gir` : this.nearHomeDoor() ? '[E] Kaya Apartmanı · evin ya da babaannenle deden' : !this.shopOpen && !sh && this.nearCar() ? '[E] Araca bin' : !this.shopOpen && !sh && steal ? (steal.own ? `[E] ${steal.own.spec.name} · araca bin` : `[E] ${steal.kerb ? SPECS[steal.kerb.spec].name : steal.ai!.v.spec.name} · aracı çal`) : this.nearBusStop() && !this.shopOpen ? (this.bus?.waiting ? '[E] Beklemeden git' : '[E] Otobüse bin · ₺5 · ' + this.nearBusStop()!.n) : this.shopOpen ? '' : sh ? ((INTERIOR_KINDS as string[]).includes(sh.kind) ? `[E] ${sh.n} · içeri gir` : `[E] ${sh.n} · ${sh.npc.role} ile konuş`) : hd && !talker && !this.nearCar() ? (hd.robbed ? 'Bu ev boşaltılmış' : '[E] Kilidi zorla · ev soy') : talker ? `[E] ${talker.name ?? 'Yaya'} ile konuş` : this.nearCar() ? '[E] Araca bin' : own ? `[E] ${own.name} ile konuş` : !h.hero!.lock ? 'Nişan ve dövüş için ekrana tıkla' : ''
     }
     if (this.onFoot && !this.busy && !h.sleeping && !h.chat && !h.bell && !this.pick) {
       if (this.inShop && !this.shopOpen && this.nearCounter() && this.trade?.bizOf(this.inShop, this.career.s)) h.prompt = '[E] Dükkânını yönet'

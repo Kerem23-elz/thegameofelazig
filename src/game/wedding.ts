@@ -50,6 +50,8 @@ export class Wedding {
   /** lifts everybody's plates for a moment */
   swell = 0
   private note = -1
+  /** once the candles are out the ring goes on with the dik halay, arm in arm */
+  halay = false
 
   constructor(
     private scene: THREE.Scene,
@@ -57,7 +59,7 @@ export class Wedding {
     private hf: Heightfield,
     readonly x: number,
     readonly z: number,
-    private sound: (step: number, vol: number) => void,
+    private sound: (step: number, vol: number, air: 'cayda-cira' | 'dik-halay') => void,
   ) {
     const g = this.group
     const R = 5.4
@@ -217,10 +219,11 @@ export class Wedding {
   update(dt: number, ear: number, hero: Ped | null) {
     this.t += dt
     this.swell = Math.max(0, this.swell - dt * 1.4)
-    const n = Math.floor((this.t / BAR) * 8)
+    // curcuna has ten eighths to the bar; the halay is in twice four, a quarter faster
+    const n = Math.floor((this.t / BAR) * (this.halay ? 12 : 10))
     if (n !== this.note) {
       this.note = n
-      this.sound(n, Math.max(0, 1 - ear / 75) ** 1.5 * 0.8)
+      this.sound(n, Math.max(0, 1 - ear / 75) ** 1.5 * 0.8, this.halay ? 'dik-halay' : 'cayda-cira')
     }
     const ph = (this.t / BAR) % 1
     const pos = this.flames.geometry.attributes.position as THREE.BufferAttribute
@@ -232,9 +235,25 @@ export class Wedding {
       p.z = this.z + Math.sin(a) * rad
       p.y = this.hf.at(p.x, p.z) + 0.215
       const inward = Math.atan2(this.x - p.x, this.z - p.z)
-      const want = inward + 0.75
+      const want = inward + (this.halay ? 0 : 0.75)
       p.yaw = p.hero ? p.yaw + Math.atan2(Math.sin(want - p.yaw), Math.cos(want - p.yaw)) * Math.min(1, dt * 6) : want
       p.move = 0.55
+      if (this.halay) {
+        // hands on the neighbours' shoulders, upright, the knees springing on every beat
+        const q = (this.t / BAR) * 12 * 0.25 * Math.PI * 2
+        r.hand[0] = goal(-0.56, 1.36, 0.02)
+        r.hand[1] = goal(0.56, 1.36, 0.02)
+        r.roll = Math.sin(q / 2) * 0.05
+        r.lean = 0.02
+        r.turn = [0, 0]
+        r.knee = [0.1 + 0.16 * Math.max(0, Math.sin(q)), 0.1 + 0.16 * Math.max(0, -Math.sin(q))]
+        p.y += 0.035 * Math.abs(Math.sin(q))
+        r.prop = r.prop2 = undefined
+        pos.setXYZ(i * 2, 0, -900, 0)
+        pos.setXYZ(i * 2 + 1, 0, -900, 0)
+        return
+      }
+      r.prop = r.prop2 = 'mum'
       dance(r, ph + (i % 2) * 0.5, Math.min(1, this.swell * 1.6) * (0.6 + 0.4 * Math.sin(i)))
       for (const h of [0, 1]) {
         const q = r.hand[h]!
@@ -251,8 +270,8 @@ export class Wedding {
     } else for (const h of [0, 1]) pos.setXYZ(16 + h, this.x, this.ground - 50, this.z)
     pos.needsUpdate = true
     // drum: the right hand beats, the left holds the thin stick
-    const beat = ph * 8
-    const hit = Math.max(0, 1 - Math.min(Math.abs(beat), Math.abs(beat - 3), Math.abs(beat - 8)) * 2.2)
+    const beat = this.halay ? ((this.t / BAR) * 12) % 4 : ph * 10
+    const hit = Math.max(0, 1 - Math.min(Math.abs(beat), Math.abs(beat - (this.halay ? 4 : 5)), Math.abs(beat - 10)) * 1.8)
     const D = this.drummer.rig!
     D.hand[0] = goal(-0.42, 1.2 - 0.16 * hit, 0.24 + 0.08 * hit)
     D.hand[1] = goal(0.4, 1.06, 0.26)

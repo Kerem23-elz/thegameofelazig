@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Game, Hud } from '../game/engine'
 import { STATIONS } from '../game/audio'
+import { clock, NAMAZ, TIMES } from '../game/mosque'
 import { Icon } from './Icon'
 
 const fmtD = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`)
@@ -14,7 +15,7 @@ export function Phone({ game, hud, onClose }: { game: Game; hud: Hud; onClose: (
   const [, force] = useState(0)
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (e.code === 'KeyK' || e.code === 'Escape') onClose()
+      if (e.code === 'Escape' || (e.code === 'KeyK' && !(e.target instanceof HTMLInputElement))) onClose()
     }
     window.addEventListener('keydown', k)
     if (!game.jobs.length) game.refreshJobs()
@@ -215,7 +216,7 @@ export function Phone({ game, hud, onClose }: { game: Game; hud: Hud; onClose: (
             <>
               <h3>Radyo</h3>
               {STATIONS.map((s, i) => (
-                <button key={s} className={`wide ${hud.radio === s ? 'sel' : ''}`} onClick={() => game.setStation(i)}>
+                <button key={s} className={`wide ${hud.radio.startsWith(s) ? 'sel' : ''}`} onClick={() => game.setStation(i)}>
                   <Icon name={i === 0 ? 'stop' : 'play'} size={14} /> {s}
                 </button>
               ))}
@@ -228,6 +229,7 @@ export function Phone({ game, hud, onClose }: { game: Game; hud: Hud; onClose: (
                 Saat · {time}
                 <input type="range" min={0} max={23.75} step={0.25} value={Math.round(hud.hour * 4) / 4} onChange={(e) => (game.sky.setHour(Number(e.target.value)), force((n) => n + 1))} />
               </label>
+              <small className="ezan">Ezan: {NAMAZ.map((n, i) => `${n} ${clock(TIMES[i])}`).join(' · ')}</small>
               <button className="wide" onClick={() => game.cycleWeather()}>
                 <Icon name="rain" size={16} /> Havayı değiştir: açık, yağmur, kar
               </button>
