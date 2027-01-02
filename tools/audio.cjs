@@ -255,7 +255,7 @@ for (const t of [54.8, 55.3, 55.6]) taiko(t + X, 0.55)
 // transition whooshes at every cut
 {
   let t = 0
-  for (const d of [6.5, 2.6, 2.9, 2.5, 2.5, 2.5, 2.5, 2.4, 2.2, 2.6, 2.2, 2.3, 5, 4.2, 22, 3, 2.6, 2.6, 2]) { t += d; whoosh(t, 0.45, 0.09) }
+  for (const d of [6.5, 2.6, 2.9, 2.5, 2.5, 2.5, 2.5, 2.4, 2.2, 2.6, 2.2, 2.3, 5, 2.1, 2.1, 22, 3, 2.6, 2.6, 2]) { t += d; whoosh(t, 0.45, 0.09) }
 }
 // finale chips pop
 for (const k of [0, 1, 2]) pluck(53.1 + X + 5.6 + k * 0.3, note([74, 77, 81][k]), 0.09, (k - 1) * 0.4, 0.5, 4)

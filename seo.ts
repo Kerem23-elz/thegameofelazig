@@ -67,7 +67,7 @@ const film = {
   description: "Oyunun kendi motorundan alınan tanıtım filmi: Harput Kalesi, şehir merkezi, Hazar Gölü ve sürüş görüntüleri.",
   thumbnailUrl: [SITE + '/trailer/poster.jpg'],
   contentUrl: SITE + '/trailer/trailer.mp4',
-  uploadDate: '2026-12-29T22:26:31+03:00',
+  uploadDate: '2027-01-02T10:30:00+03:00',
   duration: 'PT1M23S',
   inLanguage: 'tr',
 }
